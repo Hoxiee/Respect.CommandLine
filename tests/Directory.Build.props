@@ -1,0 +1,18 @@
+<Project>
+
+  <Import Project="$([MSBuild]::GetPathOfFileAbove($(MSBuildThisFileName)$(MSBuildThisFileExtension), $(MSBuildThisFileDirectory)../))" />
+
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- xunit.v3 test projects are self-contained Microsoft.Testing.Platform executables.
+         `dotnet test` is pointed at that runner by the "test" section of global.json. -->
+    <OutputType>Exe</OutputType>
+    <!-- Test code exercises deliberately odd inputs; keep warnings visible but not fatal. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+</Project>

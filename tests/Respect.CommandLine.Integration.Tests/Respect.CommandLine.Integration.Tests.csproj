@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Integration.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The host under test is the sample host, not a copy of it written here. -->
+    <ProjectReference Include="../../samples/Sample.Cli/Sample.Cli.csproj" />
+
+    <!--
+      The plugin is deliberately NOT referenced: ReferenceOutputAssembly="false" builds it and
+      keeps it off the compile path, so the only way its types can appear at run time is the
+      AssemblyLoadContext under test. A plain reference would prove nothing.
+    -->
+    <ProjectReference Include="../../samples/Sample.Plugin/Sample.Plugin.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <!-- Put the built plugin where a host would look for one. -->
+  <Target Name="CopyPluginToOutput" AfterTargets="Build">
+    <MSBuild Projects="../../samples/Sample.Plugin/Sample.Plugin.csproj"
+             Targets="GetTargetPath"
+             Properties="Configuration=$(Configuration);TargetFramework=$(TargetFramework)">
+      <Output TaskParameter="TargetOutputs" ItemName="SamplePluginAssembly" />
+    </MSBuild>
+    <Copy SourceFiles="@(SamplePluginAssembly)" DestinationFolder="$(OutDir)plugins" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

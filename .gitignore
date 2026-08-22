@@ -1,0 +1,47 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+artifacts/
+
+# Test and coverage output
+[Tt]est[Rr]esults/
+*.trx
+*.coverage
+*.coverlet.json
+coverage*.xml
+coverage*.json
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+packages/
+!Directory.Packages.props
+
+# User-specific and IDE state, which is per-machine rather than per-project
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+.vscode/
+.idea/
+*.DotSettings.user
+
+# Editors and tooling
+*.swp
+*~
+.DS_Store
+
+# Local overrides. Anything a contributor needs on their machine but must not impose on others
+# belongs here rather than in a committed props file.
+*.local.props
+*.local.targets
+launchSettings.json
+STATUS.md
+
+# Internal development tooling (not part of the public release)
+harness/
+
+# Agent scratch space
+.claude/worktrees/

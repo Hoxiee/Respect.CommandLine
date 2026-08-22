@@ -1,0 +1,89 @@
+#nullable enable
+Respect.CommandLine.CompletionApplicationExtensions
+Respect.CommandLine.CompletionCommands
+Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.Commands = 4 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.Directories = 2 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.Error = 32 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.Files = 1 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.KeepOrder = 8 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.NoSpace = 16 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionDirectives.None = 0 -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionEngine
+Respect.CommandLine.CompletionLine
+Respect.CommandLine.CompletionLine.<Clone>$() -> Respect.CommandLine.CompletionLine!
+Respect.CommandLine.CompletionLine.Equals(Respect.CommandLine.CompletionLine? other) -> bool
+Respect.CommandLine.CompletionLine.IsQuoted.get -> bool
+Respect.CommandLine.CompletionLine.QuoteCharacter.get -> char
+Respect.CommandLine.CompletionLine.Words.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionProtocol
+Respect.CommandLine.CompletionRequest
+Respect.CommandLine.CompletionRequest.<Clone>$() -> Respect.CommandLine.CompletionRequest!
+Respect.CommandLine.CompletionRequest.Catalog.get -> Respect.CommandLine.CommandCatalog!
+Respect.CommandLine.CompletionRequest.Catalog.init -> void
+Respect.CommandLine.CompletionRequest.CompletionRequest() -> void
+Respect.CommandLine.CompletionRequest.Equals(Respect.CommandLine.CompletionRequest? other) -> bool
+Respect.CommandLine.CompletionRequest.IncludeHidden.get -> bool
+Respect.CommandLine.CompletionRequest.IncludeHidden.init -> void
+Respect.CommandLine.CompletionRequest.Parser.get -> Respect.CommandLine.ParserOptions?
+Respect.CommandLine.CompletionRequest.Parser.init -> void
+Respect.CommandLine.CompletionRequest.Words.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionRequest.Words.init -> void
+Respect.CommandLine.CompletionResult
+Respect.CommandLine.CompletionResult.<Clone>$() -> Respect.CommandLine.CompletionResult!
+Respect.CommandLine.CompletionResult.CommandPath.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionResult.CommandPath.init -> void
+Respect.CommandLine.CompletionResult.CompletionResult() -> void
+Respect.CommandLine.CompletionResult.Directives.get -> Respect.CommandLine.CompletionDirectives
+Respect.CommandLine.CompletionResult.Directives.init -> void
+Respect.CommandLine.CompletionResult.Equals(Respect.CommandLine.CompletionResult? other) -> bool
+Respect.CommandLine.CompletionResult.FilePattern.get -> string?
+Respect.CommandLine.CompletionResult.FilePattern.init -> void
+Respect.CommandLine.CompletionResult.Items.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>
+Respect.CommandLine.CompletionResult.Items.init -> void
+Respect.CommandLine.CompletionResult.PendingProvider.get -> Respect.CommandLine.CompletionContext?
+Respect.CommandLine.CompletionResult.PendingProvider.init -> void
+Respect.CommandLine.CompletionScripts
+Respect.CommandLine.CompletionService
+Respect.CommandLine.CompletionService.CompleteAsync(Respect.CommandLine.CompletionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CompletionResult!>
+Respect.CommandLine.CompletionService.CompletionService(System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null) -> void
+Respect.CommandLine.CompletionService.ProviderNames.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionService.ProviderTimeout.get -> System.TimeSpan
+Respect.CommandLine.CompletionService.ProviderTimeout.init -> void
+const Respect.CommandLine.CompletionCommands.SourceId = "respect.completion" -> string!
+override Respect.CommandLine.CompletionLine.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionLine.GetHashCode() -> int
+override Respect.CommandLine.CompletionLine.ToString() -> string!
+override Respect.CommandLine.CompletionRequest.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionRequest.GetHashCode() -> int
+override Respect.CommandLine.CompletionRequest.ToString() -> string!
+override Respect.CommandLine.CompletionResult.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionResult.GetHashCode() -> int
+override Respect.CommandLine.CompletionResult.ToString() -> string!
+static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null) -> Respect.CommandLine.CommandLineApplication!
+static Respect.CommandLine.CompletionCommands.CompleteId.get -> Respect.CommandLine.CommandId
+static Respect.CommandLine.CompletionCommands.Describe(string! program) -> Respect.CommandLine.CommandDescriptor!
+static Respect.CommandLine.CompletionCommands.GroupId.get -> Respect.CommandLine.CommandId
+static Respect.CommandLine.CompletionCommands.ScriptId(string! shell) -> Respect.CommandLine.CommandId
+static Respect.CommandLine.CompletionEngine.Complete(Respect.CommandLine.CompletionRequest! request) -> Respect.CommandLine.CompletionResult!
+static Respect.CommandLine.CompletionLine.Split(string! line, int? position = null) -> Respect.CommandLine.CompletionLine!
+static Respect.CommandLine.CompletionLine.operator !=(Respect.CommandLine.CompletionLine? left, Respect.CommandLine.CompletionLine? right) -> bool
+static Respect.CommandLine.CompletionLine.operator ==(Respect.CommandLine.CompletionLine? left, Respect.CommandLine.CompletionLine? right) -> bool
+static Respect.CommandLine.CompletionProtocol.Read(string! text) -> Respect.CommandLine.CompletionResult!
+static Respect.CommandLine.CompletionProtocol.Write(Respect.CommandLine.CompletionResult! result) -> string!
+static Respect.CommandLine.CompletionProtocol.Write(System.IO.TextWriter! writer, Respect.CommandLine.CompletionResult! result) -> void
+static Respect.CommandLine.CompletionRequest.ForLine(Respect.CommandLine.CommandCatalog! catalog, string! line, int? position = null) -> Respect.CommandLine.CompletionRequest!
+static Respect.CommandLine.CompletionRequest.operator !=(Respect.CommandLine.CompletionRequest? left, Respect.CommandLine.CompletionRequest? right) -> bool
+static Respect.CommandLine.CompletionRequest.operator ==(Respect.CommandLine.CompletionRequest? left, Respect.CommandLine.CompletionRequest? right) -> bool
+static Respect.CommandLine.CompletionResult.Empty.get -> Respect.CommandLine.CompletionResult!
+static Respect.CommandLine.CompletionResult.Failed.get -> Respect.CommandLine.CompletionResult!
+static Respect.CommandLine.CompletionResult.operator !=(Respect.CommandLine.CompletionResult? left, Respect.CommandLine.CompletionResult? right) -> bool
+static Respect.CommandLine.CompletionResult.operator ==(Respect.CommandLine.CompletionResult? left, Respect.CommandLine.CompletionResult? right) -> bool
+static Respect.CommandLine.CompletionScripts.InstallPath(string! shell, string! program, System.Func<string!, string?>? environment = null) -> string!
+static Respect.CommandLine.CompletionScripts.IsPreview(string? shell) -> bool
+static Respect.CommandLine.CompletionScripts.IsValidProgramName(string? program) -> bool
+static Respect.CommandLine.CompletionScripts.PostInstallNote(string! shell, string! path) -> string?
+static Respect.CommandLine.CompletionScripts.PreviewShells.get -> System.Collections.Immutable.ImmutableArray<string!>
+static Respect.CommandLine.CompletionScripts.Render(string! shell, string! program) -> string!
+static Respect.CommandLine.CompletionScripts.ShellNames.get -> System.Collections.Immutable.ImmutableArray<string!>
+static readonly Respect.CommandLine.CompletionService.DefaultProviderTimeout -> System.TimeSpan

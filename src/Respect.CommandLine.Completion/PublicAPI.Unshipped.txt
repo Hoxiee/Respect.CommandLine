@@ -1,0 +1,3 @@
+#nullable enable
+Respect.CommandLine.CompletionResult.PendingPrefix.get -> string!
+Respect.CommandLine.CompletionResult.PendingPrefix.init -> void

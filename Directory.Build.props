@@ -1,0 +1,47 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!--
+    Version is the semver contract for the whole repo. Abstractions and the engine
+    ship in lockstep for 0.x; once 1.0 lands they diverge (see docs/versioning.md).
+  -->
+  <PropertyGroup>
+    <VersionPrefix>0.1.0</VersionPrefix>
+
+    <!--
+      Pre-release, and honestly so: 0.1.0 without a suffix would claim a public surface that has
+      not been used by anybody yet. Drop the suffix for the first stable release; a build that
+      needs a different one passes -p:VersionSuffix=preview.2 rather than editing this.
+    -->
+    <VersionSuffix Condition="'$(VersionSuffix)' == ''">preview.1</VersionSuffix>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <Authors>Respect</Authors>
+    <Product>Respect.CommandLine</Product>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Copyright>Copyright (c) Respect contributors</Copyright>
+
+    <!--
+      Override with -p:RepositoryUrl=... when the repository moves. Both are here rather than in
+      each project because they describe the repository, not a package.
+    -->
+    <RepositoryType>git</RepositoryType>
+    <RepositoryUrl Condition="'$(RepositoryUrl)' == ''">https://github.com/Hoxiee/Respect.CommandLine</RepositoryUrl>
+    <PackageProjectUrl Condition="'$(PackageProjectUrl)' == ''">$(RepositoryUrl)</PackageProjectUrl>
+
+    <!-- Source Link: a stack trace from a package resolves to the commit it was built from. -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+  </ItemGroup>
+
+</Project>

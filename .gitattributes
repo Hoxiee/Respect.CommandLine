@@ -1,0 +1,11 @@
+* text=auto eol=lf
+
+# The completion scripts are read by shells that care. bash, zsh, and fish choke on CRLF;
+# PowerShell does not, but there is no reason for it to be the odd one out.
+*.sh    text eol=lf
+*.zsh   text eol=lf
+*.fish  text eol=lf
+*.ps1   text eol=lf
+
+*.png   binary
+*.snk   binary

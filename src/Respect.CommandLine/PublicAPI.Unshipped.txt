@@ -1,0 +1,27 @@
+#nullable enable
+Respect.CommandLine.ApplicationOptions.FailOnCatalogErrors.get -> bool
+Respect.CommandLine.ApplicationOptions.FailOnCatalogErrors.init -> void
+Respect.CommandLine.ApplicationOptions.InitialDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.ApplicationOptions.InitialDiagnostics.init -> void
+Respect.CommandLine.CatalogCommand.AdvertisedName.get -> string!
+Respect.CommandLine.HelpRequest.Shadowed.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ShadowedCommand!>
+Respect.CommandLine.HelpRequest.Shadowed.init -> void
+Respect.CommandLine.ShadowedCommand
+Respect.CommandLine.ShadowedCommand.<Clone>$() -> Respect.CommandLine.ShadowedCommand!
+Respect.CommandLine.ShadowedCommand.Command.get -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.ShadowedCommand.Command.init -> void
+Respect.CommandLine.ShadowedCommand.Equals(Respect.CommandLine.ShadowedCommand? other) -> bool
+Respect.CommandLine.ShadowedCommand.Id.get -> Respect.CommandLine.CommandId
+Respect.CommandLine.ShadowedCommand.Path.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.ShadowedCommand.Path.init -> void
+Respect.CommandLine.ShadowedCommand.QualifiedName.get -> string!
+Respect.CommandLine.ShadowedCommand.ShadowedCommand() -> void
+Respect.CommandLine.ShadowedCommand.SourceId.get -> string!
+Respect.CommandLine.ShadowedCommand.SourceId.init -> void
+override Respect.CommandLine.ShadowedCommand.Equals(object? obj) -> bool
+override Respect.CommandLine.ShadowedCommand.GetHashCode() -> int
+override Respect.CommandLine.ShadowedCommand.ToString() -> string!
+static Respect.CommandLine.ShadowedCommand.Within(Respect.CommandLine.CatalogCommand! command) -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ShadowedCommand!>
+static Respect.CommandLine.ShadowedCommand.Within(Respect.CommandLine.CommandCatalog! catalog) -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ShadowedCommand!>
+static Respect.CommandLine.ShadowedCommand.operator !=(Respect.CommandLine.ShadowedCommand? left, Respect.CommandLine.ShadowedCommand? right) -> bool
+static Respect.CommandLine.ShadowedCommand.operator ==(Respect.CommandLine.ShadowedCommand? left, Respect.CommandLine.ShadowedCommand? right) -> bool

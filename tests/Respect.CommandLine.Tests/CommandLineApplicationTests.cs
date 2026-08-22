@@ -1,0 +1,606 @@
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Respect.CommandLine.Tests;
+
+/// <summary>
+/// Covers <see cref="CommandLineApplication"/> end to end: routing, parsing, binding, help,
+/// version, environment fallbacks, POSIX mode, and how every exit path maps to a code.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each test builds a fresh registry (a <c>build</c>, a <c>clean</c>, and a <c>cache</c> group
+/// whose only child <c>clear</c> is attached by <see cref="CommandContribution.ParentPath"/>) and
+/// a fresh <see cref="ApplicationOptions"/> with StringWriter outputs and a dictionary-backed
+/// environment reader, so nothing here touches the real console or the real environment. The
+/// application's own handler registry registers the <c>build</c> delegate when a test needs a
+/// running command.
+/// </para>
+/// </remarks>
+public sealed class CommandLineApplicationTests
+{
+    private const string BuildId = "acme.build";
+
+    // ---- Help, version, and routing --------------------------------------------------------
+
+    [Fact]
+    public async Task ABareInvocationShowsRootHelpAndExitsZero()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync([], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+
+        var help = stdout.ToString();
+        Assert.Contains("build", help);
+        Assert.Contains("cache", help);
+    }
+
+    [Fact]
+    public async Task AnUnknownCommandReportsUsageOnStderrAndNothingOnStdout()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["buld"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+        Assert.Equal("", stdout.ToString());
+
+        var err = stderr.ToString();
+        Assert.Contains("RCL1001", err);
+        Assert.Contains("did you mean", err);
+        Assert.Contains("build", err);
+        Assert.Contains("Usage: ", err);
+        Assert.Contains("Try 'acme --help' for more information.", err);
+    }
+
+    [Fact]
+    public async Task AMissingOperandOrUnknownOptionFailsWithUsageOnStderr()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        // Missing the required PROJECT operand.
+        var missing = await app.RunAsync(["build", "-o", "out"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, missing);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains("Usage: ", stderr.ToString());
+
+        // An option nobody declared.
+        var unknown = await app.RunAsync(["build", "--nope"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, unknown);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains("RCL1002", stderr.ToString());
+        Assert.Contains("Usage: ", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task AGroupsBareInvocationIsAUsageErrorWithRcl1013()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["cache"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+        Assert.Contains("RCL1013", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task AResolvedCommandWithNoHandlerFailsWithRcl3001AsExitOne()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["cache", "clear"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exit);
+        Assert.Contains("RCL3001", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task HelpForACommandWinsOverABrokenCommandLine()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["build", "--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+        Assert.Contains("acme build", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task HelpBeatsVersionWhenBothAreRequested()
+    {
+        var (app, stdout, _, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--help", "--version"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+
+        var help = stdout.ToString();
+        Assert.Contains("build", help);
+        Assert.DoesNotContain("1.2.3", help);
+    }
+
+    [Fact]
+    public async Task VersionPrintsNameAndVersionAndExitsZero()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--version"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("acme 1.2.3", stdout.ToString().Trim());
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task HelpForAGroupListsItsSubcommand()
+    {
+        var (app, stdout, _, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["cache", "--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Contains("clear", stdout.ToString());
+    }
+
+    // ---- A running command -----------------------------------------------------------------
+
+    [Fact]
+    public async Task ASuccessfulRunReturnsZeroAndExposesTheBoundValues()
+    {
+        var (app, _, _, _) = BuildAcme();
+        string? seenOutput = null, seenProject = null;
+        int? seenJobs = null;
+
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seenOutput = context.Values.GetValue<string>("output");
+            seenProject = context.Values.GetValue<string>("project");
+            seenJobs = context.Values.GetValue<int>("jobs");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("out", seenOutput);
+        Assert.Equal("proj", seenProject);
+        Assert.Equal(1, seenJobs);
+    }
+
+    [Fact]
+    public async Task AHandlerReturningThreeMakesRunAsyncReturnThree()
+    {
+        var (app, _, _, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 3);
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(3, exit);
+    }
+
+    // ---- Environment and POSIX -------------------------------------------------------------
+
+    [Fact]
+    public async Task TheEnvironmentSuppliesAbsentJobs()
+    {
+        var (app, _, _, env) = BuildAcme();
+        env["ACME_JOBS"] = "4";
+        int? seenJobs = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seenJobs = context.Values.GetValue<int>("jobs");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(4, seenJobs);
+    }
+
+    [Fact]
+    public async Task TheCommandLineBeatsTheEnvironment()
+    {
+        var (app, _, _, env) = BuildAcme();
+        env["ACME_JOBS"] = "8";
+        int? seenJobs = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seenJobs = context.Values.GetValue<int>("jobs");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj", "-j2"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(2, seenJobs);
+    }
+
+    [Fact]
+    public async Task PosixlyCorrectMakesATrailingOptionAfterTheOperandAUnexpectedArgument()
+    {
+        // Read at construction, so the variable must be in place before the app is built.
+        var (app, stdout, stderr, _) = BuildAcme(envSeed: new Dictionary<string, string?>
+        {
+            ["POSIXLY_CORRECT"] = "", // presence alone counts, matching glibc
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj", "-j4"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains("RCL1007", stderr.ToString());
+        Assert.Contains("Usage: ", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task WithoutPosixlyCorrectATrailingOptionParsesNormally()
+    {
+        var (app, _, _, _) = BuildAcme();
+        int? seenJobs = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seenJobs = context.Values.GetValue<int>("jobs");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj", "-j4"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(4, seenJobs);
+    }
+
+    [Fact]
+    public async Task HonorPosixlyCorrectFalseIgnoresTheVariable()
+    {
+        var (app, _, _, _) = BuildAcme(
+            honorPosixlyCorrect: false,
+            envSeed: new Dictionary<string, string?> { ["POSIXLY_CORRECT"] = "1" });
+        int? seenJobs = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seenJobs = context.Values.GetValue<int>("jobs");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj", "-j4"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(4, seenJobs);
+    }
+
+    // ---- Failure paths ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task AThrowingHandlerBecomesRcl3002AndExitOne()
+    {
+        var (app, _, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => throw new InvalidOperationException("boom"));
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, exit);
+        Assert.Contains("RCL3002", stderr.ToString());
+        Assert.Contains("boom", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task RethrowHandlerExceptionsPropagatesTheException()
+    {
+        var (app, _, _, _) = BuildAcme(rethrow: true);
+        app.Handlers.Add(new CommandId(BuildId), _ => throw new InvalidOperationException("boom"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            async () => await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ACancelledRunIsExit130WithRcl3003()
+    {
+        var (app, _, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => throw new OperationCanceledException());
+
+        // Warm the catalog so the cancellation reaches the handler rather than the snapshot build.
+        await app.Registry.GetCatalogAsync(CancellationToken.None);
+
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], cts.Token);
+
+        Assert.Equal(130, exit);
+        Assert.Contains("RCL3003", stderr.ToString());
+    }
+
+    // ---- Catalog trouble -------------------------------------------------------------------
+
+    [Fact]
+    public async Task ABrokenProviderDoesNotStopVersionOrHelp()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+        app.Registry.RegisterSource(new StubProvider("broken-plugin")
+        {
+            Behaviour = _ => throw new InvalidOperationException("boom"),
+        });
+
+        // The defect this replaced: one plugin throwing from GetCommandsAsync took every
+        // invocation of the program down with it — `--version' and `--help' included — as an
+        // unhandled exception. Both of these have to work when nothing else does.
+        Assert.Equal(0, await app.RunAsync(["--version"], TestContext.Current.CancellationToken));
+        Assert.Equal(0, await app.RunAsync(["--help"], TestContext.Current.CancellationToken));
+
+        Assert.Contains("acme 1.2.3", stdout.ToString());
+        Assert.Contains("RCL2007", stderr.ToString());
+        Assert.Contains("broken-plugin", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task ABrokenProviderStillLeavesTheHostsOwnCommandsRunnable()
+    {
+        var (app, _, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+        app.Registry.RegisterSource(new StubProvider("broken-plugin")
+        {
+            Behaviour = _ => throw new InvalidOperationException("boom"),
+        });
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        // Reported, and then out of the way: the command the user asked for is not the plugin's
+        // and does not care that the plugin is broken.
+        Assert.Equal(0, exit);
+        Assert.Contains("RCL2007", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task ABrokenProviderReachesTheJsonEnvelope()
+    {
+        var (app, stdout, _, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+        app.Registry.RegisterSource(new StubProvider("broken-plugin")
+        {
+            Behaviour = _ => throw new InvalidOperationException("boom"),
+        });
+
+        var exit = await app.RunAsync(
+            ["--json", "build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+
+        // A script asked for machine-readable output, so the failure arrives inside the envelope
+        // rather than as a line of prose in front of it.
+        var json = JsonNode.Parse(stdout.ToString().Trim())?.AsObject();
+        var diagnostic = Assert.Single(json?["diagnostics"]?.AsArray()!);
+
+        Assert.Equal("RCL2007", (string?)diagnostic?["code"]);
+        Assert.Equal("broken-plugin", (string?)diagnostic?["target"]);
+    }
+
+    [Fact]
+    public async Task ACatalogErrorDoesNotFailTheRunByDefault()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(conflicts: ConflictPolicy.Fail);
+        app.Registry.Register(CommandBuilder.Create("plugin.build", "build").ToContribution("plugin"));
+
+        var exit = await app.RunAsync(["--version"], TestContext.Current.CancellationToken);
+
+        // Reported but survivable, which is the default because a collision between two plugins
+        // is not a reason to refuse a command line that touches neither.
+        Assert.Equal(0, exit);
+        Assert.Contains("RCL2003", stderr.ToString());
+        Assert.Contains("acme 1.2.3", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task FailOnCatalogErrorsStopsTheRunWithExitSeventyEight()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(conflicts: ConflictPolicy.Fail, failOnCatalogErrors: true);
+        app.Registry.Register(CommandBuilder.Create("plugin.build", "build").ToContribution("plugin"));
+
+        var exit = await app.RunAsync(["--version"], TestContext.Current.CancellationToken);
+
+        // EX_CONFIG, not a usage error: the command line was fine and rewriting it would not help.
+        Assert.Equal(78, exit);
+        Assert.Contains("RCL2003", stderr.ToString());
+
+        // Nothing was routed, so not even --version was answered out of a catalog the host
+        // has already called invalid.
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task FailOnCatalogErrorsChangesNothingWhenTheCatalogIsClean()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(failOnCatalogErrors: true);
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task FailOnCatalogErrorsStillWritesAWellFormedEnvelope()
+    {
+        var (app, stdout, _, _) = BuildAcme(conflicts: ConflictPolicy.Fail, failOnCatalogErrors: true);
+        app.Registry.Register(CommandBuilder.Create("plugin.build", "build").ToContribution("plugin"));
+
+        var exit = await app.RunAsync(["--json", "build"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(78, exit);
+
+        // Refusing to start is still an answer, and a script that asked for JSON gets JSON.
+        var json = JsonNode.Parse(stdout.ToString().Trim())?.AsObject();
+
+        Assert.Equal("Failure", (string?)json?["status"]);
+        Assert.Equal(78, (int?)json?["exitCode"]);
+        Assert.Equal("RCL2003", (string?)Assert.Single(json?["diagnostics"]?.AsArray()!)?["code"]);
+    }
+
+    [Fact]
+    public async Task InitialDiagnosticsAreReportedAheadOfTheRun()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(initialDiagnostics:
+        [
+            Diagnostic.Warning("ACME1001", "Plugin 'legacy': it declares no plugin contract version.", "legacy"),
+        ]);
+
+        var exit = await app.RunAsync(["--version"], TestContext.Current.CancellationToken);
+
+        // What the host learned before the run started is reported by the run, so it obeys the
+        // same writer and the same colour decision as everything else.
+        Assert.Equal(0, exit);
+        Assert.Contains("ACME1001", stderr.ToString());
+        Assert.Contains("legacy", stderr.ToString());
+        Assert.Contains("acme 1.2.3", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task InitialDiagnosticsReachTheJsonEnvelope()
+    {
+        var (app, stdout, _, _) = BuildAcme(initialDiagnostics:
+        [
+            Diagnostic.Error("ACME1001", "Plugin 'legacy': contract version 99 is not supported.", "legacy"),
+        ]);
+
+        var exit = await app.RunAsync(["--json", "--version"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+
+        var diagnostic = Assert.Single(
+            JsonNode.Parse(stdout.ToString().Trim())?.AsObject()["diagnostics"]?.AsArray()!);
+
+        Assert.Equal("ACME1001", (string?)diagnostic?["code"]);
+    }
+
+    [Fact]
+    public async Task AnInitialErrorIsFatalWhenCatalogErrorsAre()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(
+            failOnCatalogErrors: true,
+            initialDiagnostics: [Diagnostic.Error("ACME1001", "Plugin 'legacy': unreadable.", "legacy")]);
+
+        var exit = await app.RunAsync(["--version"], TestContext.Current.CancellationToken);
+
+        // A host that calls its own setup failure an error and asks for errors to be fatal
+        // meant both; treating only the catalog's own errors that way would be arbitrary.
+        Assert.Equal(78, exit);
+        Assert.Contains("ACME1001", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task NoInitialDiagnosticsIsTheDefaultAndChangesNothing()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+        var exit = await app.RunAsync(["build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    // ---- Machine mode ----------------------------------------------------------------------
+
+    [Fact]
+    public async Task MachineModeWritesOneJsonEnvelopeAndDivertsHumanTextToStderr()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            context.Output.WriteLine("build ok");
+            return 0;
+        });
+
+        var cases = new (string[] Args, int Exit, string Status)[]
+        {
+            (["--json", "build", "-o", "out", "proj"], 0, "Success"),
+            (["--json", "buld"], 2, "UsageError"),
+            (["--json", "cache"], 2, "UsageError"),
+        };
+
+        foreach (var (args, expectedExit, expectedStatus) in cases)
+        {
+            var outStart = stdout.GetStringBuilder().Length;
+            var exit = await app.RunAsync(args, TestContext.Current.CancellationToken);
+            var outText = stdout.GetStringBuilder().ToString(outStart, stdout.GetStringBuilder().Length - outStart);
+
+            Assert.Equal(expectedExit, exit);
+
+            var jsonText = outText.Trim();
+            Assert.DoesNotContain('\n', jsonText);
+
+            var json = JsonNode.Parse(jsonText)?.AsObject();
+            Assert.Equal(expectedStatus, (string?)json?["status"]);
+            Assert.Equal(expectedExit, (int?)json?["exitCode"]);
+        }
+
+        // Human text went to standard error; no diagnostic text is printed in machine mode.
+        Assert.Contains("build ok", stderr.ToString());
+        Assert.DoesNotContain("RCL", stderr.ToString());
+    }
+
+    // ---- Fixtures --------------------------------------------------------------------------
+
+    private static (CommandLineApplication App, System.IO.StringWriter Stdout, System.IO.StringWriter Stderr, Dictionary<string, string?> Env)
+        BuildAcme(
+            bool rethrow = false,
+            bool honorPosixlyCorrect = true,
+            Dictionary<string, string?>? envSeed = null,
+            ConflictPolicy conflicts = ConflictPolicy.PriorityThenQualify,
+            bool failOnCatalogErrors = false,
+            IReadOnlyList<Diagnostic>? initialDiagnostics = null)
+    {
+        var registry = new CommandRegistry(new CommandRegistryOptions { ConflictPolicy = conflicts });
+
+        // Registration must outlive this method: returned for the application's lifetime rather
+        // than disposed on exit, which would strip the catalog before any invocation runs.
+        registry.Register(
+        [
+            CommandBuilder.Create("acme.build", "build")
+                .Option("output", option => option.Short('o').Takes(ValueTypeRef.Path).Required())
+                .Option("jobs", option => option.Short('j').Takes(ValueTypeRef.Int32)
+                    .FromEnvironment("ACME_JOBS").Default("1"))
+                .Argument("project", argument => argument.OfType(ValueTypeRef.String).Required())
+                .ToContribution("acme"),
+            CommandBuilder.Create("acme.clean", "clean").ToContribution("acme"),
+            CommandBuilder.Create("acme.cache", "cache").ToContribution("acme"),
+            CommandBuilder.Create("acme.cache.clear", "clear").ToContribution("acme", "cache"),
+        ]);
+
+        var stdout = new System.IO.StringWriter();
+        var stderr = new System.IO.StringWriter();
+        var env = envSeed is null
+            ? new Dictionary<string, string?>(StringComparer.Ordinal)
+            : new Dictionary<string, string?>(envSeed, StringComparer.Ordinal);
+
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.2.3",
+            Terminal = new TerminalCapabilities { Width = 80 },
+            StandardOutput = stdout,
+            StandardError = stderr,
+            HandleConsoleCancellation = false,
+            EnvironmentVariableReader = name => env.TryGetValue(name, out var value) ? value : null,
+            RethrowHandlerExceptions = rethrow,
+            HonorPosixlyCorrect = honorPosixlyCorrect,
+            FailOnCatalogErrors = failOnCatalogErrors,
+            InitialDiagnostics = initialDiagnostics is null ? [] : [.. initialDiagnostics],
+        });
+
+        return (app, stdout, stderr, env);
+    }
+}

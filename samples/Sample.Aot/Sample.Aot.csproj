@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Sample.Aot</RootNamespace>
+
+    <!--
+      The point of this project. Trim and AOT warnings are errors here, so a reflective call added
+      to the engine fails the build of this sample rather than a user's publish. Sample.Cli cannot
+      play this role: loading a plugin from a file is dynamic by nature, and native AOT has no
+      AssemblyLoadContext to load it into.
+    -->
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+  </ItemGroup>
+
+</Project>

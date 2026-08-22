@@ -1,0 +1,25 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <Project Path="src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <Project Path="src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Sample.Aot/Sample.Aot.csproj" />
+    <Project Path="samples/Sample.Cli/Sample.Cli.csproj" />
+    <Project Path="samples/Sample.Plugin/Sample.Plugin.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Respect.CommandLine.Tests/Respect.CommandLine.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Completion.Tests/Respect.CommandLine.Completion.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Conformance.Tests/Respect.CommandLine.Conformance.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Integration.Tests/Respect.CommandLine.Integration.Tests.csproj" />
+  </Folder>
+</Solution>

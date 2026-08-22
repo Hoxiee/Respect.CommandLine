@@ -1,0 +1,490 @@
+using System.Collections.Immutable;
+using Xunit;
+
+namespace Respect.CommandLine.Tests;
+
+/// <summary>
+/// Covers <see cref="DescriptorValidator"/> rule by rule.
+/// </summary>
+/// <remarks>
+/// Every rule here exists because the declaration it rejects has no unambiguous reading. The
+/// tests are written one per rule, with a positive case alongside, because the value of the
+/// validator is entirely in where it draws that line: a rule that fires on a legal descriptor
+/// blocks a plugin author for no reason, and one that misses an illegal descriptor moves the
+/// failure to a parse that will look inexplicable.
+/// </remarks>
+public sealed class DescriptorValidatorTests
+{
+    [Fact]
+    public void NullDescriptorIsRejected()
+        => Assert.Throws<ArgumentNullException>(() => DescriptorValidator.Validate(null!));
+
+    [Fact]
+    public void MinimalCommandIsValid()
+    {
+        var result = DescriptorValidator.Validate(
+            new CommandDescriptor { Id = new CommandId("acme.build"), Name = "build" });
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal(string.Empty, result.ToMessage());
+    }
+
+    [Fact]
+    public void RealisticCommandIsValid()
+    {
+        var result = DescriptorValidator.Validate(CommandBuilder.Create("acme.build", "build")
+            .Alias("b")
+            .Summary("Compiles the project")
+            .Option("output", o => o.Short('o').Takes(ValueTypeRef.Path).Default("bin"))
+            .Option("jobs", o => o.Short('j').Takes(ValueTypeRef.Int32).ConflictsWith("serial"))
+            .Option("serial", o => o.ConflictsWith("jobs"))
+            .Option("verbose", o => o.Short('v').Repeatable())
+            .Option("optimize", o => o.Negatable())
+            .Option("colour", o => o.Takes(ValueTypeRef.String).AllowedValues("always", "never", "auto").Default("auto"))
+            .Option("sign", o => o.Takes(ValueTypeRef.Path).DependsOn("output"))
+            .Argument("files", a => a.OfType(ValueTypeRef.Path).Many(0))
+            .Build());
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void MissingIdIsAnError()
+    {
+        // Reachable from JSON and from a hand-written descriptor: Id is required by the compiler,
+        // but a default CommandId satisfies that and still names nothing.
+        var result = DescriptorValidator.Validate(new CommandDescriptor { Id = default, Name = "build" });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("has no id", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("b")]
+    [InlineData("build")]
+    [InlineData("build-all")]
+    [InlineData("x2")]
+    [InlineData("7z")]
+    public void WellFormedNamesAreAccepted(string name)
+        => Assert.True(DescriptorValidator.Validate(Command(name)).IsValid);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("-build")]
+    [InlineData("Build")]
+    [InlineData("buildAll")]
+    [InlineData("build-")]
+    [InlineData("bu--ild")]
+    [InlineData("build all")]
+    [InlineData("build_all")]
+    [InlineData("сборка")]
+    public void MalformedNamesAreRejected(string name)
+    {
+        var result = DescriptorValidator.Validate(Command(name));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("Command name", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MalformedAliasIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with { Aliases = ["Build"] });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("alias 'Build'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AliasRepeatingTheCommandNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with { Aliases = ["build"] });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("more than once", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeprecationWithoutAMessageIsOnlyAWarning()
+    {
+        var result = DescriptorValidator.Validate(
+            Command("build") with { Visibility = CommandVisibility.Deprecated });
+
+        // A warning describes a descriptor that works but will read badly to a user. Treating it
+        // as an error would make a plugin fail to load over its help text.
+        Assert.True(result.IsValid);
+        Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(result.Diagnostics).Severity);
+    }
+
+    [Fact]
+    public void DeprecationWithAMessageIsClean()
+        => Assert.Empty(DescriptorValidator.Validate(CommandBuilder.Create("acme.old", "old")
+            .Deprecated("Use 'new' instead.")
+            .Build()).Diagnostics);
+
+    [Theory]
+    [InlineData("help")]
+    [InlineData("version")]
+    public void ReservedOptionNamesAreRejected(string name)
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create(name)));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("reserved by the engine", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DuplicateOptionNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("force"),
+            OptionBuilder.Create("force")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            "declares more than one option answering to '--force'",
+            Assert.Single(result.Diagnostics).Message,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OptionRepeatingItsOwnNameAsAnAliasIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").Alias("force")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(
+            "declares the name '--force' more than once",
+            Assert.Single(result.Diagnostics).Message,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OptionAliasCollidingWithAnotherOptionIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("force"),
+            OptionBuilder.Create("overwrite").Alias("force")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("both answer to '--force'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegatedFormCollidingWithAnotherOptionIsAnError()
+    {
+        // --no-optimize would resolve to two different options. This one is easy to write by
+        // accident and impossible to spot in a parse failure.
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("optimize").Negatable(),
+            OptionBuilder.Create("no-optimize")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("--no-optimize", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegatedFormNotCollidingIsClean()
+        => Assert.Empty(DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("optimize").Negatable(),
+            OptionBuilder.Create("colour").Negatable())).Diagnostics);
+
+    [Theory]
+    [InlineData('=')]
+    [InlineData('-')]
+    [InlineData('#')]
+    [InlineData(' ')]
+    public void MalformedShortNameIsAnError(char shortName)
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").Short(shortName)));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("not an ASCII letter or digit", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DuplicateShortNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("force").Short('f'),
+            OptionBuilder.Create("follow").Short('f')));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("short name '-f'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FlagWithANonBooleanTypeIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("jobs").OfType(ValueTypeRef.Int32)));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("consumes no values but declares type 'int'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BooleanRequiringAnExplicitValueIsOnlyAWarning()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").Takes(ValueTypeRef.Boolean)));
+
+        Assert.True(result.IsValid);
+        Assert.Contains("SupportsNegation", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NegationOnAValueOptionIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("output").Takes(ValueTypeRef.Path).Negatable()));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("Negation only has a meaning for a flag", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RequiredOptionWithADefaultIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("output").Takes(ValueTypeRef.Path).Required().Default("bin")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("required and also has a default", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RequiredFlagIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").Required()));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("required flag", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AllowedValuesOnAFlagIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").AllowedValues("always", "never")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("AllowedValues but consumes no value", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RepeatedAllowedValueIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").Takes(ValueTypeRef.String).AllowedValues("always", "always")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("twice in AllowedValues", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultOutsideAllowedValuesIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").Takes(ValueTypeRef.String).AllowedValues("always", "never").Default("auto")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("not among its allowed values", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SelfConflictIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").ConflictsWith("force")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("lists itself in ConflictsWith", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ConflictWithAnUndeclaredOptionIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").ConflictsWith("serial")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("which 'build' does not declare", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SelfDependencyIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("force").DependsOn("force")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("lists itself in DependsOn", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DependencyOnAnUndeclaredOptionIsAnError()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(OptionBuilder.Create("sign").DependsOn("output")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("depends on 'output'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CrossReferenceToALaterOptionResolves()
+    {
+        // Declaration order must not decide whether a reference is valid; the validator makes a
+        // second pass for exactly this.
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("force").ConflictsWith("serial"),
+            OptionBuilder.Create("serial")));
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void CrossReferenceToAnAliasResolves()
+        => Assert.Empty(DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("force").ConflictsWith("safe"),
+            OptionBuilder.Create("careful").Alias("safe"))).Diagnostics);
+
+    [Fact]
+    public void DuplicateArgumentNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("file"), Argument("file")],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("more than once", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void VariadicArgumentBeforeAnotherIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("files") with { Arity = Arity.OneOrMore }, Argument("output")],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("is not last", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void VariadicArgumentLastIsClean()
+        => Assert.Empty(DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("output"), Argument("files") with { Arity = Arity.OneOrMore }],
+        }).Diagnostics);
+
+    [Fact]
+    public void RequiredArgumentAfterAnOptionalOneIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("project") with { Arity = Arity.ZeroOrOne }, Argument("output")],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("follows an optional argument", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArgumentDefaultOutsideAllowedValuesIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("mode") with { AllowedValues = ["debug", "release"], DefaultValue = "fast" }],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("not among its allowed values", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SubcommandsAlongsideArgumentsIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("project")],
+            Subcommands = [Command("wasm")],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("both subcommands and positional arguments", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DuplicateSubcommandNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Subcommands =
+            [
+                new CommandDescriptor { Id = new CommandId("acme.build.wasm"), Name = "wasm" },
+                new CommandDescriptor { Id = new CommandId("acme.build.wasm2"), Name = "wasm" },
+            ],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("more than one subcommand answering to 'wasm'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SubcommandAliasCollidingWithASiblingNameIsAnError()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Subcommands =
+            [
+                new CommandDescriptor { Id = new CommandId("acme.build.wasm"), Name = "wasm" },
+                new CommandDescriptor { Id = new CommandId("acme.build.native"), Name = "native", Aliases = ["wasm"] },
+            ],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("more than one subcommand answering to 'wasm'", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SubcommandsAreValidatedRecursivelyAndReportedByPath()
+    {
+        var result = DescriptorValidator.Validate(CommandBuilder.Create("acme.build", "build")
+            .Subcommand("acme.build.wasm", "wasm", wasm => wasm
+                .Subcommand("acme.build.wasm.publish", "publish", publish => publish
+                    .Option("force", o => o.Short('f'))
+                    .Option("follow", o => o.Short('f'))))
+            .Build());
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("build wasm publish", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal("follow", diagnostic.Target);
+    }
+
+    [Fact]
+    public void EveryProblemIsReportedInOnePass()
+    {
+        // Reporting only the first problem would make fixing a descriptor a game of whack-a-mole.
+        var result = DescriptorValidator.Validate(Command("Build") with
+        {
+            Options = [OptionBuilder.Create("force").Short('f'), OptionBuilder.Create("follow").Short('f')],
+        });
+
+        Assert.Equal(2, result.Diagnostics.Length);
+        Assert.All(result.Diagnostics, d => Assert.Equal(DiagnosticCodes.InvalidDescriptor, d.Code));
+
+        var message = result.ToMessage();
+        Assert.Equal(2, message.Split(Environment.NewLine).Length);
+        Assert.Contains(DiagnosticCodes.InvalidDescriptor, message, StringComparison.Ordinal);
+    }
+
+    private static CommandDescriptor Command(string name)
+        => new() { Id = new CommandId("acme.build"), Name = name };
+
+    private static ArgumentDescriptor Argument(string name) => new() { Name = name };
+
+    private static CommandDescriptor WithOptions(params OptionDescriptor[] options)
+        => Command("build") with { Options = [.. options] };
+}

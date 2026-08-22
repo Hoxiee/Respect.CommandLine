@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # No shells are installed here. bash is the only one any test executes and both runner
+      # images have it; the test skips rather than fails where it is absent. Installing zsh and
+      # fish would suggest they are covered, and they are not — see docs/completion.md.
+
+      - run: dotnet restore Respect.CommandLine.slnx
+      - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
+      - run: dotnet test --solution Respect.CommandLine.slnx --configuration Release --no-build
+
+  format:
+    name: Format and API surface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - run: dotnet format Respect.CommandLine.slnx --verify-no-changes
+
+      # PublicAPI.Shipped.txt / PublicAPI.Unshipped.txt are the semver guard: a build that adds
+      # public API without recording it fails here, so the change shows up in the diff of the
+      # pull request that makes it rather than in a consumer's build later.
+      - name: Public API baseline
+        run: dotnet build Respect.CommandLine.slnx -p:EnablePublicApiAnalyzers=true
+
+  aot:
+    name: Native AOT (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Trim and AOT warnings are errors in this sample, so a reflective call added to the
+      # engine breaks here instead of in somebody's published binary.
+      - run: dotnet publish samples/Sample.Aot --configuration Release --output aot
+
+      - name: Run the native binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary=$(ls aot/Sample.Aot aot/Sample.Aot.exe 2>/dev/null | head -1)
+          test "$("$binary" echo --upper hello)" = "HELLO"
+          "$binary" echo hello --json | grep -q '"status":"Success"'
+
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    needs: [test, format, aot]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # Source Link needs the history to resolve the commit.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - run: dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: artifacts/*
+          if-no-files-found: error
+
+      # Tag-driven, and deliberately last: nothing is published unless every gate above passed.
+      # Set the NUGET_API_KEY secret to enable it; without one the step is skipped, not failed.
+      - name: Publish to NuGet
+        if: startsWith(github.ref, 'refs/tags/v') && env.NUGET_API_KEY != ''
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push 'artifacts/*.nupkg' --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

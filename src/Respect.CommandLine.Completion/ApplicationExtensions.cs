@@ -1,0 +1,82 @@
+using System.Collections.Immutable;
+
+namespace Respect.CommandLine;
+
+/// <summary>
+/// Adds shell completion to an application.
+/// </summary>
+public static class CompletionApplicationExtensions
+{
+    /// <summary>
+    /// Registers the <c>completion</c> command and its subcommands.
+    /// </summary>
+    /// <param name="application">The application to add completion to.</param>
+    /// <param name="providers">
+    /// The providers that <see cref="CompletionHint.Provider"/> may name, or
+    /// <see langword="null"/> for none. A name that no provider answers to completes to nothing.
+    /// </param>
+    /// <param name="providerTimeout">
+    /// How long a provider is given, or <see langword="null"/> for the default. This runs inside a
+    /// keypress; generous is not a kindness here.
+    /// </param>
+    /// <returns>The application, for chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="application"/> is <see langword="null"/>.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The application's name cannot be written into a shell script. Raised here rather than when
+    /// a script is asked for, so that the problem is visible at startup.
+    /// </exception>
+    /// <remarks>
+    /// <para>
+    /// Nothing else has to be configured, and no flag turns this on: referencing the package and
+    /// calling this is the whole of it. That is the point of the package being separate — an
+    /// application that does not want a <c>completion</c> command does not reference it, rather
+    /// than referencing it and switching it off.
+    /// </para>
+    /// <para>
+    /// The commands are registered through the ordinary <see cref="CommandRegistry"/>, so they
+    /// take part in name conflicts, shadowing, and <c>--help --json</c> exactly as a plugin's
+    /// commands would.
+    /// </para>
+    /// </remarks>
+    public static CommandLineApplication AddCompletion(
+        this CommandLineApplication application,
+        IEnumerable<ICompletionProvider>? providers = null,
+        TimeSpan? providerTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(application);
+
+        var program = application.Options.Name;
+
+        if (!CompletionScripts.IsValidProgramName(program))
+        {
+            throw new InvalidOperationException(
+                $"'{program}' cannot be written into a shell script, so completion scripts cannot " +
+                "be generated for it. Set ApplicationOptions.Name to a name made of letters, " +
+                "digits, dots, dashes, and underscores.");
+        }
+
+        var service = new CompletionService(providers)
+        {
+            ProviderTimeout = providerTimeout ?? CompletionService.DefaultProviderTimeout,
+        };
+
+        application.Registry.Register(new CommandContribution
+        {
+            Descriptor = CompletionCommands.Describe(program),
+            SourceId = CompletionCommands.SourceId,
+            Priority = CommandContribution.BuiltInPriority,
+        });
+
+        foreach (var shell in CompletionScripts.ShellNames)
+        {
+            application.Handlers.Add(
+                CompletionCommands.ScriptId(shell), new CompletionCommands.ScriptHandler(shell, program));
+        }
+
+        application.Handlers.Add(
+            CompletionCommands.CompleteId,
+            new CompletionCommands.CompleteHandler(application.Registry, application.Options.Parser, service));
+
+        return application;
+    }
+}

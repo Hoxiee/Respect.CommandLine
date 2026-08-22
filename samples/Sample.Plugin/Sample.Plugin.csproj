@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    A plugin. It references Respect.CommandLine.Abstractions and nothing else — not the
+    engine, not the host — which is the whole point of the contract being a separate
+    package: the plugin can be compiled, shipped, and loaded without knowing who runs it.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Sample.Plugin</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

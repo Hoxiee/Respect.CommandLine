@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The host sample. Its assembly name is the program name, because that is what the
+    completion scripts are generated for: `acme completion bash` writes a script that
+    calls `acme`, so the binary on PATH has to be called that.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>acme</AssemblyName>
+    <RootNamespace>Sample.Cli</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+  </ItemGroup>
+
+</Project>

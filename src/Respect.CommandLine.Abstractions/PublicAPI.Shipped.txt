@@ -1,0 +1,574 @@
+#nullable enable
+Respect.CommandLine.ArgumentBuilder
+Respect.CommandLine.ArgumentBuilder.AllowedValues(params string![]! values) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Build() -> Respect.CommandLine.ArgumentDescriptor!
+Respect.CommandLine.ArgumentBuilder.CompletesDirectories() -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.CompletesFiles(string? filePattern = null) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Completion(Respect.CommandLine.CompletionHint! completion) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Default(string! defaultValue) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Description(string! description) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Many(int minimum = 1, int maximum = 2147483647) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.OfType(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Optional() -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Required() -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Since(string! version) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Summary(string! summary) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.ToDescriptor() -> Respect.CommandLine.ArgumentDescriptor!
+Respect.CommandLine.ArgumentBuilder.ValueName(string! valueName) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.WithArity(Respect.CommandLine.Arity arity) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentDescriptor
+Respect.CommandLine.ArgumentDescriptor.<Clone>$() -> Respect.CommandLine.ArgumentDescriptor!
+Respect.CommandLine.ArgumentDescriptor.AllowedValues.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.ArgumentDescriptor.AllowedValues.init -> void
+Respect.CommandLine.ArgumentDescriptor.ArgumentDescriptor() -> void
+Respect.CommandLine.ArgumentDescriptor.Arity.get -> Respect.CommandLine.Arity
+Respect.CommandLine.ArgumentDescriptor.Arity.init -> void
+Respect.CommandLine.ArgumentDescriptor.Completion.get -> Respect.CommandLine.CompletionHint?
+Respect.CommandLine.ArgumentDescriptor.Completion.init -> void
+Respect.CommandLine.ArgumentDescriptor.DefaultValue.get -> string?
+Respect.CommandLine.ArgumentDescriptor.DefaultValue.init -> void
+Respect.CommandLine.ArgumentDescriptor.Description.get -> string?
+Respect.CommandLine.ArgumentDescriptor.Description.init -> void
+Respect.CommandLine.ArgumentDescriptor.Equals(Respect.CommandLine.ArgumentDescriptor? other) -> bool
+Respect.CommandLine.ArgumentDescriptor.GetValueName() -> string!
+Respect.CommandLine.ArgumentDescriptor.IsRequired.get -> bool
+Respect.CommandLine.ArgumentDescriptor.Name.get -> string!
+Respect.CommandLine.ArgumentDescriptor.Name.init -> void
+Respect.CommandLine.ArgumentDescriptor.Since.get -> string?
+Respect.CommandLine.ArgumentDescriptor.Since.init -> void
+Respect.CommandLine.ArgumentDescriptor.Summary.get -> string?
+Respect.CommandLine.ArgumentDescriptor.Summary.init -> void
+Respect.CommandLine.ArgumentDescriptor.ValueName.get -> string?
+Respect.CommandLine.ArgumentDescriptor.ValueName.init -> void
+Respect.CommandLine.ArgumentDescriptor.ValueType.get -> Respect.CommandLine.ValueTypeRef
+Respect.CommandLine.ArgumentDescriptor.ValueType.init -> void
+Respect.CommandLine.Arity
+Respect.CommandLine.Arity.Arity() -> void
+Respect.CommandLine.Arity.Arity(int minValues, int maxValues) -> void
+Respect.CommandLine.Arity.Equals(Respect.CommandLine.Arity other) -> bool
+Respect.CommandLine.Arity.IsFlag.get -> bool
+Respect.CommandLine.Arity.IsSatisfiedBy(int count) -> bool
+Respect.CommandLine.Arity.IsUnbounded.get -> bool
+Respect.CommandLine.Arity.IsValueOptional.get -> bool
+Respect.CommandLine.Arity.IsValueRequired.get -> bool
+Respect.CommandLine.Arity.IsVariadic.get -> bool
+Respect.CommandLine.Arity.MaxValues.get -> int
+Respect.CommandLine.Arity.MinValues.get -> int
+Respect.CommandLine.ArityJsonConverter
+Respect.CommandLine.ArityJsonConverter.ArityJsonConverter() -> void
+Respect.CommandLine.CommandBuilder
+Respect.CommandLine.CommandBuilder.Alias(params string![]! aliases) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Argument(string! name, System.Action<Respect.CommandLine.ArgumentBuilder!>? configure = null) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Arguments(params Respect.CommandLine.ArgumentDescriptor![]! arguments) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Build() -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandBuilder.Deprecated(string! message) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Description(string! description) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Example(string! commandLine, string? description = null) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Flag(string! name, char? shortName = null, string? summary = null) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Hidden() -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Metadata(string! key, string! value) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Option(string! name, System.Action<Respect.CommandLine.OptionBuilder!>? configure = null) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Options(params Respect.CommandLine.OptionDescriptor![]! options) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Since(string! version) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Subcommand(Respect.CommandLine.CommandId id, string! name) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Subcommand(Respect.CommandLine.CommandId id, string! name, System.Action<Respect.CommandLine.CommandBuilder!>? configure) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Subcommand(string! id, string! name) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Subcommand(string! id, string! name, System.Action<Respect.CommandLine.CommandBuilder!>? configure) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Subcommands(params Respect.CommandLine.CommandDescriptor![]! subcommands) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Summary(string! summary) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.ToContribution(string! sourceId, params string![]! parentPath) -> Respect.CommandLine.CommandContribution!
+Respect.CommandLine.CommandBuilder.ToDescriptor() -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandContext
+Respect.CommandLine.CommandContext.CommandContext() -> void
+Respect.CommandLine.CommandContext.CommandPath.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandContext.CommandPath.init -> void
+Respect.CommandLine.CommandContext.Descriptor.get -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandContext.Descriptor.init -> void
+Respect.CommandLine.CommandContext.Output.get -> Respect.CommandLine.IOutput!
+Respect.CommandLine.CommandContext.Output.init -> void
+Respect.CommandLine.CommandContext.RawArguments.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandContext.RawArguments.init -> void
+Respect.CommandLine.CommandContext.Services.get -> System.IServiceProvider?
+Respect.CommandLine.CommandContext.Services.init -> void
+Respect.CommandLine.CommandContext.Values.get -> Respect.CommandLine.IParsedValues!
+Respect.CommandLine.CommandContext.Values.init -> void
+Respect.CommandLine.CommandContribution
+Respect.CommandLine.CommandContribution.<Clone>$() -> Respect.CommandLine.CommandContribution!
+Respect.CommandLine.CommandContribution.CommandContribution() -> void
+Respect.CommandLine.CommandContribution.Descriptor.get -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandContribution.Descriptor.init -> void
+Respect.CommandLine.CommandContribution.Equals(Respect.CommandLine.CommandContribution? other) -> bool
+Respect.CommandLine.CommandContribution.InvocationTarget.get -> string!
+Respect.CommandLine.CommandContribution.InvocationTarget.init -> void
+Respect.CommandLine.CommandContribution.ParentPath.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandContribution.ParentPath.init -> void
+Respect.CommandLine.CommandContribution.Priority.get -> int
+Respect.CommandLine.CommandContribution.Priority.init -> void
+Respect.CommandLine.CommandContribution.Replace.get -> bool
+Respect.CommandLine.CommandContribution.Replace.init -> void
+Respect.CommandLine.CommandContribution.SourceId.get -> string!
+Respect.CommandLine.CommandContribution.SourceId.init -> void
+Respect.CommandLine.CommandDescriptor
+Respect.CommandLine.CommandDescriptor.<Clone>$() -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandDescriptor.Aliases.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandDescriptor.Aliases.init -> void
+Respect.CommandLine.CommandDescriptor.Arguments.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ArgumentDescriptor!>
+Respect.CommandLine.CommandDescriptor.Arguments.init -> void
+Respect.CommandLine.CommandDescriptor.CommandDescriptor() -> void
+Respect.CommandLine.CommandDescriptor.DeprecationMessage.get -> string?
+Respect.CommandLine.CommandDescriptor.DeprecationMessage.init -> void
+Respect.CommandLine.CommandDescriptor.Description.get -> string?
+Respect.CommandLine.CommandDescriptor.Description.init -> void
+Respect.CommandLine.CommandDescriptor.Equals(Respect.CommandLine.CommandDescriptor? other) -> bool
+Respect.CommandLine.CommandDescriptor.Examples.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ExampleDescriptor!>
+Respect.CommandLine.CommandDescriptor.Examples.init -> void
+Respect.CommandLine.CommandDescriptor.FindOption(char shortName) -> Respect.CommandLine.OptionDescriptor?
+Respect.CommandLine.CommandDescriptor.FindOption(string! name) -> Respect.CommandLine.OptionDescriptor?
+Respect.CommandLine.CommandDescriptor.HasSubcommands.get -> bool
+Respect.CommandLine.CommandDescriptor.Id.get -> Respect.CommandLine.CommandId
+Respect.CommandLine.CommandDescriptor.Id.init -> void
+Respect.CommandLine.CommandDescriptor.MatchesName(string! name) -> bool
+Respect.CommandLine.CommandDescriptor.Metadata.get -> System.Collections.Immutable.ImmutableDictionary<string!, string!>!
+Respect.CommandLine.CommandDescriptor.Metadata.init -> void
+Respect.CommandLine.CommandDescriptor.Name.get -> string!
+Respect.CommandLine.CommandDescriptor.Name.init -> void
+Respect.CommandLine.CommandDescriptor.Options.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.OptionDescriptor!>
+Respect.CommandLine.CommandDescriptor.Options.init -> void
+Respect.CommandLine.CommandDescriptor.Since.get -> string?
+Respect.CommandLine.CommandDescriptor.Since.init -> void
+Respect.CommandLine.CommandDescriptor.Subcommands.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CommandDescriptor!>
+Respect.CommandLine.CommandDescriptor.Subcommands.init -> void
+Respect.CommandLine.CommandDescriptor.Summary.get -> string?
+Respect.CommandLine.CommandDescriptor.Summary.init -> void
+Respect.CommandLine.CommandDescriptor.Visibility.get -> Respect.CommandLine.CommandVisibility
+Respect.CommandLine.CommandDescriptor.Visibility.init -> void
+Respect.CommandLine.CommandId
+Respect.CommandLine.CommandId.CommandId() -> void
+Respect.CommandLine.CommandId.CommandId(string! value) -> void
+Respect.CommandLine.CommandId.Equals(Respect.CommandLine.CommandId other) -> bool
+Respect.CommandLine.CommandId.IsEmpty.get -> bool
+Respect.CommandLine.CommandId.LocalName.get -> string!
+Respect.CommandLine.CommandId.Namespace.get -> string!
+Respect.CommandLine.CommandId.Value.get -> string!
+Respect.CommandLine.CommandIdJsonConverter
+Respect.CommandLine.CommandIdJsonConverter.CommandIdJsonConverter() -> void
+Respect.CommandLine.CommandModelJson
+Respect.CommandLine.CommandResult
+Respect.CommandLine.CommandResult.<Clone>$() -> Respect.CommandLine.CommandResult!
+Respect.CommandLine.CommandResult.CommandResult() -> void
+Respect.CommandLine.CommandResult.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.CommandResult.Diagnostics.init -> void
+Respect.CommandLine.CommandResult.Equals(Respect.CommandLine.CommandResult? other) -> bool
+Respect.CommandLine.CommandResult.ExitCode.get -> int
+Respect.CommandLine.CommandResult.ExitCode.init -> void
+Respect.CommandLine.CommandResult.IsSuccess.get -> bool
+Respect.CommandLine.CommandVisibility
+Respect.CommandLine.CommandVisibility.Deprecated = 2 -> Respect.CommandLine.CommandVisibility
+Respect.CommandLine.CommandVisibility.Hidden = 1 -> Respect.CommandLine.CommandVisibility
+Respect.CommandLine.CommandVisibility.Normal = 0 -> Respect.CommandLine.CommandVisibility
+Respect.CommandLine.CompletionContext
+Respect.CommandLine.CompletionContext.<Clone>$() -> Respect.CommandLine.CompletionContext!
+Respect.CommandLine.CompletionContext.ArgumentName.get -> string?
+Respect.CommandLine.CompletionContext.ArgumentName.init -> void
+Respect.CommandLine.CompletionContext.CommandPath.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionContext.CommandPath.init -> void
+Respect.CommandLine.CompletionContext.CompletionContext() -> void
+Respect.CommandLine.CompletionContext.Equals(Respect.CommandLine.CompletionContext? other) -> bool
+Respect.CommandLine.CompletionContext.OptionName.get -> string?
+Respect.CommandLine.CompletionContext.OptionName.init -> void
+Respect.CommandLine.CompletionContext.Provider.get -> string!
+Respect.CommandLine.CompletionContext.Provider.init -> void
+Respect.CommandLine.CompletionContext.Word.get -> string!
+Respect.CommandLine.CompletionContext.Word.init -> void
+Respect.CommandLine.CompletionHint
+Respect.CommandLine.CompletionHint.<Clone>$() -> Respect.CommandLine.CompletionHint!
+Respect.CommandLine.CompletionHint.CompletionHint() -> void
+Respect.CommandLine.CompletionHint.Equals(Respect.CommandLine.CompletionHint? other) -> bool
+Respect.CommandLine.CompletionHint.FilePattern.get -> string?
+Respect.CommandLine.CompletionHint.FilePattern.init -> void
+Respect.CommandLine.CompletionHint.Kind.get -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionHint.Kind.init -> void
+Respect.CommandLine.CompletionHint.Provider.get -> string?
+Respect.CommandLine.CompletionHint.Provider.init -> void
+Respect.CommandLine.CompletionHint.Values.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionHint.Values.init -> void
+Respect.CommandLine.CompletionItem
+Respect.CommandLine.CompletionItem.<Clone>$() -> Respect.CommandLine.CompletionItem!
+Respect.CommandLine.CompletionItem.CompletionItem() -> void
+Respect.CommandLine.CompletionItem.Equals(Respect.CommandLine.CompletionItem? other) -> bool
+Respect.CommandLine.CompletionItem.Kind.get -> Respect.CommandLine.CompletionItemKind
+Respect.CommandLine.CompletionItem.Kind.init -> void
+Respect.CommandLine.CompletionItem.Summary.get -> string?
+Respect.CommandLine.CompletionItem.Summary.init -> void
+Respect.CommandLine.CompletionItem.Value.get -> string!
+Respect.CommandLine.CompletionItem.Value.init -> void
+Respect.CommandLine.CompletionItemKind
+Respect.CommandLine.CompletionItemKind.Command = 1 -> Respect.CommandLine.CompletionItemKind
+Respect.CommandLine.CompletionItemKind.Option = 2 -> Respect.CommandLine.CompletionItemKind
+Respect.CommandLine.CompletionItemKind.Value = 0 -> Respect.CommandLine.CompletionItemKind
+Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.Command = 4 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.Custom = 5 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.Directory = 3 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.File = 2 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.None = 0 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionKind.Values = 1 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.ContractVersion
+Respect.CommandLine.DescriptorValidationResult
+Respect.CommandLine.DescriptorValidationResult.<Clone>$() -> Respect.CommandLine.DescriptorValidationResult!
+Respect.CommandLine.DescriptorValidationResult.DescriptorValidationResult() -> void
+Respect.CommandLine.DescriptorValidationResult.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.DescriptorValidationResult.Diagnostics.init -> void
+Respect.CommandLine.DescriptorValidationResult.Equals(Respect.CommandLine.DescriptorValidationResult? other) -> bool
+Respect.CommandLine.DescriptorValidationResult.IsValid.get -> bool
+Respect.CommandLine.DescriptorValidationResult.ToMessage() -> string!
+Respect.CommandLine.DescriptorValidator
+Respect.CommandLine.Diagnostic
+Respect.CommandLine.Diagnostic.<Clone>$() -> Respect.CommandLine.Diagnostic!
+Respect.CommandLine.Diagnostic.Code.get -> string!
+Respect.CommandLine.Diagnostic.Code.init -> void
+Respect.CommandLine.Diagnostic.Diagnostic() -> void
+Respect.CommandLine.Diagnostic.Equals(Respect.CommandLine.Diagnostic? other) -> bool
+Respect.CommandLine.Diagnostic.Message.get -> string!
+Respect.CommandLine.Diagnostic.Message.init -> void
+Respect.CommandLine.Diagnostic.Severity.get -> Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.Diagnostic.Severity.init -> void
+Respect.CommandLine.Diagnostic.Suggestions.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.Diagnostic.Suggestions.init -> void
+Respect.CommandLine.Diagnostic.Target.get -> string?
+Respect.CommandLine.Diagnostic.Target.init -> void
+Respect.CommandLine.Diagnostic.TokenIndex.get -> int?
+Respect.CommandLine.Diagnostic.TokenIndex.init -> void
+Respect.CommandLine.DiagnosticCodes
+Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.DiagnosticSeverity.Error = 3 -> Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.DiagnosticSeverity.Hidden = 0 -> Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.DiagnosticSeverity.Info = 1 -> Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.DiagnosticSeverity.Warning = 2 -> Respect.CommandLine.DiagnosticSeverity
+Respect.CommandLine.ExampleDescriptor
+Respect.CommandLine.ExampleDescriptor.<Clone>$() -> Respect.CommandLine.ExampleDescriptor!
+Respect.CommandLine.ExampleDescriptor.CommandLine.get -> string!
+Respect.CommandLine.ExampleDescriptor.CommandLine.init -> void
+Respect.CommandLine.ExampleDescriptor.Description.get -> string?
+Respect.CommandLine.ExampleDescriptor.Description.init -> void
+Respect.CommandLine.ExampleDescriptor.Equals(Respect.CommandLine.ExampleDescriptor? other) -> bool
+Respect.CommandLine.ExampleDescriptor.ExampleDescriptor() -> void
+Respect.CommandLine.ExitCodes
+Respect.CommandLine.ICommandHandler
+Respect.CommandLine.ICommandHandler.ExecuteAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.ICommandHandlerResolver
+Respect.CommandLine.ICommandHandlerResolver.TryResolve(Respect.CommandLine.CommandId commandId, out Respect.CommandLine.ICommandHandler? handler) -> bool
+Respect.CommandLine.ICommandInvoker
+Respect.CommandLine.ICommandInvoker.CanInvoke(Respect.CommandLine.CommandId commandId, string! invocationTarget) -> bool
+Respect.CommandLine.ICommandInvoker.InvokeAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.ICommandProvider
+Respect.CommandLine.ICommandProvider.GetCommandsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandContribution!>!>
+Respect.CommandLine.ICommandProvider.SourceId.get -> string!
+Respect.CommandLine.ICompletionProvider
+Respect.CommandLine.ICompletionProvider.GetItemsAsync(Respect.CommandLine.CompletionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>>
+Respect.CommandLine.ICompletionProvider.Name.get -> string!
+Respect.CommandLine.IConfigurationSource
+Respect.CommandLine.IConfigurationSource.TryGetValue(System.Collections.Immutable.ImmutableArray<string!> commandPath, string! optionName, out string? value) -> bool
+Respect.CommandLine.IOutput
+Respect.CommandLine.IOutput.AddData(string! key, System.Text.Json.Nodes.JsonNode? value) -> void
+Respect.CommandLine.IOutput.IsMachineReadable.get -> bool
+Respect.CommandLine.IOutput.SetData(System.Text.Json.Nodes.JsonNode? payload) -> void
+Respect.CommandLine.IOutput.SetData<T>(T value, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>! typeInfo) -> void
+Respect.CommandLine.IOutput.SupportsColor.get -> bool
+Respect.CommandLine.IOutput.Width.get -> int
+Respect.CommandLine.IOutput.Write(string! text) -> void
+Respect.CommandLine.IOutput.WriteDiagnostic(Respect.CommandLine.Diagnostic! diagnostic) -> void
+Respect.CommandLine.IOutput.WriteError(string! text) -> void
+Respect.CommandLine.IOutput.WriteErrorLine(string! text = "") -> void
+Respect.CommandLine.IOutput.WriteLine(string! text = "") -> void
+Respect.CommandLine.IParsedValues
+Respect.CommandLine.IParsedValues.GetOccurrenceCount(string! name) -> int
+Respect.CommandLine.IParsedValues.GetRawValues(string! name) -> System.Collections.Generic.IReadOnlyList<object?>!
+Respect.CommandLine.IParsedValues.GetSource(string! name) -> Respect.CommandLine.ValueSource
+Respect.CommandLine.IParsedValues.GetValue<T>(string! name) -> T
+Respect.CommandLine.IParsedValues.GetValueOrDefault<T>(string! name, T? fallback = default(T?)) -> T?
+Respect.CommandLine.IParsedValues.GetValues<T>(string! name) -> System.Collections.Generic.IReadOnlyList<T>!
+Respect.CommandLine.IParsedValues.HasFlag(string! name) -> bool
+Respect.CommandLine.IParsedValues.Names.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Respect.CommandLine.IParsedValues.TryGetRawValue(string! name, out object? value) -> bool
+Respect.CommandLine.IParsedValues.TryGetValue<T>(string! name, out T? value) -> bool
+Respect.CommandLine.IParsedValues.UnparsedTokens.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Respect.CommandLine.IParsedValues.WasSpecified(string! name) -> bool
+Respect.CommandLine.IValueConverter
+Respect.CommandLine.IValueConverter.TryConvert(string! raw, Respect.CommandLine.ValueConversionContext! context, out object? value, out string? error) -> bool
+Respect.CommandLine.IValueConverter.TypeName.get -> string!
+Respect.CommandLine.InvocationTargets
+Respect.CommandLine.NameSyntax
+Respect.CommandLine.OptionBuilder
+Respect.CommandLine.OptionBuilder.Alias(params string![]! aliases) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.AllowedValues(params string![]! values) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Build() -> Respect.CommandLine.OptionDescriptor!
+Respect.CommandLine.OptionBuilder.CompletesDirectories() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.CompletesFiles(string? filePattern = null) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Completion(Respect.CommandLine.CompletionHint! completion) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.ConflictsWith(params string![]! optionNames) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Default(string! defaultValue) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.DependsOn(params string![]! optionNames) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Description(string! description) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.FromEnvironment(string! variableName) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Hidden() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Negatable() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.OfType(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Repeatable() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Required() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Short(char shortName) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Since(string! version) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Summary(string! summary) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Takes(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.TakesMany(Respect.CommandLine.ValueTypeRef valueType, int minimum = 1, int maximum = 2147483647) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.TakesOptional(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.ToDescriptor() -> Respect.CommandLine.OptionDescriptor!
+Respect.CommandLine.OptionBuilder.ValueName(string! valueName) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.WithArity(Respect.CommandLine.Arity arity) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionDescriptor
+Respect.CommandLine.OptionDescriptor.<Clone>$() -> Respect.CommandLine.OptionDescriptor!
+Respect.CommandLine.OptionDescriptor.Aliases.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.OptionDescriptor.Aliases.init -> void
+Respect.CommandLine.OptionDescriptor.AllowedValues.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.OptionDescriptor.AllowedValues.init -> void
+Respect.CommandLine.OptionDescriptor.Arity.get -> Respect.CommandLine.Arity
+Respect.CommandLine.OptionDescriptor.Arity.init -> void
+Respect.CommandLine.OptionDescriptor.Completion.get -> Respect.CommandLine.CompletionHint?
+Respect.CommandLine.OptionDescriptor.Completion.init -> void
+Respect.CommandLine.OptionDescriptor.ConflictsWith.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.OptionDescriptor.ConflictsWith.init -> void
+Respect.CommandLine.OptionDescriptor.DefaultValue.get -> string?
+Respect.CommandLine.OptionDescriptor.DefaultValue.init -> void
+Respect.CommandLine.OptionDescriptor.DependsOn.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.OptionDescriptor.DependsOn.init -> void
+Respect.CommandLine.OptionDescriptor.Description.get -> string?
+Respect.CommandLine.OptionDescriptor.Description.init -> void
+Respect.CommandLine.OptionDescriptor.EnvironmentVariable.get -> string?
+Respect.CommandLine.OptionDescriptor.EnvironmentVariable.init -> void
+Respect.CommandLine.OptionDescriptor.Equals(Respect.CommandLine.OptionDescriptor? other) -> bool
+Respect.CommandLine.OptionDescriptor.GetNegatedName() -> string!
+Respect.CommandLine.OptionDescriptor.GetValueName() -> string!
+Respect.CommandLine.OptionDescriptor.Hidden.get -> bool
+Respect.CommandLine.OptionDescriptor.Hidden.init -> void
+Respect.CommandLine.OptionDescriptor.Name.get -> string!
+Respect.CommandLine.OptionDescriptor.Name.init -> void
+Respect.CommandLine.OptionDescriptor.OptionDescriptor() -> void
+Respect.CommandLine.OptionDescriptor.Repeatable.get -> bool
+Respect.CommandLine.OptionDescriptor.Repeatable.init -> void
+Respect.CommandLine.OptionDescriptor.Required.get -> bool
+Respect.CommandLine.OptionDescriptor.Required.init -> void
+Respect.CommandLine.OptionDescriptor.Short.get -> char?
+Respect.CommandLine.OptionDescriptor.Short.init -> void
+Respect.CommandLine.OptionDescriptor.Since.get -> string?
+Respect.CommandLine.OptionDescriptor.Since.init -> void
+Respect.CommandLine.OptionDescriptor.Summary.get -> string?
+Respect.CommandLine.OptionDescriptor.Summary.init -> void
+Respect.CommandLine.OptionDescriptor.SupportsNegation.get -> bool
+Respect.CommandLine.OptionDescriptor.SupportsNegation.init -> void
+Respect.CommandLine.OptionDescriptor.ValueName.get -> string?
+Respect.CommandLine.OptionDescriptor.ValueName.init -> void
+Respect.CommandLine.OptionDescriptor.ValueType.get -> Respect.CommandLine.ValueTypeRef
+Respect.CommandLine.OptionDescriptor.ValueType.init -> void
+Respect.CommandLine.ValueConversionContext
+Respect.CommandLine.ValueConversionContext.<Clone>$() -> Respect.CommandLine.ValueConversionContext!
+Respect.CommandLine.ValueConversionContext.AllowedValues.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.ValueConversionContext.AllowedValues.init -> void
+Respect.CommandLine.ValueConversionContext.Equals(Respect.CommandLine.ValueConversionContext? other) -> bool
+Respect.CommandLine.ValueConversionContext.Target.get -> string!
+Respect.CommandLine.ValueConversionContext.Target.init -> void
+Respect.CommandLine.ValueConversionContext.ValueConversionContext() -> void
+Respect.CommandLine.ValueConversionContext.ValueType.get -> Respect.CommandLine.ValueTypeRef
+Respect.CommandLine.ValueConversionContext.ValueType.init -> void
+Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueSource.CommandLine = 1 -> Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueSource.Configuration = 3 -> Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueSource.Default = 4 -> Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueSource.EnvironmentVariable = 2 -> Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueSource.None = 0 -> Respect.CommandLine.ValueSource
+Respect.CommandLine.ValueTypeNames
+Respect.CommandLine.ValueTypeRef
+Respect.CommandLine.ValueTypeRef.Equals(Respect.CommandLine.ValueTypeRef other) -> bool
+Respect.CommandLine.ValueTypeRef.IsUnspecified.get -> bool
+Respect.CommandLine.ValueTypeRef.Name.get -> string!
+Respect.CommandLine.ValueTypeRef.ValueTypeRef() -> void
+Respect.CommandLine.ValueTypeRef.ValueTypeRef(string! name) -> void
+Respect.CommandLine.ValueTypeRefJsonConverter
+Respect.CommandLine.ValueTypeRefJsonConverter.ValueTypeRefJsonConverter() -> void
+const Respect.CommandLine.Arity.Unbounded = 2147483647 -> int
+const Respect.CommandLine.CommandContribution.BuiltInPriority = 1000 -> int
+const Respect.CommandLine.ContractVersion.Current = 1 -> int
+const Respect.CommandLine.ContractVersion.MinimumSupported = 1 -> int
+const Respect.CommandLine.DiagnosticCodes.AmbiguousOption = "RCL1003" -> string!
+const Respect.CommandLine.DiagnosticCodes.Cancelled = "RCL3003" -> string!
+const Respect.CommandLine.DiagnosticCodes.CommandNameConflict = "RCL2003" -> string!
+const Respect.CommandLine.DiagnosticCodes.ConflictingOptions = "RCL1009" -> string!
+const Respect.CommandLine.DiagnosticCodes.Deprecated = "RCL3004" -> string!
+const Respect.CommandLine.DiagnosticCodes.DuplicateCommandId = "RCL2002" -> string!
+const Respect.CommandLine.DiagnosticCodes.HandlerFailed = "RCL3002" -> string!
+const Respect.CommandLine.DiagnosticCodes.InvalidDescriptor = "RCL2001" -> string!
+const Respect.CommandLine.DiagnosticCodes.InvalidValue = "RCL1006" -> string!
+const Respect.CommandLine.DiagnosticCodes.MissingOptionValue = "RCL1005" -> string!
+const Respect.CommandLine.DiagnosticCodes.MissingRequiredArgument = "RCL1008" -> string!
+const Respect.CommandLine.DiagnosticCodes.MissingRequiredOption = "RCL1004" -> string!
+const Respect.CommandLine.DiagnosticCodes.MissingSubcommand = "RCL1013" -> string!
+const Respect.CommandLine.DiagnosticCodes.NoHandler = "RCL3001" -> string!
+const Respect.CommandLine.DiagnosticCodes.Preview = "RCL3005" -> string!
+const Respect.CommandLine.DiagnosticCodes.RepeatedOption = "RCL1011" -> string!
+const Respect.CommandLine.DiagnosticCodes.ShadowedGlobalOption = "RCL2006" -> string!
+const Respect.CommandLine.DiagnosticCodes.TooManyArguments = "RCL1007" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnexpectedOptionValue = "RCL1012" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnknownCommand = "RCL1001" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnknownOption = "RCL1002" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnknownParentPath = "RCL2005" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnknownValueType = "RCL2004" -> string!
+const Respect.CommandLine.DiagnosticCodes.UnsatisfiedDependency = "RCL1010" -> string!
+const Respect.CommandLine.ExitCodes.Cancelled = 130 -> int
+const Respect.CommandLine.ExitCodes.Failure = 1 -> int
+const Respect.CommandLine.ExitCodes.Success = 0 -> int
+const Respect.CommandLine.ExitCodes.UsageError = 2 -> int
+const Respect.CommandLine.InvocationTargets.InProcess = "inproc" -> string!
+const Respect.CommandLine.ValueTypeNames.Boolean = "bool" -> string!
+const Respect.CommandLine.ValueTypeNames.DateOnly = "dateonly" -> string!
+const Respect.CommandLine.ValueTypeNames.DateTimeOffset = "datetime" -> string!
+const Respect.CommandLine.ValueTypeNames.Decimal = "decimal" -> string!
+const Respect.CommandLine.ValueTypeNames.Double = "double" -> string!
+const Respect.CommandLine.ValueTypeNames.Guid = "guid" -> string!
+const Respect.CommandLine.ValueTypeNames.Int32 = "int" -> string!
+const Respect.CommandLine.ValueTypeNames.Int64 = "long" -> string!
+const Respect.CommandLine.ValueTypeNames.Path = "path" -> string!
+const Respect.CommandLine.ValueTypeNames.String = "string" -> string!
+const Respect.CommandLine.ValueTypeNames.TimeSpan = "timespan" -> string!
+const Respect.CommandLine.ValueTypeNames.Uri = "uri" -> string!
+override Respect.CommandLine.ArgumentDescriptor.Equals(object? obj) -> bool
+override Respect.CommandLine.ArgumentDescriptor.GetHashCode() -> int
+override Respect.CommandLine.ArgumentDescriptor.ToString() -> string!
+override Respect.CommandLine.Arity.GetHashCode() -> int
+override Respect.CommandLine.Arity.ToString() -> string!
+override Respect.CommandLine.ArityJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> Respect.CommandLine.Arity
+override Respect.CommandLine.ArityJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, Respect.CommandLine.Arity value, System.Text.Json.JsonSerializerOptions! options) -> void
+override Respect.CommandLine.CommandContribution.Equals(object? obj) -> bool
+override Respect.CommandLine.CommandContribution.GetHashCode() -> int
+override Respect.CommandLine.CommandContribution.ToString() -> string!
+override Respect.CommandLine.CommandDescriptor.Equals(object? obj) -> bool
+override Respect.CommandLine.CommandDescriptor.GetHashCode() -> int
+override Respect.CommandLine.CommandDescriptor.ToString() -> string!
+override Respect.CommandLine.CommandId.GetHashCode() -> int
+override Respect.CommandLine.CommandId.ToString() -> string!
+override Respect.CommandLine.CommandIdJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> Respect.CommandLine.CommandId
+override Respect.CommandLine.CommandIdJsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> Respect.CommandLine.CommandId
+override Respect.CommandLine.CommandIdJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, Respect.CommandLine.CommandId value, System.Text.Json.JsonSerializerOptions! options) -> void
+override Respect.CommandLine.CommandIdJsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, Respect.CommandLine.CommandId value, System.Text.Json.JsonSerializerOptions! options) -> void
+override Respect.CommandLine.CommandResult.Equals(object? obj) -> bool
+override Respect.CommandLine.CommandResult.GetHashCode() -> int
+override Respect.CommandLine.CommandResult.ToString() -> string!
+override Respect.CommandLine.CompletionContext.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionContext.GetHashCode() -> int
+override Respect.CommandLine.CompletionContext.ToString() -> string!
+override Respect.CommandLine.CompletionHint.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionHint.GetHashCode() -> int
+override Respect.CommandLine.CompletionHint.ToString() -> string!
+override Respect.CommandLine.CompletionItem.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionItem.GetHashCode() -> int
+override Respect.CommandLine.CompletionItem.ToString() -> string!
+override Respect.CommandLine.DescriptorValidationResult.Equals(object? obj) -> bool
+override Respect.CommandLine.DescriptorValidationResult.GetHashCode() -> int
+override Respect.CommandLine.DescriptorValidationResult.ToString() -> string!
+override Respect.CommandLine.Diagnostic.Equals(object? obj) -> bool
+override Respect.CommandLine.Diagnostic.GetHashCode() -> int
+override Respect.CommandLine.Diagnostic.ToString() -> string!
+override Respect.CommandLine.ExampleDescriptor.Equals(object? obj) -> bool
+override Respect.CommandLine.ExampleDescriptor.GetHashCode() -> int
+override Respect.CommandLine.ExampleDescriptor.ToString() -> string!
+override Respect.CommandLine.OptionDescriptor.Equals(object? obj) -> bool
+override Respect.CommandLine.OptionDescriptor.GetHashCode() -> int
+override Respect.CommandLine.OptionDescriptor.ToString() -> string!
+override Respect.CommandLine.ValueConversionContext.Equals(object? obj) -> bool
+override Respect.CommandLine.ValueConversionContext.GetHashCode() -> int
+override Respect.CommandLine.ValueConversionContext.ToString() -> string!
+override Respect.CommandLine.ValueTypeRef.GetHashCode() -> int
+override Respect.CommandLine.ValueTypeRef.ToString() -> string!
+override Respect.CommandLine.ValueTypeRefJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> Respect.CommandLine.ValueTypeRef
+override Respect.CommandLine.ValueTypeRefJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, Respect.CommandLine.ValueTypeRef value, System.Text.Json.JsonSerializerOptions! options) -> void
+static Respect.CommandLine.ArgumentBuilder.Create(string! name) -> Respect.CommandLine.ArgumentBuilder!
+static Respect.CommandLine.ArgumentBuilder.implicit operator Respect.CommandLine.ArgumentDescriptor!(Respect.CommandLine.ArgumentBuilder! builder) -> Respect.CommandLine.ArgumentDescriptor!
+static Respect.CommandLine.ArgumentDescriptor.operator !=(Respect.CommandLine.ArgumentDescriptor? left, Respect.CommandLine.ArgumentDescriptor? right) -> bool
+static Respect.CommandLine.ArgumentDescriptor.operator ==(Respect.CommandLine.ArgumentDescriptor? left, Respect.CommandLine.ArgumentDescriptor? right) -> bool
+static Respect.CommandLine.Arity.ExactlyOne.get -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.OneOrMore.get -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.Parse(string! text) -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.TryParse(string? text, out Respect.CommandLine.Arity arity) -> bool
+static Respect.CommandLine.Arity.Zero.get -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.ZeroOrMore.get -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.ZeroOrOne.get -> Respect.CommandLine.Arity
+static Respect.CommandLine.Arity.operator !=(Respect.CommandLine.Arity left, Respect.CommandLine.Arity right) -> bool
+static Respect.CommandLine.Arity.operator ==(Respect.CommandLine.Arity left, Respect.CommandLine.Arity right) -> bool
+static Respect.CommandLine.CommandBuilder.Create(Respect.CommandLine.CommandId id, string! name) -> Respect.CommandLine.CommandBuilder!
+static Respect.CommandLine.CommandBuilder.Create(string! id) -> Respect.CommandLine.CommandBuilder!
+static Respect.CommandLine.CommandBuilder.Create(string! id, string! name) -> Respect.CommandLine.CommandBuilder!
+static Respect.CommandLine.CommandBuilder.implicit operator Respect.CommandLine.CommandDescriptor!(Respect.CommandLine.CommandBuilder! builder) -> Respect.CommandLine.CommandDescriptor!
+static Respect.CommandLine.CommandContribution.operator !=(Respect.CommandLine.CommandContribution? left, Respect.CommandLine.CommandContribution? right) -> bool
+static Respect.CommandLine.CommandContribution.operator ==(Respect.CommandLine.CommandContribution? left, Respect.CommandLine.CommandContribution? right) -> bool
+static Respect.CommandLine.CommandDescriptor.operator !=(Respect.CommandLine.CommandDescriptor? left, Respect.CommandLine.CommandDescriptor? right) -> bool
+static Respect.CommandLine.CommandDescriptor.operator ==(Respect.CommandLine.CommandDescriptor? left, Respect.CommandLine.CommandDescriptor? right) -> bool
+static Respect.CommandLine.CommandId.TryCreate(string? value, out Respect.CommandLine.CommandId id, out string? error) -> bool
+static Respect.CommandLine.CommandId.operator !=(Respect.CommandLine.CommandId left, Respect.CommandLine.CommandId right) -> bool
+static Respect.CommandLine.CommandId.operator ==(Respect.CommandLine.CommandId left, Respect.CommandLine.CommandId right) -> bool
+static Respect.CommandLine.CommandModelJson.CreateOptions(bool writeIndented) -> System.Text.Json.JsonSerializerOptions!
+static Respect.CommandLine.CommandModelJson.DescriptorListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CommandDescriptor!>>!
+static Respect.CommandLine.CommandModelJson.DescriptorTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CommandDescriptor!>!
+static Respect.CommandLine.CommandModelJson.Deserialize(string! json) -> Respect.CommandLine.CommandDescriptor!
+static Respect.CommandLine.CommandModelJson.DiagnosticListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>>!
+static Respect.CommandLine.CommandModelJson.IndentedOptions.get -> System.Text.Json.JsonSerializerOptions!
+static Respect.CommandLine.CommandModelJson.OptionListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.OptionDescriptor!>>!
+static Respect.CommandLine.CommandModelJson.Options.get -> System.Text.Json.JsonSerializerOptions!
+static Respect.CommandLine.CommandModelJson.Serialize(Respect.CommandLine.CommandDescriptor! descriptor) -> string!
+static Respect.CommandLine.CommandResult.Failure(Respect.CommandLine.Diagnostic! diagnostic, int exitCode = 1) -> Respect.CommandLine.CommandResult!
+static Respect.CommandLine.CommandResult.FromExitCode(int exitCode) -> Respect.CommandLine.CommandResult!
+static Respect.CommandLine.CommandResult.Success.get -> Respect.CommandLine.CommandResult!
+static Respect.CommandLine.CommandResult.operator !=(Respect.CommandLine.CommandResult? left, Respect.CommandLine.CommandResult? right) -> bool
+static Respect.CommandLine.CommandResult.operator ==(Respect.CommandLine.CommandResult? left, Respect.CommandLine.CommandResult? right) -> bool
+static Respect.CommandLine.CompletionContext.operator !=(Respect.CommandLine.CompletionContext? left, Respect.CommandLine.CompletionContext? right) -> bool
+static Respect.CommandLine.CompletionContext.operator ==(Respect.CommandLine.CompletionContext? left, Respect.CommandLine.CompletionContext? right) -> bool
+static Respect.CommandLine.CompletionHint.operator !=(Respect.CommandLine.CompletionHint? left, Respect.CommandLine.CompletionHint? right) -> bool
+static Respect.CommandLine.CompletionHint.operator ==(Respect.CommandLine.CompletionHint? left, Respect.CommandLine.CompletionHint? right) -> bool
+static Respect.CommandLine.CompletionItem.For(string! value, string? summary = null, Respect.CommandLine.CompletionItemKind kind = Respect.CommandLine.CompletionItemKind.Value) -> Respect.CommandLine.CompletionItem!
+static Respect.CommandLine.CompletionItem.operator !=(Respect.CommandLine.CompletionItem? left, Respect.CommandLine.CompletionItem? right) -> bool
+static Respect.CommandLine.CompletionItem.operator ==(Respect.CommandLine.CompletionItem? left, Respect.CommandLine.CompletionItem? right) -> bool
+static Respect.CommandLine.ContractVersion.IsSupported(int version) -> bool
+static Respect.CommandLine.DescriptorValidationResult.Valid.get -> Respect.CommandLine.DescriptorValidationResult!
+static Respect.CommandLine.DescriptorValidationResult.operator !=(Respect.CommandLine.DescriptorValidationResult? left, Respect.CommandLine.DescriptorValidationResult? right) -> bool
+static Respect.CommandLine.DescriptorValidationResult.operator ==(Respect.CommandLine.DescriptorValidationResult? left, Respect.CommandLine.DescriptorValidationResult? right) -> bool
+static Respect.CommandLine.DescriptorValidator.Validate(Respect.CommandLine.CommandDescriptor! descriptor) -> Respect.CommandLine.DescriptorValidationResult!
+static Respect.CommandLine.Diagnostic.Error(string! code, string! message, string? target = null, int? tokenIndex = null) -> Respect.CommandLine.Diagnostic!
+static Respect.CommandLine.Diagnostic.Warning(string! code, string! message, string? target = null) -> Respect.CommandLine.Diagnostic!
+static Respect.CommandLine.Diagnostic.operator !=(Respect.CommandLine.Diagnostic? left, Respect.CommandLine.Diagnostic? right) -> bool
+static Respect.CommandLine.Diagnostic.operator ==(Respect.CommandLine.Diagnostic? left, Respect.CommandLine.Diagnostic? right) -> bool
+static Respect.CommandLine.ExampleDescriptor.operator !=(Respect.CommandLine.ExampleDescriptor? left, Respect.CommandLine.ExampleDescriptor? right) -> bool
+static Respect.CommandLine.ExampleDescriptor.operator ==(Respect.CommandLine.ExampleDescriptor? left, Respect.CommandLine.ExampleDescriptor? right) -> bool
+static Respect.CommandLine.NameSyntax.IsValid(string? name) -> bool
+static Respect.CommandLine.NameSyntax.IsValidShortName(char value) -> bool
+static Respect.CommandLine.NameSyntax.Validate(string? name) -> string?
+static Respect.CommandLine.OptionBuilder.Create(string! name) -> Respect.CommandLine.OptionBuilder!
+static Respect.CommandLine.OptionBuilder.implicit operator Respect.CommandLine.OptionDescriptor!(Respect.CommandLine.OptionBuilder! builder) -> Respect.CommandLine.OptionDescriptor!
+static Respect.CommandLine.OptionDescriptor.operator !=(Respect.CommandLine.OptionDescriptor? left, Respect.CommandLine.OptionDescriptor? right) -> bool
+static Respect.CommandLine.OptionDescriptor.operator ==(Respect.CommandLine.OptionDescriptor? left, Respect.CommandLine.OptionDescriptor? right) -> bool
+static Respect.CommandLine.ValueConversionContext.operator !=(Respect.CommandLine.ValueConversionContext? left, Respect.CommandLine.ValueConversionContext? right) -> bool
+static Respect.CommandLine.ValueConversionContext.operator ==(Respect.CommandLine.ValueConversionContext? left, Respect.CommandLine.ValueConversionContext? right) -> bool
+static Respect.CommandLine.ValueTypeRef.Boolean.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.DateOnly.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.DateTimeOffset.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Decimal.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Double.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Guid.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Int32.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Int64.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Path.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.String.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.TimeSpan.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Uri.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.implicit operator Respect.CommandLine.ValueTypeRef(string! name) -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.operator !=(Respect.CommandLine.ValueTypeRef left, Respect.CommandLine.ValueTypeRef right) -> bool
+static Respect.CommandLine.ValueTypeRef.operator ==(Respect.CommandLine.ValueTypeRef left, Respect.CommandLine.ValueTypeRef right) -> bool
+~override Respect.CommandLine.Arity.Equals(object obj) -> bool
+~override Respect.CommandLine.CommandId.Equals(object obj) -> bool
+~override Respect.CommandLine.ValueTypeRef.Equals(object obj) -> bool

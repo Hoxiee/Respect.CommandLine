@@ -1,0 +1,89 @@
+using Xunit;
+
+namespace Respect.CommandLine.Tests;
+
+/// <summary>
+/// Covers what a user sees after misspelling the name of a subcommand.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The parser is what decides this, but the parser cannot see what makes the answer wrong or right:
+/// whether the person at the terminal is told which names exist, and whether a mistake still costs
+/// the shell an exit code it can branch on. Both are properties of the whole run, so this goes
+/// through an application rather than through <see cref="ArgumentParser"/>.
+/// </para>
+/// <para>
+/// The tree is one group with two children, one of which takes an operand — the smallest fixture in
+/// which "unknown subcommand" and "one argument too many" are both reachable and must not be
+/// confused for each other.
+/// </para>
+/// </remarks>
+public sealed class MistypedSubcommandTests
+{
+    [Fact]
+    public async Task AMistypedSubcommandNamesTheMissAndSuggestsTheRealName()
+    {
+        var (app, stdout, stderr) = Build();
+
+        var exit = await app.RunAsync(["device", "lst"], TestContext.Current.CancellationToken);
+
+        // A usage error, on standard error, with standard output left clean for whatever was going
+        // to consume it.
+        Assert.Equal(2, exit);
+        Assert.Equal("", stdout.ToString());
+
+        var err = stderr.ToString();
+        Assert.Contains("RCL1001", err);
+        Assert.Contains("'lst' is not a device command", err);
+        Assert.Contains("did you mean", err);
+        Assert.Contains("list", err);
+        Assert.Contains("Usage: ", err);
+
+        // The old answer, kept as an assertion because it is the failure worth guarding against:
+        // blaming the token for existing instead of saying which names do.
+        Assert.DoesNotContain("RCL1007", err);
+        Assert.DoesNotContain("Unexpected argument", err);
+    }
+
+    [Fact]
+    public async Task ASurplusOperandOnALeafIsStillAnUnexpectedArgument()
+    {
+        var (app, _, stderr) = Build();
+
+        var exit = await app.RunAsync(["device", "pair", "one", "two"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+        Assert.Contains("RCL1007", stderr.ToString());
+        Assert.Contains("Unexpected argument 'two'", stderr.ToString());
+    }
+
+    private static (CommandLineApplication App, StringWriter Stdout, StringWriter Stderr) Build()
+    {
+        var registry = new CommandRegistry();
+
+        // Registration outlives this method on purpose: disposing the token here would strip the
+        // catalog before the application ever ran.
+        registry.Register(
+        [
+            CommandBuilder.Create("hearth.device", "device").ToContribution("hearth"),
+            CommandBuilder.Create("hearth.device.list", "list").ToContribution("hearth", "device"),
+            CommandBuilder.Create("hearth.device.pair", "pair")
+                .Argument("address", argument => argument.Required())
+                .ToContribution("hearth", "device"),
+        ]);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "hearth",
+            Terminal = new TerminalCapabilities { Width = 80 },
+            StandardOutput = stdout,
+            StandardError = stderr,
+            HandleConsoleCancellation = false,
+        });
+
+        return (app, stdout, stderr);
+    }
+}

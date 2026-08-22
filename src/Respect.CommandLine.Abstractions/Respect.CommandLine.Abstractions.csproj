@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine.Abstractions</PackageId>
+    <Description>Serializable command model and plugin contracts for Respect.CommandLine. Reference this from plugins; it carries no engine dependency.</Description>
+    <PackageTags>cli;command-line;posix;gnu;plugins;declarative</PackageTags>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine</PackageId>
+    <Description>Declarative CLI framework where a command is data, not a class. POSIX/GNU compliant parsing, dynamic command registration at runtime, machine-readable output.</Description>
+    <PackageTags>cli;command-line;posix;gnu;plugins;declarative;clig</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

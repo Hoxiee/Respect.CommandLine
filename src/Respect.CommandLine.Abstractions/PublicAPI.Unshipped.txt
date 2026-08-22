@@ -1,0 +1,35 @@
+#nullable enable
+Respect.CommandLine.ArgumentBuilder.CompletesWith(string! providerName) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Default<T>(T value) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.CommandContext.DescribeValues() -> System.Text.Json.Nodes.JsonNode!
+Respect.CommandLine.CompletionContext.GetArgument(string! name) -> Respect.CommandLine.CompletionValue?
+Respect.CommandLine.CompletionContext.GetOption(string! name) -> Respect.CommandLine.CompletionValue?
+Respect.CommandLine.CompletionContext.Values.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionValue!>
+Respect.CommandLine.CompletionContext.Values.init -> void
+Respect.CommandLine.CompletionValue
+Respect.CommandLine.CompletionValue.<Clone>$() -> Respect.CommandLine.CompletionValue!
+Respect.CommandLine.CompletionValue.CompletionValue() -> void
+Respect.CommandLine.CompletionValue.Equals(Respect.CommandLine.CompletionValue? other) -> bool
+Respect.CommandLine.CompletionValue.IsOption.get -> bool
+Respect.CommandLine.CompletionValue.IsOption.init -> void
+Respect.CommandLine.CompletionValue.Name.get -> string!
+Respect.CommandLine.CompletionValue.Name.init -> void
+Respect.CommandLine.CompletionValue.Negated.get -> bool
+Respect.CommandLine.CompletionValue.Negated.init -> void
+Respect.CommandLine.CompletionValue.Value.get -> string?
+Respect.CommandLine.CompletionValue.Values.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionValue.Values.init -> void
+Respect.CommandLine.OptionBuilder.CompletesWith(string! providerName) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Default<T>(T value) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.PluginContractAttribute
+Respect.CommandLine.PluginContractAttribute.PluginContractAttribute(int version) -> void
+Respect.CommandLine.PluginContractAttribute.Version.get -> int
+const Respect.CommandLine.DiagnosticCodes.ProviderFailed = "RCL2007" -> string!
+const Respect.CommandLine.ExitCodes.ConfigurationError = 78 -> int
+override Respect.CommandLine.CompletionValue.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionValue.GetHashCode() -> int
+override Respect.CommandLine.CompletionValue.ToString() -> string!
+static Respect.CommandLine.CommandModelJson.CompletionContextTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CompletionContext!>!
+static Respect.CommandLine.CommandModelJson.CompletionItemListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>>!
+static Respect.CommandLine.CompletionValue.operator !=(Respect.CommandLine.CompletionValue? left, Respect.CommandLine.CompletionValue? right) -> bool
+static Respect.CommandLine.CompletionValue.operator ==(Respect.CommandLine.CompletionValue? left, Respect.CommandLine.CompletionValue? right) -> bool

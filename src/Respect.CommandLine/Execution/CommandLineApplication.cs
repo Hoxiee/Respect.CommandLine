@@ -1,0 +1,564 @@
+using System.Collections.Immutable;
+using System.Text.Json.Nodes;
+
+namespace Respect.CommandLine;
+
+/// <summary>
+/// Runs a command line against a command registry.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The orchestration, in a fixed order: snapshot the catalog, route, build the syntax, parse,
+/// bind, then hand off to an invoker. Each step is a function that already exists and is tested on
+/// its own; this class contributes only the order and the decisions about what a failure at each
+/// step means. That is why it is worth reading as a list rather than as logic.
+/// </para>
+/// <para>
+/// Every exit path produces one exit code, and in machine-readable mode exactly one
+/// <see cref="OutputEnvelope"/> on standard output — including the paths where nothing ran. A
+/// consumer that pipes this into <c>jq</c> can always parse what it got.
+/// </para>
+/// </remarks>
+public sealed class CommandLineApplication
+{
+    private static readonly OptionDescriptor HelpOption = new()
+    {
+        Name = "help",
+        Short = 'h',
+        Summary = "Show help and exit.",
+    };
+
+    private static readonly OptionDescriptor VersionOption = new()
+    {
+        Name = "version",
+        Summary = "Show the version and exit.",
+    };
+
+    private static readonly OptionDescriptor JsonOption = new()
+    {
+        Name = "json",
+        Summary = "Write a machine-readable result envelope on standard output.",
+    };
+
+    private static readonly OptionDescriptor NoColorOption = new()
+    {
+        Name = "no-color",
+        Summary = "Disable ANSI styling.",
+    };
+
+    private readonly ParserOptions _parser;
+    private readonly ImmutableArray<ICommandInvoker> _invokers;
+
+    /// <summary>
+    /// Creates an application over a registry.
+    /// </summary>
+    /// <param name="registry">The registry whose catalog each run is served from.</param>
+    /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="registry"/> is <see langword="null"/>.</exception>
+    public CommandLineApplication(CommandRegistry registry, ApplicationOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+
+        Registry = registry;
+        Options = options ?? new ApplicationOptions();
+        Handlers = new CommandHandlerRegistry();
+        _parser = BuildParserOptions(Options);
+
+        var resolver = Options.Handlers is null
+            ? (ICommandHandlerResolver)Handlers
+            : new CompositeHandlerResolver(Handlers, Options.Handlers);
+
+        _invokers = Options.Invokers.IsDefaultOrEmpty
+            ? [new InProcessInvoker(resolver, Options.RethrowHandlerExceptions)]
+            : Options.Invokers;
+    }
+
+    /// <summary>Gets the registry each run takes its catalog snapshot from.</summary>
+    public CommandRegistry Registry { get; }
+
+    /// <summary>Gets the options this application was built with.</summary>
+    public ApplicationOptions Options { get; }
+
+    /// <summary>Gets the handler registry the default in-process invoker resolves through.</summary>
+    /// <remarks>
+    /// The short path for a host with built-in commands:
+    /// <c>app.Handlers.Add("acme.build", context =&gt; 0)</c>.
+    /// </remarks>
+    public CommandHandlerRegistry Handlers { get; }
+
+    /// <summary>
+    /// Runs one command line.
+    /// </summary>
+    /// <param name="arguments">The arguments, without the program name.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The process exit code.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public async ValueTask<int> RunAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        var flags = Prescan(arguments);
+        var terminal = Options.Terminal ?? TerminalCapabilities.Detect();
+
+        if (flags.NoColor)
+        {
+            terminal = terminal with { SupportsColor = false };
+        }
+
+        var output = new ConsoleOutput(
+            terminal, flags.Json, Options.StandardOutput, Options.StandardError);
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ConsoleCancelEventHandler? interrupt = null;
+
+        if (Options.HandleConsoleCancellation)
+        {
+            // e.Cancel keeps the process alive long enough for the handler to unwind, which is the
+            // difference between exit 130 with a message and a half-written file.
+            interrupt = (_, e) =>
+            {
+                e.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += interrupt;
+        }
+
+        try
+        {
+            return await RunCoreAsync(arguments, flags, output, cancellation.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
+
+            return Complete(output, [], null, ExitCodes.Cancelled);
+        }
+        finally
+        {
+            if (interrupt is not null)
+            {
+                Console.CancelKeyPress -= interrupt;
+            }
+        }
+    }
+
+    private async ValueTask<int> RunCoreAsync(
+        IReadOnlyList<string> arguments,
+        StandardFlags flags,
+        ConsoleOutput output,
+        CancellationToken cancellationToken)
+    {
+        // What the host already knows goes out first: it happened first, and a plugin that failed
+        // to load is usually the explanation for a command the catalog does not have.
+        Report(output, Options.InitialDiagnostics);
+
+        var catalog = await Registry.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+
+        // Registration problems are reported but do not by themselves fail the run: a conflict
+        // between two plugins is not a reason to refuse a command line that touches neither. A
+        // host that would rather not start at all says so with FailOnCatalogErrors.
+        Report(output, catalog.Diagnostics);
+
+        if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
+        {
+            // Stopped before routing, not after: resolving the command line against a command set
+            // the host has called invalid would answer the user out of a catalog nobody trusts.
+            return Complete(output, [], null, ExitCodes.ConfigurationError);
+        }
+
+        var route = CommandRouter.Route(catalog, arguments, _parser);
+
+        if (!route.IsResolved)
+        {
+            if (flags.Version && !flags.Help)
+            {
+                EmitVersion(output);
+                return Complete(output, [], null, ExitCodes.Success);
+            }
+
+            Report(output, route.Diagnostics);
+
+            var rootRequest = RootRequest(catalog);
+
+            // A bare invocation is a request for help, not a mistake: full help, standard output,
+            // exit 0. An unknown command is a mistake, and a mistake is answered on standard
+            // error with a usage reminder — printing the whole help there instead would bury the
+            // one line that says what went wrong, and printing it on standard output would mean
+            // `app buld 2>/dev/null` shows help and hides the error.
+            if (route.HasErrors)
+            {
+                EmitUsage(output, rootRequest);
+                return Complete(output, [], null, ExitCodes.UsageError);
+            }
+
+            EmitHelp(output, rootRequest);
+            return Complete(output, [], null, ExitCodes.Success);
+        }
+
+        var command = route.Command!;
+        var descriptor = command.ToDescriptor();
+        var syntax = CommandSyntax.Create(descriptor, _parser);
+
+        // Built where it is needed rather than up front. Every branch below that asks for one goes
+        // straight on to end the run, and the path that matters — a command line that parses and
+        // runs — asks for none: walking the subtree for shadowed commands to describe help nobody
+        // requested is work with no reader.
+        HelpRequest Request() => new()
+        {
+            Syntax = syntax,
+            InvocationPath = [Options.Name, .. route.Path],
+
+            // Carried beside the descriptor because a descriptor cannot hold two children of one
+            // name — which is the very situation that produced these. Without this, a command a
+            // user can dispatch by its qualified name is absent from the help of its own parent.
+            Shadowed = ShadowedCommand.Within(command),
+        };
+
+        Report(output, syntax.Diagnostics);
+
+        if (flags.Help)
+        {
+            EmitHelp(output, Request());
+            return Complete(output, route.Path, command.Id, ExitCodes.Success);
+        }
+
+        var parse = ArgumentParser.Parse(syntax, route.Remaining, _parser);
+
+        // Checked before the parse diagnostics are reported: someone who asked for help while also
+        // mistyping something needs the help, and printing both would bury it.
+        if (parse.WasSpecified(HelpOption.Name))
+        {
+            EmitHelp(output, Request());
+            return Complete(output, route.Path, command.Id, ExitCodes.Success);
+        }
+
+        if (parse.WasSpecified(VersionOption.Name))
+        {
+            EmitVersion(output);
+            return Complete(output, route.Path, command.Id, ExitCodes.Success);
+        }
+
+        Report(output, parse.Diagnostics);
+
+        if (parse.HasErrors)
+        {
+            EmitUsage(output, Request());
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
+
+        var binding = ValueBinder.Bind(parse, new BindingOptions
+        {
+            Converters = Options.Converters,
+            ConfigurationSources = Options.ConfigurationSources,
+            CommandPath = route.Path,
+            EnvironmentVariableReader = Options.EnvironmentVariableReader,
+        });
+
+        Report(output, binding.Diagnostics);
+
+        if (binding.HasErrors)
+        {
+            EmitUsage(output, Request());
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
+
+        if (descriptor.DeprecationMessage is { Length: > 0 } deprecation)
+        {
+            output.WriteDiagnostic(
+                Diagnostic.Warning(DiagnosticCodes.Deprecated, deprecation, descriptor.Name));
+        }
+
+        var invoker = SelectInvoker(command);
+
+        if (invoker is null)
+        {
+            // A group invoked bare named a place in the tree, not a command. That it is a usage
+            // error and not an empty success has to be said out loud: a machine consumer that
+            // sees only exit 2 with no diagnostic cannot tell this from a crash.
+            if (descriptor.HasSubcommands)
+            {
+                output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.MissingSubcommand,
+                    $"'{string.Join(' ', route.Path)}' requires a subcommand.",
+                    descriptor.Name));
+
+                EmitUsage(output, Request());
+                return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+            }
+
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.NoHandler,
+                $"'{string.Join(' ', route.Path)}' has no handler in this application.",
+                descriptor.Name));
+
+            return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+        }
+
+        var context = new CommandContext
+        {
+            Descriptor = descriptor,
+            CommandPath = route.Path,
+            Values = binding.Values,
+            Output = output,
+            Services = Options.Services,
+            RawArguments = [.. arguments],
+        };
+
+        var result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
+        Report(output, result.Diagnostics);
+
+        return Complete(output, route.Path, command.Id, result.ExitCode);
+    }
+
+    private static ParserOptions BuildParserOptions(ApplicationOptions options)
+    {
+        var parser = options.Parser;
+
+        if (options.HonorPosixlyCorrect
+            && !parser.PosixlyCorrect
+            && options.EnvironmentVariableReader("POSIXLY_CORRECT") is not null)
+        {
+            parser = parser with { PosixlyCorrect = true };
+        }
+
+        if (!options.InjectStandardOptions)
+        {
+            return parser;
+        }
+
+        var globals = parser.GlobalOptions.IsDefault ? [] : parser.GlobalOptions;
+        var merged = globals.ToBuilder();
+
+        foreach (var injected in (OptionDescriptor[])[HelpOption, VersionOption, JsonOption, NoColorOption])
+        {
+            var declared = false;
+
+            foreach (var existing in globals)
+            {
+                if (string.Equals(existing.Name, injected.Name, StringComparison.Ordinal))
+                {
+                    declared = true;
+                    break;
+                }
+            }
+
+            if (!declared)
+            {
+                merged.Add(injected);
+            }
+        }
+
+        return parser with { GlobalOptions = merged.ToImmutable() };
+    }
+
+    /// <summary>
+    /// Reads the four standard flags straight off the raw arguments.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately literal: only the exact tokens, and only before <c>--</c>. It exists because
+    /// the decisions it feeds cannot wait for a successful parse — <c>--help</c> has to work on a
+    /// command line that does not parse, and whether standard output belongs to the envelope has
+    /// to be settled before anything is written to it. The parsed values are consulted afterwards
+    /// for <c>--help</c> and <c>--version</c>, so bundled and abbreviated spellings work too;
+    /// <c>--json</c> alone must be spelled in full.
+    /// </remarks>
+    private static StandardFlags Prescan(IReadOnlyList<string> arguments)
+    {
+        var help = false;
+        var version = false;
+        var json = false;
+        var noColor = false;
+
+        foreach (var argument in arguments)
+        {
+            if (argument == "--")
+            {
+                break;
+            }
+
+            switch (argument)
+            {
+                case "--help" or "-h":
+                    help = true;
+                    break;
+                case "--version":
+                    version = true;
+                    break;
+                case "--json":
+                    json = true;
+                    break;
+                case "--no-color":
+                    noColor = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return new StandardFlags(help, version, json, noColor);
+    }
+
+    private static bool HasError(ImmutableArray<Diagnostic> diagnostics)
+    {
+        if (diagnostics.IsDefaultOrEmpty)
+        {
+            return false;
+        }
+
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.Severity == DiagnosticSeverity.Error)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void Report(ConsoleOutput output, ImmutableArray<Diagnostic> diagnostics)
+    {
+        if (diagnostics.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        foreach (var diagnostic in diagnostics)
+        {
+            output.WriteDiagnostic(diagnostic);
+        }
+    }
+
+    private ICommandInvoker? SelectInvoker(CatalogCommand command)
+    {
+        foreach (var invoker in _invokers)
+        {
+            if (invoker.CanInvoke(command.Id, command.InvocationTarget))
+            {
+                return invoker;
+            }
+        }
+
+        return null;
+    }
+
+    private HelpRequest RootRequest(CommandCatalog catalog)
+    {
+        var root = new CommandDescriptor
+        {
+            Id = Options.RootCommandId,
+            Name = Options.Name,
+            Summary = Options.Summary,
+            Description = Options.Description,
+            Subcommands = catalog.ToDescriptors(),
+        };
+
+        return new HelpRequest
+        {
+            Syntax = CommandSyntax.Create(root, _parser),
+            InvocationPath = [Options.Name],
+
+            // Every collision in the tree, not just the ones at the root: root help is the one
+            // place that answers "what can this program run?", and the answer includes them.
+            Shadowed = ShadowedCommand.Within(catalog),
+        };
+    }
+
+    private static void EmitHelp(ConsoleOutput output, HelpRequest request)
+    {
+        if (output.IsMachineReadable)
+        {
+            output.SetData(JsonHelpRenderer.Document(request));
+            return;
+        }
+
+        output.Write(TextHelpRenderer.Render(
+            HelpModel.For(request), new HelpLayout { Width = output.Width }));
+    }
+
+    /// <summary>
+    /// Writes the short usage reminder that answers a usage error.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The GNU shape — <c>Usage: …</c>, further forms under <c>   or: …</c>, then
+    /// <c>Try '… --help' for more information.</c> — drawn from the same synopsis the full help
+    /// renders, so the two cannot drift apart. It goes to standard error, where the diagnostic
+    /// that caused it went.
+    /// </para>
+    /// <para>
+    /// Never wrapped, unlike every other line this framework prints: a synopsis is something
+    /// people copy, and a copied line that a terminal folded is a line that no longer runs.
+    /// </para>
+    /// </remarks>
+    private static void EmitUsage(ConsoleOutput output, HelpRequest request)
+    {
+        if (output.IsMachineReadable)
+        {
+            // The envelope already carries the diagnostics, and its standard output belongs to it
+            // alone. A usage reminder is advice for a human; there is no human here.
+            return;
+        }
+
+        var model = HelpModel.For(request);
+
+        foreach (var section in model.Sections)
+        {
+            if (section.Kind != HelpSectionKind.Synopsis)
+            {
+                continue;
+            }
+
+            for (var i = 0; i < section.Paragraphs.Length; i++)
+            {
+                output.WriteErrorLine((i == 0 ? "Usage: " : "   or: ") + section.Paragraphs[i]);
+            }
+        }
+
+        output.WriteErrorLine($"Try '{model.InvocationName} --help' for more information.");
+    }
+
+    private void EmitVersion(ConsoleOutput output)
+    {
+        if (output.IsMachineReadable)
+        {
+            output.SetData(new JsonObject
+            {
+                ["name"] = JsonValue.Create(Options.Name),
+                ["version"] = JsonValue.Create(Options.Version),
+
+                // The number a plugin host checks before it loads anything of ours.
+                ["contractVersion"] = JsonValue.Create(ContractVersion.Current),
+            });
+
+            return;
+        }
+
+        output.WriteLine($"{Options.Name} {Options.Version}");
+    }
+
+    private static int Complete(
+        ConsoleOutput output,
+        ImmutableArray<string> path,
+        CommandId? commandId,
+        int exitCode)
+    {
+        output.WriteEnvelope(new OutputEnvelope
+        {
+            Command = path.IsDefaultOrEmpty ? null : string.Join(' ', path),
+            CommandId = commandId,
+            Status = OutputEnvelope.StatusFor(exitCode),
+            ExitCode = exitCode,
+            Data = output.Data,
+            Diagnostics = output.Diagnostics,
+        });
+
+        return exitCode;
+    }
+
+    private readonly record struct StandardFlags(bool Help, bool Version, bool Json, bool NoColor);
+}

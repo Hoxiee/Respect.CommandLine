@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine.Completion</PackageId>
+    <Description>Shell completion for Respect.CommandLine. Dynamic by design: the emitted script contains no command names, so a command registered by a plugin at runtime completes without regenerating anything.</Description>
+    <PackageTags>cli;command-line;completion;bash;zsh;fish;powershell</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+  </ItemGroup>
+
+  <!--
+    The scripts are checked-in text rather than strings in C#, so that they can be read, linted,
+    and edited as what they are. LogicalName is pinned because the lookup happens by name at
+    runtime and a rename of the folder must not silently break it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Scripts/bash.sh" LogicalName="bash" />
+    <EmbeddedResource Include="Scripts/zsh.zsh" LogicalName="zsh" />
+    <EmbeddedResource Include="Scripts/fish.fish" LogicalName="fish" />
+    <EmbeddedResource Include="Scripts/powershell.ps1" LogicalName="powershell" />
+  </ItemGroup>
+
+</Project>
