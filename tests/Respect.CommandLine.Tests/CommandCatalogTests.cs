@@ -152,7 +152,15 @@ public sealed class CommandCatalogTests
         Assert.Equal(["build", "test"], catalog.Roots.Select(command => command.Name));
         Assert.Equal("acme", catalog.Roots[0].SourceId);
         Assert.Equal("Replaced", catalog.Roots[0].Descriptor.Summary);
-        Assert.Empty(catalog.Diagnostics);
+
+        // Replace is reported rather than done silently, so a host diagnosing why a command
+        // changed behaviour can learn who stood in for whom. Informational, not a warning: the
+        // host asked for the override, so there is nothing to complain about.
+        var diagnostic = Only(catalog, DiagnosticCodes.DuplicateCommandId);
+
+        Assert.Equal(DiagnosticSeverity.Info, diagnostic.Severity);
+        Assert.Contains("host", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("acme", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]

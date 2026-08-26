@@ -151,7 +151,19 @@ internal sealed class CatalogBuilder
                 if (contribution.Replace)
                 {
                     // The replacement takes the original's place in the ordering, so overriding a
-                    // built-in command does not move it to the bottom of the help listing.
+                    // built-in command does not move it to the bottom of the help listing. Said
+                    // out loud rather than done silently: Replace is a host-level decision, and a
+                    // host diagnosing why a command changed behaviour has nowhere else to learn
+                    // who stood in for whom.
+                    _diagnostics.Add(new Diagnostic
+                    {
+                        Code = DiagnosticCodes.DuplicateCommandId,
+                        Severity = DiagnosticSeverity.Info,
+                        Message = $"Command '{id}' contributed by '{accepted[slot].SourceId}' was " +
+                            $"replaced by '{contribution.SourceId}'.",
+                        Target = id.Value,
+                    });
+
                     accepted[slot] = contribution;
                 }
                 else
