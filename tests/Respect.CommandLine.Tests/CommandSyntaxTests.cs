@@ -102,6 +102,61 @@ public sealed class CommandSyntaxTests
         Assert.Empty(syntax.Diagnostics);
     }
 
+    [Fact]
+    public void AnAbbreviationSharedByAnAliasAndTheNegatedFormIsAmbiguous()
+    {
+        // `color' aliased as `colour' and negatable as `no-color': three spellings, one option.
+        // `--col' reaches `color' and `colour', which agree — both spell one flag — so the
+        // abbreviation matches. The negated form does not start with `col' and so does not join
+        // them; what would make this ambiguous is the prefix that reaches the affirmations and
+        // the negation at once, which the next test builds.
+        var syntax = CommandSyntax.Create(CommandBuilder.Create("host.build", "build")
+            .Option("color", option => option.Alias("colour").Negatable())
+            .Build());
+
+        var lookup = syntax.ResolveLong("col");
+
+        Assert.True(lookup.IsMatch);
+        Assert.False(lookup.Negated);
+        Assert.Empty(lookup.Candidates);
+    }
+
+    [Fact]
+    public void AnAbbreviationReachingAFlagAndItsOwnNegationIsAmbiguous()
+    {
+        // `no-op' is a legal name (NameSyntax allows inner hyphens) and negatable, so its table
+        // carries `no-op' and `no-no-op'. The prefix `no-' reaches both — the same option, once
+        // affirmed and once negated — and picking either silently would be wrong: a user typing
+        // `--no-' has no way to know which of the two they were offered. The deduplication that
+        // lets several spellings of one option match is exactly what must not collapse these.
+        var syntax = CommandSyntax.Create(CommandBuilder.Create("host.build", "build")
+            .Option("no-op", option => option.Negatable())
+            .Build());
+
+        var lookup = syntax.ResolveLong("no-");
+
+        Assert.False(lookup.IsMatch);
+        Assert.True(lookup.IsAmbiguous);
+        Assert.Equal(["no-no-op", "no-op"], lookup.Candidates);
+    }
+
+    [Fact]
+    public void AnAbbreviationBetweenTwoOptionsIsAmbiguous()
+    {
+        var syntax = CommandSyntax.Create(CommandBuilder.Create("host.build", "build")
+            .Option("color", option => option.Negatable())
+            .Option("config", option => option.Takes(ValueTypeRef.String))
+            .Build());
+
+        // Two different options answer to `--co': the honest answer names both and refuses. The
+        // negated form `no-color' does not start with `co' and is not among them.
+        var lookup = syntax.ResolveLong("co");
+
+        Assert.False(lookup.IsMatch);
+        Assert.True(lookup.IsAmbiguous);
+        Assert.Equal(["color", "config"], lookup.Candidates);
+    }
+
     private static CommandDescriptor Command()
         => CommandBuilder.Create("host.build", "build").Flag("verbose", 'v').Build();
 
