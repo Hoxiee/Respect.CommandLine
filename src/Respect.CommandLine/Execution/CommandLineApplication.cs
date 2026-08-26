@@ -220,6 +220,16 @@ public sealed class CommandLineApplication
 
         Report(output, syntax.Diagnostics);
 
+        // The route's warnings — deprecations, chiefly — were collected while walking the whole
+        // route, intermediate commands included, and are reported on every resolved path so that
+        // `app old-cmd sub` warns about `old-cmd` and not only about the command it landed on,
+        // `--help` included. Only the warnings: an error the router found on a resolved path was
+        // left in the remaining tokens, and the parser reports it from there with the operand's
+        // real index, so reporting both would say it twice. The final command's own deprecation
+        // is in here too — the router warned about it as it walked past — which is why nothing
+        // else in this method says it again.
+        Report(output, Warnings(route.Diagnostics));
+
         if (flags.Help)
         {
             EmitHelp(output, Request());
@@ -264,12 +274,6 @@ public sealed class CommandLineApplication
         {
             EmitUsage(output, Request());
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
-        }
-
-        if (descriptor.DeprecationMessage is { Length: > 0 } deprecation)
-        {
-            output.WriteDiagnostic(
-                Diagnostic.Warning(DiagnosticCodes.Deprecated, deprecation, descriptor.Name));
         }
 
         var invoker = SelectInvoker(command);
@@ -418,6 +422,33 @@ public sealed class CommandLineApplication
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Picks out the warnings, leaving the errors behind.
+    /// </summary>
+    /// <remarks>
+    /// Used for the route's diagnostics on a resolved path, where the errors have already had
+    /// their say through the parser — see <see cref="RunCoreAsync"/>.
+    /// </remarks>
+    private static ImmutableArray<Diagnostic> Warnings(ImmutableArray<Diagnostic> diagnostics)
+    {
+        if (diagnostics.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+
+        var warnings = ImmutableArray.CreateBuilder<Diagnostic>(diagnostics.Length);
+
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.Severity == DiagnosticSeverity.Warning)
+            {
+                warnings.Add(diagnostic);
+            }
+        }
+
+        return warnings.ToImmutable();
     }
 
     private static void Report(ConsoleOutput output, ImmutableArray<Diagnostic> diagnostics)

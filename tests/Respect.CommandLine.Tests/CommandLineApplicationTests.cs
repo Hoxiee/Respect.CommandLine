@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -87,6 +88,46 @@ public sealed class CommandLineApplicationTests
         Assert.Equal(2, exit);
         Assert.Contains("RCL1013", stderr.ToString());
         Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task ADeprecatedGroupWarnsWhenReachedThroughItsSubcommand()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+        app.Registry.Register(
+        [
+            CommandBuilder.Create("acme.old", "old").Deprecated("Use 'build' instead.")
+                .ToContribution("acme"),
+            CommandBuilder.Create("acme.old.sub", "sub").ToContribution("acme", "old"),
+        ]);
+        app.Handlers.Add(new CommandId("acme.old.sub"), _ => 0);
+
+        var exit = await app.RunAsync(["old", "sub"], TestContext.Current.CancellationToken);
+
+        // The route walked through `old', and the person typing is told about that group's
+        // deprecation even though the command that ran was its child. The defect this replaced:
+        // the router collected the warning and nobody reported it, so `app old sub' ran silently.
+        Assert.Equal(0, exit);
+        Assert.Contains("RCL3004", stderr.ToString());
+        Assert.Contains("Use 'build' instead.", stderr.ToString());
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task ADeprecatedCommandWarnsExactlyOnce()
+    {
+        var (app, _, stderr, _) = BuildAcme();
+        app.Registry.Register(
+            CommandBuilder.Create("acme.old", "old").Deprecated("Use 'build' instead.")
+                .ToContribution("acme"));
+        app.Handlers.Add(new CommandId("acme.old"), _ => 0);
+
+        var exit = await app.RunAsync(["old"], TestContext.Current.CancellationToken);
+
+        // Once. The router is the single source of RCL3004 — it warns about the final command as
+        // it walks past — and nothing else in the run repeats it.
+        Assert.Equal(0, exit);
+        Assert.Equal(1, Regex.Count(stderr.ToString(), "RCL3004"));
     }
 
     [Fact]

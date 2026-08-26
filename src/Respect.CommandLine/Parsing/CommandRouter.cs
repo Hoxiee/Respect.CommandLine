@@ -217,7 +217,12 @@ public static class CommandRouter
             path.Add(text);
             index++;
 
-            if (current.Descriptor.Visibility == CommandVisibility.Deprecated)
+            // Both ways of saying it, because the two are one contract: RCL3004 is owed for a
+            // command whose Visibility says so and for one that merely carries a message, as the
+            // documentation promises. The router is the single source — it walks the whole route,
+            // so it sees intermediate commands too, which the application cannot.
+            if (current.Descriptor.Visibility == CommandVisibility.Deprecated ||
+                current.Descriptor.DeprecationMessage is { Length: > 0 })
             {
                 diagnostics.Add(Diagnostic.Warning(
                     DiagnosticCodes.Deprecated,
