@@ -176,6 +176,13 @@ public sealed class CommandLineApplication
         {
             if (flags.Version && !flags.Help)
             {
+                // Reported before the version line, not swallowed: `acme --version buld` is still
+                // a user who mistyped a command, and answering it with a version and exit 0 while
+                // quietly dropping the RCL1001 would tell them all is well. The exit stays 0 —
+                // the version request itself was granted — and the diagnostic rides along to
+                // stderr, or into the envelope under --json.
+                Report(output, route.Diagnostics);
+
                 EmitVersion(output);
                 return Complete(output, [], null, ExitCodes.Success);
             }

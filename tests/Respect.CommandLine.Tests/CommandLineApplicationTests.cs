@@ -181,6 +181,41 @@ public sealed class CommandLineApplicationTests
     }
 
     [Fact]
+    public async Task VersionStillReportsAnUnknownCommand()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--version", "buld"], TestContext.Current.CancellationToken);
+
+        // The version request is granted — exit 0, the line on stdout — but the RCL1001 the
+        // router produced for `buld' is reported alongside rather than swallowed. The defect
+        // this replaced: the early return printed the version and dropped the diagnostic, so a
+        // user who mistyped a command was told all is well.
+        Assert.Equal(0, exit);
+        Assert.Contains("acme 1.2.3", stdout.ToString());
+        Assert.Contains("RCL1001", stderr.ToString());
+        Assert.Contains("buld", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task VersionStillReportsAnUnknownCommandInTheJsonEnvelope()
+    {
+        var (app, stdout, _, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--json", "--version", "buld"], TestContext.Current.CancellationToken);
+
+        // A script asked for machine-readable output; the same honesty applies, and the
+        // diagnostic arrives inside the envelope rather than as prose in front of it.
+        Assert.Equal(0, exit);
+
+        var json = JsonNode.Parse(stdout.ToString().Trim())?.AsObject();
+        var diagnostic = Assert.Single(json?["diagnostics"]?.AsArray()!);
+
+        Assert.Equal("RCL1001", (string?)diagnostic?["code"]);
+        Assert.Equal("buld", (string?)diagnostic?["target"]);
+    }
+
+    [Fact]
     public async Task HelpForAGroupListsItsSubcommand()
     {
         var (app, stdout, _, _) = BuildAcme();
