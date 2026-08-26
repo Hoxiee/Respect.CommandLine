@@ -124,6 +124,54 @@ public sealed class DescriptorValidatorTests
             .Deprecated("Use 'new' instead.")
             .Build()).Diagnostics);
 
+    [Fact]
+    public void ATreeNestedDeeperThanThirtyTwoIsRefusedRatherThanOverflowingTheStack()
+    {
+        // A cyclic or absurdly deep tree is data a hand-built descriptor can carry — JSON
+        // cannot express it, but nothing stops a builder from nesting one command inside
+        // itself. Without a bound the walk here recurses until the stack goes, before the
+        // catalog builder's own MaxDepth is ever reached; with it the walk stops and says where.
+        var deep = CommandDescriptorAtDepth(40);
+        var result = DescriptorValidator.Validate(deep);
+        var diagnostic = Assert.Single(result.Diagnostics);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(DiagnosticCodes.InvalidDescriptor, diagnostic.Code);
+        Assert.Contains("more than 32 deep", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATreeExactlyThirtyTwoDeepIsValid()
+    {
+        // The bound itself must not eat a legal tree: 32 levels is what the catalog builder
+        // places, so validation has to accept exactly that and no more. CommandAtDepth(31)
+        // builds a chain of 32 descriptors — the root plus 31 nested — whose deepest node sits
+        // at level 32, the last one the builder keeps.
+        var deep = CommandDescriptorAtDepth(31);
+
+        Assert.True(DescriptorValidator.Validate(deep).IsValid);
+    }
+
+    /// <summary>
+    /// Builds a chain of nested subcommands <paramref name="depth"/> levels deep.
+    /// </summary>
+    private static CommandDescriptor CommandDescriptorAtDepth(int depth)
+    {
+        var leaf = new CommandDescriptor { Id = new CommandId("deep.leaf"), Name = "leaf" };
+
+        for (var level = depth - 1; level >= 0; level--)
+        {
+            leaf = new CommandDescriptor
+            {
+                Id = new CommandId($"deep.d{level}"),
+                Name = $"d{level}",
+                Subcommands = [leaf],
+            };
+        }
+
+        return leaf;
+    }
+
     [Theory]
     [InlineData("help")]
     [InlineData("version")]

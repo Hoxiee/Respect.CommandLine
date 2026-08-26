@@ -86,6 +86,20 @@ public static class DescriptorValidator
     private static readonly string[] ReservedOptionNames = ["help", "version"];
 
     /// <summary>
+    /// How deep a subcommand tree may go before it is treated as malformed.
+    /// </summary>
+    /// <remarks>
+    /// The same bound the catalog builder enforces when it places a tree. It cannot be shared —
+    /// that one is internal to the engine package, this one lives in abstractions — so the two
+    /// literals must move together. Without it here, a hand-built descriptor whose subcommands
+    /// cycle would overflow the stack in validation, before the builder's bound was ever
+    /// reached. A tree that is deep but honest is still legal at validation time: rejecting it
+    /// here would keep a descriptor from ever reaching the builder, which drops the subtree and
+    /// says so, and this check's job is only to stop the walk.
+    /// </remarks>
+    private const int MaxDepth = 32;
+
+    /// <summary>
     /// Validates a descriptor and, recursively, its inline subcommands.
     /// </summary>
     /// <param name="descriptor">The descriptor to validate.</param>
@@ -95,7 +109,7 @@ public static class DescriptorValidator
         ArgumentNullException.ThrowIfNull(descriptor);
 
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        ValidateCommand(descriptor, descriptor.Name, diagnostics);
+        ValidateCommand(descriptor, descriptor.Name, diagnostics, depth: 1);
 
         return diagnostics.Count == 0
             ? DescriptorValidationResult.Valid
@@ -105,12 +119,24 @@ public static class DescriptorValidator
     private static void ValidateCommand(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ImmutableArray<Diagnostic>.Builder diagnostics,
+        int depth)
     {
+        if (depth > MaxDepth)
+        {
+            Error(
+                diagnostics,
+                $"Command '{path}' nests subcommands more than {MaxDepth} deep. The rest of the " +
+                "subtree was not validated.",
+                path);
+
+            return;
+        }
+
         ValidateIdentity(descriptor, path, diagnostics);
         ValidateOptions(descriptor, path, diagnostics);
         ValidateArguments(descriptor, path, diagnostics);
-        ValidateSubcommands(descriptor, path, diagnostics);
+        ValidateSubcommands(descriptor, path, diagnostics, depth);
     }
 
     private static void ValidateIdentity(
@@ -451,7 +477,8 @@ public static class DescriptorValidator
     private static void ValidateSubcommands(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ImmutableArray<Diagnostic>.Builder diagnostics,
+        int depth)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -468,7 +495,7 @@ public static class DescriptorValidator
                 }
             }
 
-            ValidateCommand(subcommand, $"{path} {subcommand.Name}", diagnostics);
+            ValidateCommand(subcommand, $"{path} {subcommand.Name}", diagnostics, depth + 1);
         }
     }
 

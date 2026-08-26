@@ -465,7 +465,10 @@ public sealed class CommandCatalogTests
     public async Task ATreeNestedAbsurdlyDeepIsDroppedRatherThanOverflowingTheStack()
     {
         // Descriptors are data and can arrive from a manifest or over a wire, so depth is input
-        // to be bounded, not a property of the code that wrote it.
+        // to be bounded, not a property of the code that wrote it. The validator refuses the
+        // whole descriptor at registration with a message naming the offending path; through a
+        // provider — the route a manifest takes — the same tree is dropped from the catalog
+        // rather than taking the process down.
         var leaf = new CommandDescriptor { Id = new CommandId("deep.d40"), Name = "d40" };
 
         for (var level = 39; level >= 0; level--)
@@ -478,11 +481,24 @@ public sealed class CommandCatalogTests
             };
         }
 
-        var catalog = await Resolve(new CommandContribution { Descriptor = leaf, SourceId = "deep" });
+        var validation = DescriptorValidator.Validate(leaf);
+        var diagnostic = Assert.Single(validation.Diagnostics);
+
+        Assert.False(validation.IsValid);
+        Assert.Equal(DiagnosticCodes.InvalidDescriptor, diagnostic.Code);
+        Assert.Contains("more than 32 deep", diagnostic.Message, StringComparison.Ordinal);
+
+        var registry = new CommandRegistry();
+        registry.RegisterSource(new StubProvider("deep", new CommandContribution
+        {
+            Descriptor = leaf,
+            SourceId = "deep",
+        }));
+
+        var catalog = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
 
         Assert.True(catalog.HasErrors);
-        Assert.Equal(32, catalog.Count);
-        Assert.Contains("deep", Only(catalog, DiagnosticCodes.InvalidDescriptor).Message, StringComparison.Ordinal);
+        Assert.Empty(catalog.Roots);
     }
 
     [Fact]
