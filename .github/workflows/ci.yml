@@ -69,6 +69,14 @@ jobs:
       # engine breaks here instead of in somebody's published binary.
       - run: dotnet publish samples/Sample.Aot --configuration Release --output aot
 
+      # The plugin is a library, so PublishTrimmed cannot run it through the linker (IL1034: no
+      # entry point). The trim analyzer is the gate a library can hold: it raises the same
+      # trim-unsafety warnings a trimmed host would surface when loading this assembly, so a
+      # reflection pattern added to the model breaks here rather than in somebody's published
+      # host. The plugin's runtime scenario is being loaded by a trimmed/AOT host, which makes
+      # this the publish path that most needs the gate even though no publish happens.
+      - run: dotnet build samples/Sample.Plugin --configuration Release -p:EnableTrimAnalyzer=true
+
       - name: Run the native binary
         shell: bash
         run: |
