@@ -110,6 +110,26 @@ public sealed class CompletionServiceTests
     }
 
     [Fact]
+    public async Task AProviderWithAHugeAnswerIsReturnedInFullRatherThanTruncated()
+    {
+        // The service bounds time, not volume: a provider is host code and the shell's own menu
+        // is what limits what a person sees. Truncating here would be the service deciding a
+        // host's answer is too big to deliver — silently, with no directive to say so — so the
+        // contract is that everything offered is everything returned, however much that is.
+        // Pinned with an extreme case so a future cap, if ever wanted, is a decision made
+        // against a test rather than a quiet change nobody noticed.
+        var values = Enumerable.Range(0, 100_000).Select(i => "branch-" + i).ToArray();
+        var service = new CompletionService([new StubProvider("branches", values)]);
+
+        var result = await service.CompleteAsync(await Request("app build --branch "), Token);
+
+        Assert.Equal(100_000, result.Items.Length);
+        Assert.Equal("branch-0", result.Items[0].Value);
+        Assert.Equal("branch-99999", result.Items[^1].Value);
+        Assert.Null(result.PendingProvider);
+    }
+
+    [Fact]
     public async Task AValueThatNeedsNoProviderIsAnsweredWithoutOne()
     {
         var service = new CompletionService();
