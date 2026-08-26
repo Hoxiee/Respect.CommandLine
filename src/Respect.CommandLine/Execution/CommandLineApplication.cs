@@ -368,7 +368,9 @@ public sealed class CommandLineApplication
     /// command line that does not parse, and whether standard output belongs to the envelope has
     /// to be settled before anything is written to it. The parsed values are consulted afterwards
     /// for <c>--help</c> and <c>--version</c>, so bundled and abbreviated spellings work too;
-    /// <c>--json</c> alone must be spelled in full.
+    /// <c>--json</c> alone must be spelled in full. A flag in the value position of an option is
+    /// still heard — <c>app build -o --help</c> prints help rather than running with
+    /// <c>output="--help"</c>, because a person who typed it almost certainly wanted help.
     /// </remarks>
     private static StandardFlags Prescan(IReadOnlyList<string> arguments)
     {

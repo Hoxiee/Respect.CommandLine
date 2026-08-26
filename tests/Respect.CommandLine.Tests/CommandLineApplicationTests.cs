@@ -593,6 +593,57 @@ public sealed class CommandLineApplicationTests
         Assert.DoesNotContain("RCL", stderr.ToString());
     }
 
+    // ---- The standard flags, as spelled -----------------------------------------------------
+
+    [Fact]
+    public async Task JsonWithAnAttachedValueIsNotTheJsonFlagButAUsageError()
+    {
+        var (app, stdout, _, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+        var exit = await app.RunAsync(
+            ["--json=true", "build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+        // `--json=true` is not the literal token the prescan looks for, so machine mode never
+        // turned on; the parser then reads it as --json with an attached value, and --json is a
+        // flag that takes none — RCL1012. The run fails loudly rather than silently producing
+        // prose a script was not expecting.
+        Assert.Equal(2, exit);
+        Assert.Equal("", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task NoColorWithAnAttachedValueIsStillAUsageError()
+    {
+        var (app, _, stderr, _) = BuildAcme();
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+        var exit = await app.RunAsync(
+            ["build", "-o", "out", "proj", "--no-color=true"], TestContext.Current.CancellationToken);
+
+        // Same rule as --json=true: the prescan wants the exact token, and the parser answers
+        // the rest. `--no-color=true` on the command itself is RCL1012 for the same reason.
+        Assert.Equal(2, exit);
+        Assert.Contains("RCL1012", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task HelpInAnOptionsValuePositionStillAsksForHelp()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["build", "-o", "--help"], TestContext.Current.CancellationToken);
+
+        // The parser's own rule is that an option's value swallows whatever follows, however it
+        // is spelled — `build -o --help` would bind output="--help". The prescan overrules it for
+        // the four standard tokens: a person who typed `--help` there almost certainly wanted
+        // help, and a directory literally named "--help" is not a thing to protect. The exit is
+        // 0 and nothing ran.
+        Assert.Equal(0, exit);
+        Assert.Contains("acme build", stdout.ToString());
+        Assert.Equal("", stderr.ToString());
+    }
+
     // ---- Fixtures --------------------------------------------------------------------------
 
     private static (CommandLineApplication App, System.IO.StringWriter Stdout, System.IO.StringWriter Stderr, Dictionary<string, string?> Env)
