@@ -10,6 +10,23 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **Deprecation warnings for the commands a route walked through are no longer lost.** The router
+  collected an `RCL3004` warning for every deprecated command on the path, but the application
+  reported route diagnostics only when nothing resolved — so `app old-cmd sub` ran without a word
+  about `old-cmd`. The router is now the single source of the warning and covers both spellings of
+  the contract (`Visibility`, or a bare `DeprecationMessage`), and the application reports the
+  route's warnings on every resolved path, `--help` included. A command both deprecated and
+  carrying a message used to warn twice; it now warns once.
+- **`--version` no longer swallows an unknown-command diagnostic.** `acme --version buld` printed
+  the version, exited 0, and quietly dropped the `RCL1001` the router had produced for `buld`. The
+  diagnostic is now reported alongside the version — stderr in text mode, the envelope under
+  `--json` — while the exit stays 0, since the version request itself was granted.
+- **A descriptor nested absurdly deep is refused at validation, not partially placed.**
+  `DescriptorValidator` walked subcommands with no depth bound, so a hand-built cyclic tree
+  overflowed the stack before the catalog builder's own limit was ever reached. Validation now
+  stops at 32 deep — the same bound the builder enforces — with `RCL2001` naming the offending
+  path. A tree deeper than 32 used to be half-placed (first 32 levels kept, the rest dropped);
+  it is now refused outright, at `Register()` or as a dropped provider contribution.
 - **A plugin whose provider throws costs its own commands and nothing else.** `CommandRegistry`
   called `ICommandProvider.GetCommandsAsync` unguarded, so one exception took down every command,
   `--version` included. It is now reported as `RCL2007` against that source alone, and the provider
@@ -65,6 +82,15 @@ written the framework. Each entry replaces something that host had to hand-roll.
 - `CommandModelJson.CompletionContextTypeInfo` and `CompletionItemListTypeInfo`: a completion
   question and its answer now serialize through the same AOT-safe path a descriptor does, which is
   what an out-of-process provider needs.
+
+### Changed
+
+- **`Replace` now says who stood in for whom.** A contribution flagged
+  `CommandContribution.Replace` used to take the existing command's slot in silence — the
+  ordering was kept, but a host diagnosing why a command changed behaviour had nowhere to learn
+  who had overridden whom. The catalog now records an informational `RCL2002` naming the
+  command, the source that contributed it and the source that replaced it. Informational, not
+  an error: replacing is what the contribution asked for.
 
 ### Documentation
 
