@@ -117,6 +117,13 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 - **[docs/diagnostics.md](docs/diagnostics.md)** is new: every `RCL` code, the severities it is
   emitted at, and what to do about it. `ConflictPolicy` was previously described nowhere.
+- **The main documentation now starts with a conventional, statically composed CLI.** The README
+  and new [getting-started guide](docs/getting-started.md) cover installation, handlers,
+  validation, configuration, JSON output, and optional completion before introducing runtime
+  extensibility.
+- **Plugin loading is documented as an explicit host choice.** The plugin and security guides now
+  separate contract validation from trust, state that no assembly scanning or loader ships in the
+  framework, and describe how a host protects built-in commands from untrusted contributions.
 
 ## 0.1.0-preview.1
 
