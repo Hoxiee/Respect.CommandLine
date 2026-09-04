@@ -3,7 +3,7 @@
   <PropertyGroup>
     <RootNamespace>Respect.CommandLine</RootNamespace>
     <PackageId>Respect.CommandLine.Completion</PackageId>
-    <Description>Shell completion for Respect.CommandLine. Dynamic by design: the emitted script contains no command names, so a command registered by a plugin at runtime completes without regenerating anything.</Description>
+    <Description>Optional shell completion for Respect.CommandLine. The emitted script asks the running CLI for its current command model, so static and runtime-registered commands stay in sync.</Description>
     <PackageTags>cli;command-line;completion;bash;zsh;fish;powershell</PackageTags>
   </PropertyGroup>
 

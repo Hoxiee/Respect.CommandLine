@@ -3,8 +3,8 @@
   <PropertyGroup>
     <RootNamespace>Respect.CommandLine</RootNamespace>
     <PackageId>Respect.CommandLine</PackageId>
-    <Description>Declarative CLI framework where a command is data, not a class. POSIX/GNU compliant parsing, dynamic command registration at runtime, machine-readable output.</Description>
-    <PackageTags>cli;command-line;posix;gnu;plugins;declarative;clig</PackageTags>
+    <Description>Declarative .NET CLI framework with POSIX/GNU parsing, typed binding, help, completion, diagnostics, JSON output, and optional runtime command registration.</Description>
+    <PackageTags>cli;command-line;dotnet;posix;gnu;parsing;completion;declarative;clig;plugins</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
