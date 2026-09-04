@@ -88,6 +88,21 @@ public sealed class RouteResult
 public static class CommandRouter
 {
     /// <summary>
+    /// Stands in for the command that has not been resolved yet.
+    /// </summary>
+    /// <remarks>
+    /// Before the first command name, the only options in effect are the global ones. A descriptor
+    /// declaring nothing, resolved against them, is exactly that state — and it means the walk asks
+    /// the same <see cref="CommandSyntax"/> the parser will, rather than a second implementation of
+    /// the same question.
+    /// </remarks>
+    private static readonly CommandDescriptor Unrouted = new()
+    {
+        Id = new CommandId("respect.router.unrouted"),
+        Name = "unrouted",
+    };
+
+    /// <summary>
     /// Finds the command an argument list names.
     /// </summary>
     /// <param name="catalog">The snapshot to resolve against.</param>
@@ -135,13 +150,13 @@ public static class CommandRouter
         ArgumentNullException.ThrowIfNull(catalog);
 
         var effective = options ?? ParserOptions.Default;
-        var globals = effective.GlobalOptions;
         var path = ImmutableArray.CreateBuilder<string>();
         var remaining = ImmutableArray.CreateBuilder<InputToken>();
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
         var input = tokens.IsDefault ? [] : tokens;
 
         CatalogCommand? current = null;
+        CommandSyntax? syntax = null;
         var index = 0;
 
         while (index < input.Length)
@@ -162,13 +177,12 @@ public static class CommandRouter
                 remaining.Add(token);
                 index++;
 
-                var consumes = OptionScan.ConsumesFollowingToken(
-                    text,
-                    current is null ? [] : current.Descriptor.Options,
-                    globals,
-                    effective.AllowAbbreviations);
+                // Resolved lazily and once per level: a line with no options never builds a
+                // table, and one with ten options at the same level builds it once.
+                syntax ??= CommandSyntax.Create(current?.Descriptor ?? Unrouted, effective);
 
-                if (consumes && index < input.Length)
+                if (syntax.PendingValueOption(text, effective.AllowAbbreviations) is not null &&
+                    index < input.Length)
                 {
                     remaining.Add(input[index]);
                     index++;
@@ -214,6 +228,7 @@ public static class CommandRouter
             }
 
             current = match;
+            syntax = null;
             path.Add(text);
             index++;
 

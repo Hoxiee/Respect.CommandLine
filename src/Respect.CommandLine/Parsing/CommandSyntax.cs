@@ -228,6 +228,84 @@ public sealed class CommandSyntax
         => _shortForms.TryGetValue(letter, out var option) ? option : null;
 
     /// <summary>
+    /// Determines whether an option token leaves the following argument to be its value, and if so
+    /// which option is waiting for it.
+    /// </summary>
+    /// <param name="token">The token, dashes included.</param>
+    /// <param name="allowAbbreviation">Whether an unambiguous long-option prefix counts.</param>
+    /// <returns>
+    /// The option the next argument belongs to, or <see langword="null"/> when the next argument
+    /// stands on its own.
+    /// </returns>
+    /// <remarks>
+    /// <para>
+    /// The one question that has to be answered before an argument list can be understood at all:
+    /// in <c>--output out build</c>, whether <c>build</c> is a command or the value of
+    /// <c>--output</c>. Routing asks it to know what to step over, completion asks it to know
+    /// whether to offer values or option names, and the parser answers it by doing it. All three
+    /// ask here, against the one resolved table, because an answer that differs between them is a
+    /// command line that means one thing while it is being routed and another while it is being
+    /// read.
+    /// </para>
+    /// <para>
+    /// Only a <em>required</em> value is taken from the following argument: an optional one must be
+    /// attached with <c>=</c>, so <c>--pager build</c> keeps naming the build command. A negated
+    /// form takes nothing, an ambiguous abbreviation takes nothing rather than guessing which
+    /// option it was, and neither does a spelling nobody declares — leaving the token where it is
+    /// lets it be reported as what it is.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="token"/> is <see langword="null"/>.</exception>
+    public OptionDescriptor? PendingValueOption(string token, bool allowAbbreviation = true)
+    {
+        ArgumentNullException.ThrowIfNull(token);
+
+        if (token.Length < 2 || token[0] != '-')
+        {
+            return null;
+        }
+
+        if (token[1] == '-')
+        {
+            var body = token[2..];
+
+            // `--name=value` carries its own value, and a bare `--` ends the options.
+            if (body.Length == 0 || body.Contains('=', StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            return ResolveLong(body, allowAbbreviation, out var form, out _) == LongResolution.Matched
+                && !form.Negated
+                && form.Option.Arity.IsValueRequired
+                    ? form.Option
+                    : null;
+        }
+
+        for (var position = 1; position < token.Length; position++)
+        {
+            if (!_shortForms.TryGetValue(token[position], out var option))
+            {
+                // The parser abandons the rest of the cluster here, because without knowing whether
+                // the unknown letter took a value nothing after it can be read honestly. It does
+                // not reach for the next argument either, so neither does this.
+                return null;
+            }
+
+            if (option.Arity.IsFlag)
+            {
+                continue;
+            }
+
+            // Only the last letter of a cluster can reach forward: anything following a
+            // value-taking letter is already the value, as in `-ovalue`.
+            return position == token.Length - 1 && option.Arity.IsValueRequired ? option : null;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Gets the long forms an unknown option could be compared against, hidden ones excluded.
     /// </summary>
     /// <returns>The advertised long forms.</returns>

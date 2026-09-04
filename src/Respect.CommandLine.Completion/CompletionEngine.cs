@@ -74,8 +74,11 @@ public static class CompletionEngine
         // is spelled like an option — GNU behaviour, and the parser here follows it. Offering
         // option names would contradict what is about to happen; offering the option's values is
         // right, and yields nothing when none of them starts with a dash. Nothing is the honest
-        // answer to "what value of --jobs looks like --output".
-        if (typed.Length > 0 && AwaitingValue(syntax, typed[^1], parserOptions.AllowAbbreviations) is { } pending)
+        // answer to "what value of --jobs looks like --output". The question is asked of the
+        // syntax, which is the same table the parser reads, so a completion cannot promise
+        // something the parse will not honour.
+        if (typed.Length > 0 &&
+            syntax.PendingValueOption(typed[^1], parserOptions.AllowAbbreviations) is { } pending)
         {
             return scope.Result(ValueItems(scope, Spec.For(pending), current), Spec.For(pending));
         }
@@ -158,57 +161,6 @@ public static class CompletionEngine
         // All flags, which is a valid bundle with nothing to complete: offering more letters to
         // append would be noise, and the user can type them.
         return CompletionResult.Empty;
-    }
-
-    /// <summary>
-    /// Finds the option whose value the next word will be, or <see langword="null"/> when the next
-    /// word is free.
-    /// </summary>
-    private static OptionDescriptor? AwaitingValue(CommandSyntax syntax, string token, bool allowAbbreviations)
-    {
-        if (token.Length < 2 || token[0] != '-')
-        {
-            return null;
-        }
-
-        if (token[1] == '-')
-        {
-            var body = token[2..];
-
-            // `--name=value` carries its value, and a bare `--` is the operand separator.
-            if (body.Length == 0 || body.Contains('='))
-            {
-                return null;
-            }
-
-            var lookup = syntax.ResolveLong(body, allowAbbreviations);
-
-            // IsValueRequired, not "takes a value": an optional value must be attached with `=`, so
-            // `--pager` leaves the next word an operand. Using the wrong test here is the classic
-            // way for a completion to disagree with its own parser.
-            return lookup is { Option: { } option, Negated: false } && option.Arity.IsValueRequired
-                ? option
-                : null;
-        }
-
-        for (var i = 1; i < token.Length; i++)
-        {
-            if (syntax.ResolveShort(token[i]) is not { } option)
-            {
-                return null;
-            }
-
-            if (option.Arity.IsFlag)
-            {
-                continue;
-            }
-
-            // A value-taking letter mid-bundle has already been given its value by the remainder of
-            // the token; only the final letter leaves the next word to be the value.
-            return i == token.Length - 1 && option.Arity.IsValueRequired ? option : null;
-        }
-
-        return null;
     }
 
     private static ImmutableArray<CompletionItem> LongItems(Scope scope, string prefix)

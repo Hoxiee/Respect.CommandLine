@@ -4,6 +4,7 @@ Respect.CommandLine.ApplicationOptions.FailOnCatalogErrors.init -> void
 Respect.CommandLine.ApplicationOptions.InitialDiagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
 Respect.CommandLine.ApplicationOptions.InitialDiagnostics.init -> void
 Respect.CommandLine.CatalogCommand.AdvertisedName.get -> string!
+Respect.CommandLine.CommandSyntax.PendingValueOption(string! token, bool allowAbbreviation = true) -> Respect.CommandLine.OptionDescriptor?
 Respect.CommandLine.HelpRequest.Shadowed.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ShadowedCommand!>
 Respect.CommandLine.HelpRequest.Shadowed.init -> void
 Respect.CommandLine.ShadowedCommand
