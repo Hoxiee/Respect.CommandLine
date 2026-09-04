@@ -196,6 +196,9 @@ public static class DiagnosticCodes
     /// <summary>A provider threw when it was asked for its commands, so it contributed none.</summary>
     public const string ProviderFailed = "RCL2007";
 
+    /// <summary>A command tree declares more commands than the engine will walk.</summary>
+    public const string CommandTreeTooLarge = "RCL2008";
+
     /// <summary>No handler or invoker could be found for a resolved command.</summary>
     public const string NoHandler = "RCL3001";
 

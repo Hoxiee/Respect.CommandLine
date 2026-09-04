@@ -24,6 +24,7 @@ Respect.CommandLine.OptionBuilder.Default<T>(T value) -> Respect.CommandLine.Opt
 Respect.CommandLine.PluginContractAttribute
 Respect.CommandLine.PluginContractAttribute.PluginContractAttribute(int version) -> void
 Respect.CommandLine.PluginContractAttribute.Version.get -> int
+const Respect.CommandLine.DiagnosticCodes.CommandTreeTooLarge = "RCL2008" -> string!
 const Respect.CommandLine.DiagnosticCodes.ProviderFailed = "RCL2007" -> string!
 const Respect.CommandLine.ExitCodes.ConfigurationError = 78 -> int
 override Respect.CommandLine.CompletionValue.Equals(object? obj) -> bool

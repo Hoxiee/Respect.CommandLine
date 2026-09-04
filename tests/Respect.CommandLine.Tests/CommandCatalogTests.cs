@@ -530,6 +530,59 @@ public sealed class CommandCatalogTests
         Assert.False(build.HasChildren);
     }
 
+    [Fact]
+    public async Task ManyLegalContributionsTogetherStopAtTheCatalogsSizeLimit()
+    {
+        // Each contribution is validated on its own, so the validator's size bound cannot see a
+        // total: three trees of four thousand commands are each perfectly legal and together are
+        // not. The catalog is what every consumer walks, so the aggregate is bounded here, and the
+        // commands that fit are still placed — a host whose fourth plugin is absurd keeps the
+        // three that were not.
+        var catalog = await Resolve(
+            Fanned("one", 4000),
+            Fanned("two", 4000),
+            Fanned("three", 4000));
+
+        var diagnostic = Only(catalog, DiagnosticCodes.CommandTreeTooLarge);
+
+        Assert.Equal(10_000, catalog.Count);
+        Assert.Contains("10000 commands", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+
+        // The first two trees are whole, which is what makes the partial catalog usable rather
+        // than merely non-empty.
+        Assert.True(catalog.TryGetByPath(["one", "c0"], out _));
+        Assert.True(catalog.TryGetByPath(["two", "c3999"], out _));
+    }
+
+    /// <summary>
+    /// A root with <paramref name="children"/> subcommands, every identifier distinct.
+    /// </summary>
+    private static CommandContribution Fanned(string name, int children)
+    {
+        var subcommands = new CommandDescriptor[children];
+
+        for (var index = 0; index < children; index++)
+        {
+            subcommands[index] = new CommandDescriptor
+            {
+                Id = new CommandId($"host.{name}.c{index}"),
+                Name = "c" + index,
+            };
+        }
+
+        return new CommandContribution
+        {
+            SourceId = "host",
+            Descriptor = new CommandDescriptor
+            {
+                Id = new CommandId("host." + name),
+                Name = name,
+                Subcommands = [.. subcommands],
+            },
+        };
+    }
+
     private static Task<CommandCatalog> Resolve(params CommandContribution[] contributions)
         => Resolve(ConflictPolicy.PriorityThenQualify, contributions);
 

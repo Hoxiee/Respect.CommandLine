@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -150,6 +151,77 @@ public sealed class DescriptorValidatorTests
         var deep = CommandDescriptorAtDepth(31);
 
         Assert.True(DescriptorValidator.Validate(deep).IsValid);
+    }
+
+    [Fact]
+    public void AWideTreeIsBoundedByCountEvenThoughEveryNodeIsWithinTheDepthLimit()
+    {
+        // The depth bound is not a bound on the work. A descriptor is a value, so one subtree
+        // shared between every branch describes a command for every path through it: this graph
+        // is fourteen levels of three, forty-odd objects, and seven million paths, none
+        // of them nested past 32. Before the count was bounded, validating it took seconds and
+        // grew by a factor of three per level added, which is a denial of service that fits in a
+        // plugin manifest.
+        var wide = SharedSubtree(depth: 14, fanout: 3);
+        var started = Stopwatch.StartNew();
+        var result = DescriptorValidator.Validate(wide);
+
+        started.Stop();
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+
+        Assert.False(result.IsValid);
+        Assert.Equal(DiagnosticCodes.CommandTreeTooLarge, diagnostic.Code);
+        Assert.Contains("more than 10000 commands", diagnostic.Message, StringComparison.Ordinal);
+
+        // Generous, because a test machine under load is not a benchmark; the point is that the
+        // walk is bounded at all, and an unbounded one is three orders of magnitude past this.
+        Assert.True(started.ElapsedMilliseconds < 2000, $"validation took {started.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void ATreeUnderTheCountLimitIsValidatedInFull()
+    {
+        // Eight levels of three is 9841 commands, which lands just under the bound. That is the
+        // edge worth pinning: a bound that is off by a level would refuse this, and no tree a real
+        // program grows into should ever be refused.
+        var result = DescriptorValidator.Validate(SharedSubtree(depth: 8, fanout: 3));
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    /// <summary>
+    /// Builds a tree <paramref name="depth"/> levels deep whose every node has
+    /// <paramref name="fanout"/> children, sharing one subtree object per level.
+    /// </summary>
+    /// <remarks>
+    /// The sharing is the point: the object graph is linear in the depth while the tree it
+    /// describes is exponential, which is exactly the shape a size bound has to survive.
+    /// </remarks>
+    private static CommandDescriptor SharedSubtree(int depth, int fanout)
+    {
+        var level = new CommandDescriptor { Id = new CommandId("wide.leaf"), Name = "leaf" };
+
+        for (var d = 0; d < depth; d++)
+        {
+            var children = new CommandDescriptor[fanout];
+
+            for (var k = 0; k < fanout; k++)
+            {
+                // Distinct names, because two subcommands answering to one name is a different
+                // diagnostic and would mask the one under test.
+                children[k] = level with { Name = "c" + k };
+            }
+
+            level = new CommandDescriptor
+            {
+                Id = new CommandId($"wide.n{d}"),
+                Name = $"n{d}",
+                Subcommands = [.. children],
+            };
+        }
+
+        return level;
     }
 
     /// <summary>

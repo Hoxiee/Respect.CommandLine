@@ -32,10 +32,24 @@ internal sealed class CatalogBuilder
     /// </remarks>
     private const int MaxDepth = 32;
 
+    /// <summary>
+    /// How many commands one catalog may hold before the rest are dropped.
+    /// </summary>
+    /// <remarks>
+    /// The depth bound stops a tree that references itself; this one stops a tree that is wide.
+    /// Descriptors are values, so one subtree shared between every branch describes a command for
+    /// every path through it, and every consumer that walks the catalog — help, completion,
+    /// validation — pays for all of them. Paired with <c>DescriptorValidator</c>'s identical
+    /// literal, which cannot be shared across the package boundary; the two must move together.
+    /// </remarks>
+    private const int MaxCommands = 10_000;
+
     private readonly ImmutableArray<Diagnostic>.Builder _diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
     private readonly Dictionary<CommandId, Node> _byId = [];
     private readonly Scope _root = new([]);
     private readonly ConflictPolicy _policy;
+    private int _placed;
+    private bool _reportedFull;
 
     private CatalogBuilder(ConflictPolicy policy, IReadOnlyList<Diagnostic> providerFailures)
     {
@@ -231,6 +245,24 @@ internal sealed class CatalogBuilder
             return;
         }
 
+        if (_placed == MaxCommands)
+        {
+            // Once, however many subtrees run into it: a catalog this size has a diagnostic per
+            // dropped command to give, and the count is the only part that is news.
+            if (!_reportedFull)
+            {
+                _reportedFull = true;
+
+                _diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.CommandTreeTooLarge,
+                    $"The command tree holds {MaxCommands} commands, which is as many as the engine " +
+                    $"will place. '{descriptor.Name}' from '{sourceId}' and everything after it was dropped.",
+                    descriptor.Name));
+            }
+
+            return;
+        }
+
         if (_byId.TryGetValue(descriptor.Id, out var owner))
         {
             _diagnostics.Add(Diagnostic.Error(
@@ -250,6 +282,7 @@ internal sealed class CatalogBuilder
         }
 
         _byId[descriptor.Id] = node;
+        _placed++;
 
         foreach (var subcommand in descriptor.Subcommands)
         {

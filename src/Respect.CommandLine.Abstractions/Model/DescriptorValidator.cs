@@ -100,6 +100,21 @@ public static class DescriptorValidator
     private const int MaxDepth = 32;
 
     /// <summary>
+    /// How many commands one descriptor tree may declare before it is treated as malformed.
+    /// </summary>
+    /// <remarks>
+    /// A depth bound alone does not bound the work: a descriptor is a value, so a tree assembled
+    /// with <c>with</c> expressions can share one subtree between every branch and describe
+    /// millions of commands in a few dozen objects, none of them nested deeper than the limit.
+    /// Whoever walks it pays for every path. The bound is on the walk, not on the objects, which
+    /// is the only count a consumer can act on. It sits far above any real CLI — git ships a few
+    /// hundred commands — so a tree that reaches it is a mistake or an attack, not an ambitious
+    /// program. This literal is paired with the catalog builder's, the same way
+    /// <see cref="MaxDepth"/> is, and the two must move together.
+    /// </remarks>
+    private const int MaxCommands = 10_000;
+
+    /// <summary>
     /// Validates a descriptor and, recursively, its inline subcommands.
     /// </summary>
     /// <param name="descriptor">The descriptor to validate.</param>
@@ -109,7 +124,7 @@ public static class DescriptorValidator
         ArgumentNullException.ThrowIfNull(descriptor);
 
         var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        ValidateCommand(descriptor, descriptor.Name, diagnostics, depth: 1);
+        ValidateCommand(descriptor, descriptor.Name, diagnostics, depth: 1, new Budget());
 
         return diagnostics.Count == 0
             ? DescriptorValidationResult.Valid
@@ -120,7 +135,8 @@ public static class DescriptorValidator
         CommandDescriptor descriptor,
         string path,
         ImmutableArray<Diagnostic>.Builder diagnostics,
-        int depth)
+        int depth,
+        Budget budget)
     {
         if (depth > MaxDepth)
         {
@@ -133,10 +149,56 @@ public static class DescriptorValidator
             return;
         }
 
+        // Reported once, at the node that runs out: the tree that trips this has a diagnostic per
+        // path to give, and a caller drowning in a million of them learns nothing the first one
+        // did not already say.
+        if (budget.Exhausted)
+        {
+            return;
+        }
+
+        if (!budget.Take())
+        {
+            diagnostics.Add(Diagnostic.Error(
+                DiagnosticCodes.CommandTreeTooLarge,
+                $"Command '{path}' belongs to a tree declaring more than {MaxCommands} commands. " +
+                "The rest of it was not validated.",
+                path));
+
+            return;
+        }
+
         ValidateIdentity(descriptor, path, diagnostics);
         ValidateOptions(descriptor, path, diagnostics);
         ValidateArguments(descriptor, path, diagnostics);
-        ValidateSubcommands(descriptor, path, diagnostics, depth);
+        ValidateSubcommands(descriptor, path, diagnostics, depth, budget);
+    }
+
+    /// <summary>
+    /// How many more commands the walk may visit.
+    /// </summary>
+    /// <remarks>
+    /// Carried as an object rather than threaded as a <see langword="ref"/> parameter because the
+    /// count belongs to the whole walk, not to one branch of it: two sibling subtrees that are each
+    /// half the budget are together over it.
+    /// </remarks>
+    private sealed class Budget
+    {
+        private int _remaining = MaxCommands;
+
+        internal bool Exhausted { get; private set; }
+
+        internal bool Take()
+        {
+            if (_remaining == 0)
+            {
+                Exhausted = true;
+                return false;
+            }
+
+            _remaining--;
+            return true;
+        }
     }
 
     private static void ValidateIdentity(
@@ -478,7 +540,8 @@ public static class DescriptorValidator
         CommandDescriptor descriptor,
         string path,
         ImmutableArray<Diagnostic>.Builder diagnostics,
-        int depth)
+        int depth,
+        Budget budget)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
 
@@ -495,7 +558,12 @@ public static class DescriptorValidator
                 }
             }
 
-            ValidateCommand(subcommand, $"{path} {subcommand.Name}", diagnostics, depth + 1);
+            ValidateCommand(subcommand, $"{path} {subcommand.Name}", diagnostics, depth + 1, budget);
+
+            if (budget.Exhausted)
+            {
+                break;
+            }
         }
     }
 
