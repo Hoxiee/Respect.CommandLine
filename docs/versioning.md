@@ -1,73 +1,46 @@
 # Versioning
 
-The version is `0.1.0-preview.1`, set once in `Directory.Build.props`. All packages carry it.
+The current release is `0.1.0-preview.1`. All packages currently ship in lockstep and the public
+API may change before 1.0.
 
-Semver, with the usual meaning for the .NET API — and the same promise extended to four things
-that are not the .NET API, because for this framework they are what callers actually depend on:
+Respect has four compatibility contracts:
 
-| Contract | Where it lives | Breaking means |
+| Contract | Version source | Breaking change |
 |---|---|---|
-| The .NET public API | `PublicAPI.Shipped.txt` per project | A removed or changed member. |
-| The plugin ABI | `ContractVersion.Current` | A plugin built for the old number stops loading. |
-| The `--json` envelope | `OutputEnvelope.CurrentVersion` | A key removed, renamed, or retyped. |
-| Diagnostic codes | `DiagnosticCodes` | A code removed, or given a different meaning. |
+| .NET API | `PublicAPI.Shipped.txt` | Remove or change a public member. |
+| Plugin ABI | `ContractVersion.Current` | A plugin built for an unsupported contract no longer loads. |
+| JSON envelope | `OutputEnvelope.CurrentVersion` | Remove, rename, or change a documented key. |
+| Diagnostics | `DiagnosticCodes` | Remove a code or give it a different meaning. |
 
-These move independently. Widening the plugin ABI is no reason to renumber the envelope, and a
-`jq` expression should not break because plugins gained a capability. Diagnostic *messages* are
-not a contract and get reworded freely; the codes beside them do not.
+These versions are independent. Changing the plugin ABI does not change the JSON envelope, and
+rewording a diagnostic message does not change its code. New optional members, envelope keys, and
+diagnostic codes are additive; consumers should ignore fields they do not use.
 
-Adding is not breaking, in any of the four. A new key in the envelope, a new diagnostic code, a
-new optional member — all minor. This is why the envelope always emits every key: a consumer that
-reads `.data` never has to ask whether the key exists in the version it happens to be talking to.
+## Preview features
 
-## Until 1.0
+Preview features may change without a major version bump. In `0.1`, fish and PowerShell completion
+scripts are preview because they have not been exercised by the automated shell test suite. Using
+one reports `RCL3005`.
 
-`Respect.CommandLine.Abstractions` and the engine ship in lockstep. That is a convenience of 0.x,
-not a promise: after 1.0 they get separate version numbers, and the contract package is expected
-to sit still for a long time while the engine moves. Breaking changes in 0.x bump the minor and
-are listed in [CHANGELOG.md](../CHANGELOG.md).
+## Plugin compatibility
 
-Anything marked preview is outside all of this. `fish` and `powershell` completion scripts are
-preview today: they are produced by the same engine as `bash` and `zsh` and speak the same
-protocol, but no test has driven the actual shell, so they may change shape without a major bump.
-A preview command says so in its help text, in its `--help --json` metadata, and by writing
-`RCL3005` to standard error when used.
+A plugin declares the contract version it was built against:
 
-## The guard
-
-The public API is checked by the compiler, not by review. `Microsoft.CodeAnalysis.PublicApiAnalyzers`
-is on for every project under `src/`, and it is an analyzer — no runtime dependency is added.
-
-- `PublicAPI.Shipped.txt` — the surface that went out. Do not edit it by hand between releases.
-- `PublicAPI.Unshipped.txt` — everything added since. New API is an `RS0016` build error until it
-  is listed here.
-
-So a pull request that changes the public API says so in its own diff. That is the whole point:
-the alternative is finding out from somebody else's build six months later.
-
-```sh
-# What did this branch add to the public API?
-git diff main -- '**/PublicAPI.Unshipped.txt'
+```csharp
+[assembly: PluginContract(ContractVersion.Current)]
 ```
 
-The analyzer also enforces things that are easy to get wrong once and regret for years —
-`RS0026`, for instance, rejects a second overload with optional parameters, because adding a
-parameter to one of that pair silently rebinds calls that already compile.
+A host should read this metadata before loading plugin types and accept only versions for which
+`ContractVersion.IsSupported(version)` is `true`. A missing attribute means unknown provenance, not
+version zero.
 
-To design an API without the baseline getting in the way, build with
-`-p:EnablePublicApiAnalyzers=false`, then add the entries when the shape has settled. CI always
-builds with the guard on.
+## Public API tracking
 
-## Releasing
+The repository uses `Microsoft.CodeAnalysis.PublicApiAnalyzers`:
 
-1. Move every line of each `PublicAPI.Unshipped.txt` into the matching `PublicAPI.Shipped.txt`,
-   leaving `#nullable enable` behind. Sorted, one member per line.
-2. Bump `VersionPrefix`, and drop `VersionSuffix` for a stable release.
-3. Write the [CHANGELOG.md](../CHANGELOG.md) entry — including any of the four contracts that moved.
-4. Tag `v<version>`. CI packs on every push and pushes to NuGet only from a tag.
+- `PublicAPI.Shipped.txt` records the released surface;
+- `PublicAPI.Unshipped.txt` records additions waiting for release;
+- a new public member fails the build until it is listed.
 
-A one-off build can override the suffix without touching the file:
-
-```sh
-dotnet pack -c Release -p:VersionSuffix=preview.2
-```
+This keeps API changes visible in the diff. See [CONTRIBUTING.md](../CONTRIBUTING.md) for the
+release workflow and [CHANGELOG.md](../CHANGELOG.md) for changes by version.
