@@ -1,14 +1,17 @@
 # Plugins
 
-This is what the framework exists for: a command that arrives after the process has started, from
-an assembly nobody referenced, and then behaves exactly like a built-in one — in routing, in help,
-in `--json`, and in shell completion.
+Plugin support is optional. Respect.CommandLine does not discover directories, scan assemblies, or
+load code automatically. A conventional CLI can use `CommandRegistry.Register` and ignore every
+API on this page.
 
-A plugin references `Respect.CommandLine.Abstractions` and nothing else.
+A plugin host adds two responsibilities:
 
-## Writing one
+1. decide which assemblies are trusted and load them;
+2. register the command provider and handler resolver they expose.
 
-One attribute, two interfaces, and one class may implement both:
+A plugin references `Respect.CommandLine.Abstractions`, not the engine package.
+
+## Define a plugin
 
 ```csharp
 [assembly: PluginContract(ContractVersion.Current)]
@@ -17,16 +20,17 @@ public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
 {
     public string SourceId => "sample-plugin";
 
-    public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(CancellationToken ct)
-        => ValueTask.FromResult<IReadOnlyList<CommandContribution>>(
-        [
+    public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(
+        CancellationToken cancellationToken)
+        => ValueTask.FromResult<IReadOnlyList<CommandContribution>>
+        ([
             new CommandContribution
             {
                 SourceId = SourceId,
                 Descriptor = CommandBuilder.Create("sample.greet", "greet")
                     .Summary("Greet someone.")
-                    .Option("loud", o => o.Summary("Shout it."))
-                    .Argument("name", a => a.Optional())
+                    .Option("loud", option => option.Summary("Use upper-case output."))
+                    .Argument("name", argument => argument.Optional())
                     .Build(),
             },
         ]);
@@ -34,128 +38,149 @@ public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
     public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
     {
         handler = commandId.Value == "sample.greet" ? new GreetHandler() : null;
-
         return handler is not null;
     }
 }
 ```
 
-`PluginContract` is how the assembly says which contract it was built against. It is an assembly
-attribute rather than a member on the provider so that a host can read it without loading a type —
-see *Loading one* below.
+`ICommandProvider` declares commands as data. `ICommandHandlerResolver` supplies the executable
+handlers for their `CommandId` values. Keeping them separate lets the same descriptors be executed
+in process today or by another `ICommandInvoker` later.
 
-`ICommandProvider` says what commands exist — data, no delegates. `ICommandHandlerResolver` says
-what runs them. They are separate interfaces because the answer to the second question may one day
-be "another process", and the first half does not change when it is.
+The registry calls `GetCommandsAsync` lazily when it needs a catalog. If the provider throws, its
+commands are omitted and `RCL2007` is reported; other application and plugin commands remain
+available.
 
-`GetCommandsAsync` is async and lazy: it is not called until somebody asks for a catalog, so a
-plugin may do real work to find out what it offers.
+## Extend an existing command
 
-## Mounting into somebody else's command
+`ParentPath` mounts a contribution under a command the plugin does not own:
 
 ```csharp
 new CommandContribution
 {
     SourceId = SourceId,
-    ParentPath = ["build"],                      // <- the host's `build', which this plugin never sees
+    ParentPath = ["build"],
     Descriptor = CommandBuilder.Create("sample.build.wasm", "wasm")
         .Summary("Build for WebAssembly.")
-        .Option("optimize", o => o.Short('O').Takes(ValueTypeRef.Int32).ValueName("LEVEL"))
+        .Option("optimize", option => option
+            .Short('O')
+            .Takes(ValueTypeRef.Int32)
+            .ValueName("LEVEL"))
         .Build(),
 }
 ```
 
-`acme build wasm -O 2` now works. Note what did not have to happen: the plugin does not hold
-`build`'s descriptor, does not know who declared it, and cannot have nested itself inside it
-inline. `ParentPath` is a path, resolved against whatever catalog exists at the time.
+If the host has a `build` command, this adds `acme build wasm -O 2`. The plugin never receives or
+modifies the host's descriptor. An unresolved path drops only that contribution and reports
+`RCL2005`.
 
-An unresolvable path is `RCL2005` — reported, not thrown, because a host should start even when one
-plugin expects a command that is no longer there.
+## Register it
 
-## Loading one
-
-The framework ships **no loader**, on purpose. It has no business deciding where plugins live, how
-they are discovered, or whether they are trusted. It offers a registry that accepts contributions
-whenever they arrive:
+Once the host has created a provider and resolver, registration is explicit:
 
 ```csharp
-var registration = registry.RegisterSource(provider);   // IDisposable
-handlers.AddResolver(resolver);
+var commandRegistration = registry.RegisterSource(provider);
+var handlerRegistration = handlers.AddResolver(resolver);
 ```
 
-`samples/Sample.Cli/PluginLoader.cs` is a complete loader — 239 lines, over half of them comments —
-and the
-integration tests drive that one rather than a simplified stand-in. Three details in it are worth
-copying:
+Both calls return `IDisposable` tokens. Dispose them to remove the plugin's commands and handler
+resolver.
 
-**Give each plugin its own collectible context, and share the contract assembly.**
+The sample [PluginLoader](../samples/Sample.Cli/PluginLoader.cs) demonstrates assembly discovery,
+contract checks, collectible load contexts, diagnostics, and unloading. It is host code rather
+than framework policy: another application may use a manifest, a signed package store, a fixed
+allowlist, or no dynamic loading at all.
 
-```csharp
-protected override Assembly? Load(AssemblyName assemblyName)
-{
-    if (assemblyName.Name is "Respect.CommandLine.Abstractions")
-    {
-        return null;    // defer to the default context — the host's copy
-    }
+## Validate before using plugin types
 
-    var path = _resolver.ResolveAssemblyToPath(assemblyName);
-
-    return path is null ? null : LoadFromAssemblyPath(path);
-}
-```
-
-Returning `null` for the contract assembly is not an optimization. Load a second copy and the
-`ICommandProvider` the plugin implements is a *different type* from the one the host tests for: the
-plugin loads successfully, contributes nothing, and reports no error. Everything else the plugin
-brings should resolve inside its own context, which is what makes two plugins with incompatible
-dependency versions possible.
-
-**Check the contract version before touching the plugin's types.**
+Plugins declare their contract version in assembly metadata:
 
 ```csharp
 var contract = assembly.GetCustomAttribute<PluginContractAttribute>();
 
-if (contract is null || !ContractVersion.IsSupported(contract.Version)) { /* report and skip */ }
+if (contract is null || !ContractVersion.IsSupported(contract.Version))
+{
+    // Report the assembly and skip it.
+}
 ```
 
-That turns a `TypeLoadException` deep inside a member access into one sentence the user can act on.
-The answer comes out of assembly metadata, so nothing in the plugin has run when it is given — a
-static member on the provider could not manage that, because reading one means loading the type
-that declares it. No attribute at all is not version zero; it is an assembly whose contract is
-unknown, and saying so is more use to its author than guessing.
+Perform this check before enumerating or instantiating exported plugin types. It is a compatibility
+check, not a trust check: it says that the host understands the plugin contract, not that the code
+is safe.
 
-**Report failure, never throw it.** A plugin that will not load is something to tell the user
-about; it is not a reason for the program to refuse to run. Hand what the loader collected to
-`ApplicationOptions.InitialDiagnostics` and the run reports it — same writer, same `--no-color`
-decision, inside the `--json` envelope instead of in front of it.
-
-## Unloading
-
-Disposing the registrations removes the commands; unloading the context frees the code:
+When using `AssemblyLoadContext`, give each plugin a collectible context and share the host's
+`Respect.CommandLine.Abstractions` assembly:
 
 ```csharp
-foreach (var registration in registrations) registration.Dispose();
+protected override Assembly? Load(AssemblyName assemblyName)
+{
+    if (assemblyName.Name == "Respect.CommandLine.Abstractions")
+    {
+        return null;
+    }
+
+    var path = _resolver.ResolveAssemblyToPath(assemblyName);
+    return path is null ? null : LoadFromAssemblyPath(path);
+}
+```
+
+If a plugin loads a second copy of the abstractions assembly, its `ICommandProvider` is a different
+runtime type from the host's interface and cannot be registered.
+
+Send loader failures through `ApplicationOptions.InitialDiagnostics`. They then follow the same
+terminal and `--json` rules as parser and execution diagnostics.
+
+## Control conflicts
+
+Command names and IDs use different rules:
+
+- A duplicate `CommandId` is an error unless the contribution explicitly sets `Replace = true`.
+- Under the default `PriorityThenQualify` policy, the higher-priority command keeps a contested
+  name and the loser remains available as `source:name`.
+- `FirstWins` drops later name collisions.
+- `Fail` records the collision as an error. Combine it with
+  `ApplicationOptions.FailOnCatalogErrors = true` to stop before routing any command.
+
+Give built-in commands `CommandContribution.BuiltInPriority`. A host accepting untrusted
+contributions should also normalize plugin priorities and reject `Replace` unless its own policy
+allows overrides; values supplied by plugin code are declarations, not permissions.
+
+Every contribution returned by a registered provider is attributed to the provider's `SourceId`,
+so it cannot impersonate another source by changing `CommandContribution.SourceId`.
+
+## Trust boundary
+
+A loaded in-process plugin runs with the host process's permissions. It can read files, access the
+network, call framework APIs, and ignore the abstractions offered through `CommandContext`.
+`AssemblyLoadContext` isolates dependency versions and enables unloading; it is not a sandbox.
+
+Before loading third-party code, the host should enforce its trust policy using controls such as a
+fixed allowlist, signatures, manifests, or a directory writable only by an administrator. Code that
+must be isolated belongs in another process with operating-system restrictions. Respect.CommandLine
+exposes `ICommandInvoker` as the execution seam, but does not yet ship an out-of-process transport.
+
+See [SECURITY.md](../SECURITY.md) for the security policy.
+
+## Unload safely
+
+Dispose registrations before unloading the context:
+
+```csharp
+commandRegistration.Dispose();
+handlerRegistration.Dispose();
 context.Unload();
 ```
 
-After that, `acme greet` is an unknown command again and the plugin can be replaced without
-restarting. `PluginTests` asserts the whole round trip, including — via a `WeakReference` and a few
-forced collections — that the assembly is genuinely gone, not merely unregistered. Hold no plugin
-type, instance, or `Type` object outside the context, or it will not collect.
+Do not retain plugin instances, `Type` objects, handlers, or other references outside the
+collectible context. The integration tests verify that the sample plugin's assembly is collected
+after unloading.
 
-Handlers are resolved *through* the plugin's resolver rather than copied out of it, so unloading is
-a matter of forgetting one object. That is why `AddResolver` exists beside `Add`.
-
-## Snapshots
-
-`CommandRegistry` is mutable; `CommandCatalog` is an immutable snapshot taken from it. Every run
-takes one snapshot and uses it throughout. So a plugin that loads while a command is executing
-cannot change the tree under it, and a GUI shell can rebuild its palette from `CatalogChanged`
-without racing anything.
+Every invocation uses one immutable `CommandCatalog` snapshot. Unloading a plugin removes it from
+future snapshots but cannot change the route of a command already running.
 
 ## Native AOT
 
-A plugin host cannot be published with native AOT: loading code from a file at run time is what AOT
-removes. Commands can still be *declared* as data in an AOT binary — `samples/Sample.Aot` is one,
-and CI publishes it on every push to keep the engine trim-clean — but a host that loads plugins
-needs a JIT runtime.
+Runtime assembly loading requires a JIT runtime. A host that loads plugins cannot be published as a
+Native AOT executable. Static command registration remains Native AOT compatible; the
+[Sample.Aot](../samples/Sample.Aot/Program.cs) project is published in CI with trimming warnings as
+errors.

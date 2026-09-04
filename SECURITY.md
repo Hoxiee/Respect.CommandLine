@@ -17,8 +17,7 @@ it renders that input back into text. In scope:
 - A completion script that lets a crafted command line run something in the user's shell. These
   scripts are text substituted with a program name that is validated, not escaped, precisely
   because escaping into four shells correctly is not a thing to attempt.
-- A plugin loaded through the documented contract reading or writing what the host did not offer
-  it, *given the boundary below*.
+- A registry bug that violates documented contribution attribution or conflict-resolution rules.
 
 ## The plugin boundary, stated plainly
 
@@ -31,6 +30,10 @@ The contract version check is a compatibility check. It is not a trust check.
 So a host must decide what it will load before it loads it — a signature, a manifest, a directory
 only an administrator can write to. Deciding that is the host's job, which is why this framework
 ships no loader.
+
+Most applications should never cross this boundary. A static CLI that only calls
+`CommandRegistry.Register` has no plugin discovery path and does not execute third-party command
+providers through Respect.CommandLine.
 
 A plugin doing something unwanted after you chose to load it is not a vulnerability in this
 framework. A plugin doing something unwanted *without* being loaded, or through a path the
