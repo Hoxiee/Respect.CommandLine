@@ -96,6 +96,79 @@ public sealed class OutputEnvelopeTests
         Assert.Equal(1, (int?)envelope.ToJson()["data"]?["k"]);
     }
 
+    // ---- Hostile strings -------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("\"}, \"status\": \"Success\", \"x\": \"")]
+    [InlineData("\\\" }")]
+    [InlineData("line\nbreak")]
+    [InlineData("carriage\rreturn")]
+    [InlineData("tab\there")]
+    [InlineData("nul\0inside")]
+    [InlineData("\u0085next line")]
+    [InlineData("\u2028line separator")]
+    [InlineData("</script><script>alert(1)</script>")]
+    [InlineData("{\"nested\": \"json\"}")]
+    public void AHostileCommandNameCannotEscapeTheEnvelope(string command)
+    {
+        // Every one of these is a string a command name could really carry: a plugin's descriptor,
+        // a mistyped token echoed back, a name read from a manifest. The claim is not that they are
+        // pretty but that they stay inside their string: one document, seven keys, and the name
+        // round-trips byte for byte. An escape here would let a plugin dictate the status a wrapper
+        // reads.
+        var envelope = new OutputEnvelope
+        {
+            Command = command,
+            Status = ExecutionStatus.Failure,
+            ExitCode = 1,
+            Diagnostics = [Diagnostic.Error(DiagnosticCodes.HandlerFailed, command, command)],
+        };
+
+        var text = envelope.ToJsonString();
+        var reparsed = JsonNode.Parse(text)!.AsObject();
+
+        Assert.Equal(7, reparsed.Count);
+        Assert.Equal(command, (string?)reparsed["command"]);
+        Assert.Equal("Failure", (string?)reparsed["status"]);
+        Assert.Equal(1, (int?)reparsed["exitCode"]);
+
+        var diagnostic = reparsed["diagnostics"]!.AsArray()[0]!.AsObject();
+        Assert.Equal(command, (string?)diagnostic["message"]);
+
+        // A single line even so: the compact form is one run per line, and a raw newline inside a
+        // value would break every consumer that reads the stream a line at a time.
+        Assert.DoesNotContain('\n', text);
+        Assert.DoesNotContain('\r', text);
+    }
+
+    [Fact]
+    public void HostileDataIsCarriedWithoutBeingInterpreted()
+    {
+        // Data comes from a handler, which may be a plugin. Keys as well as values: a key spelled
+        // like a control character, or one that collides with an envelope key, belongs inside
+        // `data` and nowhere else.
+        var data = new JsonObject
+        {
+            ["status"] = JsonValue.Create("Success"),
+            ["\" }"] = JsonValue.Create("\\"),
+            ["deep"] = new JsonArray { JsonValue.Create("\u0000\u001f") },
+        };
+
+        var envelope = new OutputEnvelope
+        {
+            Status = ExecutionStatus.UsageError,
+            ExitCode = 2,
+            Data = data,
+        };
+
+        var reparsed = JsonNode.Parse(envelope.ToJsonString())!.AsObject();
+
+        Assert.Equal("UsageError", (string?)reparsed["status"]);
+        Assert.Equal("Success", (string?)reparsed["data"]!["status"]);
+        Assert.Equal("\\", (string?)reparsed["data"]!["\" }"]);
+        Assert.Equal("\u0000\u001f", (string?)reparsed["data"]!["deep"]!.AsArray()[0]);
+    }
+
     [Fact]
     public void CompactSerializationIsExactlyOneLine()
     {

@@ -37,18 +37,72 @@ public sealed class CompletionScriptsTests
         Assert.Throws<ArgumentException>(() => CompletionScripts.Render("csh", "app"));
     }
 
+    /// <summary>
+    /// The program name is interpolated into shell source, so anything that would end a word, a
+    /// string, or a command in any of the four shells must never reach a script.
+    /// </summary>
+    /// <param name="program">The name.</param>
+    /// <remarks>
+    /// Escaping correctly for four interpreters at once is a harder problem than refusing the
+    /// handful of names that would need it, and the allow-list is what makes the refusal total:
+    /// these cases document the shapes, they do not enumerate them. Every shell is checked, not
+    /// just bash, because the substitution is shared and a per-shell exemption would be a hole in
+    /// exactly one script.
+    /// </remarks>
     [Theory]
     [InlineData("app; rm -rf /")]
     [InlineData("app$(id)")]
+    [InlineData("app`id`")]
+    [InlineData("app${IFS}x")]
+    [InlineData("app$IFS")]
+    [InlineData("app|tee /tmp/x")]
+    [InlineData("app&&id")]
+    [InlineData("app\nid")]
+    [InlineData("app\rid")]
+    [InlineData("app'id'")]
+    [InlineData("app\"id\"")]
+    [InlineData("app\\id")]
     [InlineData("app name")]
+    [InlineData("app\tname")]
+    [InlineData("app#comment")]
+    [InlineData("app>out")]
+    [InlineData("app*")]
+    [InlineData("../app")]
+    [InlineData("/usr/bin/app")]
     [InlineData("-app")]
+    [InlineData(".app")]
+    [InlineData("_app")]
+    [InlineData("app\0null")]
+    [InlineData("app\u2028sep")]
     [InlineData("")]
+    [InlineData(" ")]
     public void ANameThatWouldNeedEscapingIsRefusedRatherThanEscaped(string program)
     {
-        // Escaping correctly for four interpreters at once is a harder problem than refusing the
-        // handful of names that would need it.
         Assert.False(CompletionScripts.IsValidProgramName(program));
-        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", program));
+
+        foreach (var shell in CompletionScripts.ShellNames)
+        {
+            Assert.Throws<ArgumentException>(() => CompletionScripts.Render(shell, program));
+        }
+    }
+
+    [Fact]
+    public void AnAcceptedNameAppearsInTheScriptWithNothingAroundItToInterpret()
+    {
+        // The other half of the guarantee: what does get through carries no shell metacharacter, so
+        // a reader of a generated script never has to reason about quoting to know it is inert.
+        // PowerShell needs no identifier of its own, hence the name alone there.
+        foreach (var shell in CompletionScripts.ShellNames)
+        {
+            var script = CompletionScripts.Render(shell, "my_app.tool-2");
+
+            Assert.Contains("my_app.tool-2", script, StringComparison.Ordinal);
+
+            if (shell != "powershell")
+            {
+                Assert.Contains("respect_completion_my_app_tool_2", script, StringComparison.Ordinal);
+            }
+        }
     }
 
     [Theory]
