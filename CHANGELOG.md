@@ -27,6 +27,22 @@ written the framework. Each entry replaces something that host had to hand-roll.
   stops at 32 deep — the same bound the builder enforces — with `RCL2001` naming the offending
   path. A tree deeper than 32 used to be half-placed (first 32 levels kept, the rest dropped);
   it is now refused outright, at `Register()` or as a dropped provider contribution.
+- **Routing and parsing can no longer disagree about which token is a value.** Three places asked
+  "does this option take the next argument" — the router, the completion engine, and the parser —
+  against three tables built by different code. They diverged wherever `CommandSyntax` drops an
+  option the parser will not honour: a global `--output/-o` shadowed by a command's own `--output`
+  kept its `-o` in the router's table alone, so `app run -o build` ate the `build` subcommand as a
+  value and reported an unknown command; an ambiguous abbreviation such as `--no`, matching both
+  `--nodes` and `--no-color`, did the same. Routing now asks `CommandSyntax.PendingValueOption`,
+  the one resolved table the parse reads, once per command level. `OptionScan` is gone, and the
+  completion engine's private copy with it.
+- **A command tree is bounded by how many commands it declares, not only by how deep it nests.**
+  The 32-level depth bound does not bound the work: a descriptor is a value, so a graph sharing one
+  subtree between branches describes a command for every path through it, and forty-odd objects can
+  describe seven million commands nested no deeper than fourteen. Validating one such tree took
+  seconds and grew threefold per level. Validation and the catalog now stop at 10,000 commands and
+  report `RCL2008` — per tree at validation, once for the total across every source in the catalog,
+  where the commands that fit are still placed.
 - **A plugin whose provider throws costs its own commands and nothing else.** `CommandRegistry`
   called `ICommandProvider.GetCommandsAsync` unguarded, so one exception took down every command,
   `--version` included. It is now reported as `RCL2007` against that source alone, and the provider
@@ -85,6 +101,11 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Changed
 
+- **`CommandSyntax.PendingValueOption` is public.** The answer to "does this option token leave the
+  next argument to be its value" is a fact about a resolved option table, and routing, completion
+  and parsing all need it. Public so that a host writing its own completion or line editor asks the
+  same question the parser will, rather than reimplementing the fourth copy.
+- **`RCL2008`** joins the registration codes: a command tree larger than the engine will walk.
 - **`Replace` now says who stood in for whom.** A contribution flagged
   `CommandContribution.Replace` used to take the existing command's slot in silence — the
   ordering was kept, but a host diagnosing why a command changed behaviour had nowhere to learn
