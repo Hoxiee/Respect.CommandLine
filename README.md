@@ -1,166 +1,243 @@
 # Respect.CommandLine
 
 > [!WARNING]
-> **This project is not ready for use in real-world projects.** The API is unstable and may
-> change without notice. Use at your own risk.
+> Respect.CommandLine is an early preview. The API may change before 1.0.
 
 [![CI](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
 
-A declarative CLI framework for .NET where **a command is data, not a class**.
+A declarative command-line framework for .NET. Build a conventional CLI, a runtime-extensible
+host, or both from the same command model.
 
-> **Respect for POSIX, for the person typing, and for the plugin that arrives after you shipped.**
->
-> Every CLI framework says it respects POSIX. This one keeps a table of tests next to the table of
-> rules.
+Respect.CommandLine gives an ordinary application the pieces expected from an alternative to
+`System.CommandLine` or `Spectre.Console.Cli`:
 
-Which looks like this from the outside — a mistyped command, a value that knows what came before
-it, and a pipe that gets JSON and nothing else:
+- POSIX/GNU parsing, including short-option bundles, `--name=value`, `--`, and
+  `POSIXLY_CORRECT`;
+- typed options and arguments with command-line, environment, configuration, and default-value
+  precedence;
+- generated help, diagnostics with stable codes, shell completion, and version handling;
+- a versioned `--json` result envelope that keeps machine output separate from prose;
+- BCL-only packages that are trimming-safe and Native AOT compatible.
+
+Commands are immutable data rather than classes or delegates. That also lets applications add
+commands at runtime, serialize the command tree, or execute a command through another invoker.
+Those capabilities are available when needed; they do not require an application to support
+third-party plugins.
+
+## Install
+
+For a normal CLI:
+
+```sh
+dotnet add package Respect.CommandLine
+```
+
+Add completion only when you want it:
+
+```sh
+dotnet add package Respect.CommandLine.Completion
+```
+
+For a normal CLI, there is no plugin package or loader involved. Plugin authors reference
+`Respect.CommandLine.Abstractions` instead of the engine.
+
+## A regular CLI
+
+Define a command, register its handler, and run the application:
+
+```csharp
+using Respect.CommandLine;
+
+var build = CommandBuilder.Create("acme.build", "build")
+    .Summary("Compile a project.")
+    .Option("jobs", option => option
+        .Short('j')
+        .Takes(ValueTypeRef.Int32)
+        .Default(1)
+        .ValueName("N")
+        .Summary("Number of parallel jobs."))
+    .Argument("project", argument => argument
+        .Required()
+        .OfType(ValueTypeRef.Path)
+        .CompletesFiles("*.csproj"))
+    .Build();
+
+var registry = new CommandRegistry();
+using var registration = registry.Register(new CommandContribution
+{
+    Descriptor = build,
+    SourceId = "acme",
+});
+
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = "acme",
+    Version = "1.0.0",
+});
+
+application.Handlers.Add(build.Id, context =>
+{
+    var project = context.Values.GetValueOrDefault<string>("project");
+    var jobs = context.Values.GetValueOrDefault<int>("jobs");
+
+    context.Output.WriteLine($"Building {project} with {jobs} jobs.");
+    context.Output.AddData("project", project);
+    context.Output.AddData("jobs", jobs);
+
+    return 0;
+});
+
+return await application.RunAsync(args);
+```
+
+The same declaration drives parsing, help, and JSON. The optional completion package reads it too:
 
 ```console
-$ acme buld
-error RCL1001: Unknown command 'buld'.
-  did you mean: build?
-Usage: acme [options]
-   or: acme COMMAND [ARGS]...
-Try 'acme --help' for more information.
+$ acme build src/App.csproj -j 4
+Building src/App.csproj with 4 jobs.
+
+$ acme build --help
+Usage: acme build [options] PROJECT
+
+Compile a project.
+
+$ acme build src/App.csproj -j nope
+error RCL1006: Invalid value for 'jobs': 'nope' is not a whole number.
 $ echo $?
-2                              # usage error, not 1 — the GNU convention
+2
 
-$ acme repo sync origin -b <TAB>
-main  develop  release/0.1
-$ acme repo sync upstream -b <TAB>
-main  next                     # the completion provider was told which remote
-
-$ acme build app.csproj -j4 --json | jq -c '.status, .data.values.jobs.value'
-"Success"                      # .status is the envelope's; .data is what the handler put there
-4                              # progress and logs went to stderr; stdout is only the envelope
+$ acme build src/App.csproj -j 4 --json | jq '.data.jobs'
+4
 ```
 
-And like this from the inside:
+This application performs no assembly scanning or plugin discovery. Only the command registered
+by its own code is available. See [Getting started](docs/getting-started.md) for subcommands,
+validation, configuration, and optional completion.
+
+## If you are coming from another CLI framework
+
+The day-to-day workflow stays familiar:
+
+| Need | Respect.CommandLine |
+|---|---|
+| Declare a command | `CommandBuilder` → immutable `CommandDescriptor` |
+| Attach behavior | `application.Handlers.Add(commandId, handler)` |
+| Parse and validate | `ValueTypeRef`, `AllowedValues`, arity, conflicts, dependencies |
+| Render help | `--help` or `--help --json` from the same declaration |
+| Add completion | Reference `Respect.CommandLine.Completion`, then call `AddCompletion()` |
+| Add plugins | Optional: implement your own loader and call `RegisterSource()` |
+
+You can start with the static path above and adopt runtime registration later without rewriting
+the command declarations.
+
+## Optional: runtime-extensible hosts
+
+A host may accept commands after startup through the same registry. A plugin references only
+`Respect.CommandLine.Abstractions` and contributes descriptors through `ICommandProvider`:
 
 ```csharp
-var build = CommandBuilder.Create("acme.build", "build")
-    .Summary("Compile the project.")
-    .Option("jobs", o => o.Short('j').Takes(ValueTypeRef.Int32).ValueName("N").Summary("Parallel jobs."))
-    .Argument("project", a => a.Required().OfType(ValueTypeRef.Path).CompletesFiles("*.csproj"))
-    .Build();
-```
+[assembly: PluginContract(ContractVersion.Current)]
 
-`CommandDescriptor` is an immutable, serializable record — a name, options, arguments and help
-text, with no delegates and no `System.Type` anywhere in it. Three things follow, and they are
-the reason this exists next to `System.CommandLine` and `Spectre.Console.Cli`:
-
-1. **Commands register at run time.** The command set is not fixed when the host is compiled, so
-   a plugin can add one as it loads — including *inside* a command it has never seen.
-2. **Declaration is decoupled from execution.** Handlers are resolved by `CommandId` through a
-   registry, so a descriptor can travel over IPC and be run by another process without the core
-   changing.
-3. **Introspection is free.** `--help --json` serializes the command tree, because the model is
-   already serializable, and a command is named there the way the parser resolves it. A GUI can
-   build a command palette from the same registry the CLI parses from.
-
-Conformance targets: POSIX Utility Conventions, GNU long options,
-[Command Line Interface Guidelines](https://clig.dev), machine-readable `--json`, and semver
-enforced by an analyzer rather than by memory.
-
-## Hello, world
-
-```csharp
-var registry = new CommandRegistry();
-using var _ = registry.Register(new CommandContribution { Descriptor = build, SourceId = "acme" });
-
-var app = new CommandLineApplication(registry, new ApplicationOptions { Name = "acme", Version = "1.0.0" });
-app.Handlers.Add(build.Id, new BuildHandler());
-app.AddCompletion();
-
-return await app.RunAsync(args);
-```
-
-A handler never touches `Console`, so the same command runs unchanged behind a GUI or over a pipe:
-
-```csharp
-public sealed class BuildHandler : ICommandHandler
+public sealed class WasmPlugin : ICommandProvider, ICommandHandlerResolver
 {
-    public ValueTask<CommandResult> ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
+    public string SourceId => "wasm";
+
+    public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(
+        CancellationToken cancellationToken)
+        => ValueTask.FromResult<IReadOnlyList<CommandContribution>>
+        ([
+            new CommandContribution
+            {
+                SourceId = SourceId,
+                ParentPath = ["build"],
+                Descriptor = CommandBuilder.Create("wasm.build", "wasm")
+                    .Summary("Build for WebAssembly.")
+                    .Build(),
+            },
+        ]);
+
+    public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
     {
-        var jobs = context.Values.GetValueOrDefault<int>("jobs");
-
-        context.Output.WriteLine($"Building with {jobs} jobs.");   // suppressed under --json
-        context.Output.AddData("jobs", jobs);                       // the --json envelope
-
-        return ValueTask.FromResult(CommandResult.Success);
+        handler = commandId.Value == "wasm.build" ? new WasmHandler() : null;
+        return handler is not null;
     }
 }
 ```
 
-## Plugins
-
-The point of the whole design. A plugin references only `Respect.CommandLine.Abstractions`,
-is compiled separately, and is loaded after the host has started:
+The host chooses whether and how to discover that assembly, then opts in explicitly:
 
 ```csharp
-public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
-{
-    public string SourceId => "sample-plugin";
-
-    public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(CancellationToken ct) =>
-        new([new CommandContribution
-        {
-            Descriptor = wasm,
-            SourceId = SourceId,
-            ParentPath = ["build"],   // mounted inside the host's `build`, which it cannot edit
-        }]);
-}
+var commandRegistration = registry.RegisterSource(provider);
+var handlerRegistration = application.Handlers.AddResolver(resolver);
 ```
 
-`acme build wasm` now works, appears in `--help`, and completes in the shell — with nothing
-regenerated and no restart. Unregistering is `Dispose()`, and the load context is collectible,
-so a rebuilt plugin can replace itself in a running process.
+Respect.CommandLine never scans a directory or loads an assembly on its own. The host owns its
+allowlist, signatures, manifests, and load locations. A loaded in-process plugin has the process's
+permissions; `AssemblyLoadContext` is not a security sandbox. See [Plugins](docs/plugins.md) and
+the [security policy](SECURITY.md) before accepting third-party code.
 
-`samples/Sample.Plugin` is that plugin, `samples/Sample.Cli/PluginLoader.cs` is a complete
-host-side loader in under 250 lines, and `tests/Respect.CommandLine.Integration.Tests` proves
-the round trip — including that the assembly is really unloaded. See [docs/plugins.md](docs/plugins.md).
+Name conflicts are deterministic. Built-in commands can receive `BuiltInPriority`; losing plugin
+commands remain available as `source:name` under the default policy. Curated hosts can instead
+select `ConflictPolicy.Fail` and reject catalogs with errors. `Priority` and `Replace` are catalog
+inputs, not permissions: a host accepting third-party contributions should normalize priorities
+and reject replacements unless its own policy explicitly allows them.
+
+## Why commands are data
+
+`CommandDescriptor` contains names, options, arguments, help text, and metadata. It contains no
+delegate and no `System.Type`. Execution is registered separately by stable `CommandId`.
+
+That separation provides three useful properties without changing the basic CLI workflow:
+
+| Property | What it enables |
+|---|---|
+| One immutable command model | Parsing, help, completion, JSON introspection, and GUI command palettes use the same tree. |
+| Handlers resolved by ID | Commands can be renamed or qualified after a collision without changing which code runs. |
+| Runtime registration | Trusted application modules or optional plugins can add and remove commands without rebuilding the host. |
+
+Every invocation uses an immutable catalog snapshot. Loading or unloading a command while another
+command is running cannot change that invocation's route or syntax.
 
 ## Packages
 
-| Package | Reference it from |
+| Package | Use it for |
 |---|---|
-| `Respect.CommandLine.Abstractions` | Plugins. The command model, the contracts, and the builders. Nothing else. |
-| `Respect.CommandLine` | The host. Registry, router, parser, binder, help, output, execution. |
-| `Respect.CommandLine.Completion` | The host, if you want tab completion. Separate because it is optional. |
+| `Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, output, and execution. |
+| `Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
+| `Respect.CommandLine.Abstractions` | Plugin or shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All three are `net10.0`, BCL-only, trimmable, and native-AOT clean — `samples/Sample.Aot`
-publishes as a native binary in CI with trim warnings as errors.
+All packages target .NET 10 and have no runtime dependencies outside the BCL.
 
-## Status
+## Project status
 
-**0.1.0-preview.1.** The engine is complete and covered by 789 tests, including a POSIX/GNU
-conformance suite and fuzzing. Known limits, stated rather than discovered later:
+The current version is `0.1.0-preview.1`. The engine is covered by unit, conformance, completion,
+integration, and Native AOT build tests. It is not yet recommended for production use.
 
-- Completion scripts for **fish and PowerShell are preview** — generated by the same engine as
-  bash and zsh, but never run against those shells. Using one prints `RCL3005` to stderr.
-- Out-of-process execution is designed for, not implemented: `ICommandInvoker` is the seam.
-- `docs/schema/command-descriptor.schema.json` is not written yet, so declaring a command from
-  a language other than C# means writing the JSON by hand against the model.
+Current limitations:
+
+- the public API may change before 1.0;
+- fish and PowerShell completion scripts are preview;
+- `ICommandInvoker` provides the extension point for out-of-process execution, but no transport
+  ships yet;
+- the JSON Schema for declaring descriptors outside .NET is not yet available.
 
 ## Documentation
 
-| | |
+| Guide | Contents |
 |---|---|
-| [architecture.md](docs/architecture.md) | How the pieces fit, and why they are separate. |
-| [plugins.md](docs/plugins.md) | Writing a plugin, and loading one. |
-| [completion.md](docs/completion.md) | The completion engine, protocol, and shell scripts. |
-| [help-output.md](docs/help-output.md) | Help layout rules, and `--help --json`. |
-| [json-output.md](docs/json-output.md) | The `--json` envelope: the contract a script depends on. |
-| [diagnostics.md](docs/diagnostics.md) | Every `RCL` code, what it means, and what to do about it. |
-| [versioning.md](docs/versioning.md) | What breaks when, and how the guard works. |
-| `src/*/PublicAPI.Shipped.txt` | The exact public surface, one line per member. The API reference of record. |
+| [Getting started](docs/getting-started.md) | Build a static CLI, add subcommands, validate input, and enable completion. |
+| [Architecture](docs/architecture.md) | Command data, catalog snapshots, and the execution pipeline. |
+| [Help output](docs/help-output.md) | Text and JSON help contracts. |
+| [Machine-readable output](docs/json-output.md) | The versioned `--json` envelope. |
+| [Shell completion](docs/completion.md) | Installation, completion sources, and custom providers. |
+| [Plugins](docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
+| [Diagnostics](docs/diagnostics.md) | Stable diagnostic codes and their remedies. |
+| [Versioning](docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
 
-Also: [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md) ·
-[SECURITY.md](SECURITY.md) — which is worth two minutes if you plan to load plugins.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test the repository.
 
 ## License
 
-MIT. Respect is mutual.
+[MIT](LICENSE)
