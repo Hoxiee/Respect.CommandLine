@@ -99,16 +99,16 @@ public sealed class CommandLineApplication
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        var flags = Prescan(arguments);
+        var prescan = Prescan(arguments);
         var terminal = Options.Terminal ?? TerminalCapabilities.Detect();
+        ConsoleOutput? output = null;
 
-        if (flags.NoColor)
+        if (!prescan.Json && !prescan.NoColor)
         {
-            terminal = terminal with { SupportsColor = false };
+            output = new ConsoleOutput(
+                terminal, machineReadable: false, Options.StandardOutput, Options.StandardError);
+            Report(output, Options.InitialDiagnostics);
         }
-
-        var output = new ConsoleOutput(
-            terminal, flags.Json, Options.StandardOutput, Options.StandardError);
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         ConsoleCancelEventHandler? interrupt = null;
@@ -128,10 +128,13 @@ public sealed class CommandLineApplication
 
         try
         {
-            return await RunCoreAsync(arguments, flags, output, cancellation.Token).ConfigureAwait(false);
+            return await RunCoreAsync(arguments, prescan, terminal, output, cancellation.Token)
+                .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
+            output ??= new ConsoleOutput(
+                terminal, machineReadable: false, Options.StandardOutput, Options.StandardError);
             output.WriteDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
 
@@ -148,32 +151,60 @@ public sealed class CommandLineApplication
 
     private async ValueTask<int> RunCoreAsync(
         IReadOnlyList<string> arguments,
-        StandardFlags flags,
-        ConsoleOutput output,
+        StandardFlags prescan,
+        TerminalCapabilities terminal,
+        ConsoleOutput? output,
         CancellationToken cancellationToken)
     {
-        // What the host already knows goes out first: it happened first, and a plugin that failed
-        // to load is usually the explanation for a command the catalog does not have.
-        Report(output, Options.InitialDiagnostics);
-
         var catalog = await Registry.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
-
-        // Registration problems are reported but do not by themselves fail the run: a conflict
-        // between two plugins is not a reason to refuse a command line that touches neither. A
-        // host that would rather not start at all says so with FailOnCatalogErrors.
-        Report(output, catalog.Diagnostics);
 
         if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
         {
-            // Stopped before routing, not after: resolving the command line against a command set
-            // the host has called invalid would answer the user out of a catalog nobody trusts.
+            var needsInitialReport = output is null;
+            var machineReadable = prescan.Json && OwnsGlobal(JsonOption);
+            output ??= new ConsoleOutput(
+                terminal, machineReadable, Options.StandardOutput, Options.StandardError);
+
+            if (needsInitialReport)
+            {
+                Report(output, Options.InitialDiagnostics);
+            }
+
+            Report(output, catalog.Diagnostics);
             return Complete(output, [], null, ExitCodes.ConfigurationError);
         }
 
         var route = CommandRouter.Route(catalog, arguments, _parser);
+        CommandDescriptor? descriptor = null;
+        var syntax = route.IsResolved
+            ? CommandSyntax.Create(descriptor = route.Command!.ToDescriptor(), _parser)
+            : RootSyntax(catalog);
+        var flags = ResolveStandardFlags(prescan, syntax);
+
+        if (flags.NoColor)
+        {
+            terminal = terminal with { SupportsColor = false };
+        }
+
+        var reportInitial = output is null;
+        output ??= new ConsoleOutput(terminal, flags.Json, Options.StandardOutput, Options.StandardError);
+
+        // What the host already knows goes out first: it happened first, and a plugin that failed
+        // to load is usually the explanation for a command the catalog does not have. If text output
+        // was known before catalog construction, RunAsync already emitted these to reduce latency.
+        if (reportInitial)
+        {
+            Report(output, Options.InitialDiagnostics);
+        }
+
+        // Registration problems are reported but do not by themselves fail the run: a conflict
+        // between two plugins is not a reason to refuse a command line that touches neither.
+        Report(output, catalog.Diagnostics);
 
         if (!route.IsResolved)
         {
+            var rootSyntax = syntax;
+
             if (flags.Version && !flags.Help)
             {
                 // Reported before the version line, not swallowed: `acme --version buld` is still
@@ -189,7 +220,22 @@ public sealed class CommandLineApplication
 
             Report(output, route.Diagnostics);
 
-            var rootRequest = RootRequest(catalog);
+            var rootRequest = RootRequest(catalog, rootSyntax);
+
+            if (!route.Remaining.IsEmpty)
+            {
+                var rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
+                Report(output, rootParse.Diagnostics);
+
+                if (flags.Help)
+                {
+                    EmitHelp(output, rootRequest);
+                    return Complete(output, [], null, ExitCodes.Success);
+                }
+
+                EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
+                return Complete(output, [], null, ExitCodes.UsageError);
+            }
 
             // A bare invocation is a request for help, not a mistake: full help, standard output,
             // exit 0. An unknown command is a mistake, and a mistake is answered on standard
@@ -198,7 +244,7 @@ public sealed class CommandLineApplication
             // `app buld 2>/dev/null` shows help and hides the error.
             if (route.HasErrors)
             {
-                EmitUsage(output, rootRequest);
+                EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
                 return Complete(output, [], null, ExitCodes.UsageError);
             }
 
@@ -207,8 +253,7 @@ public sealed class CommandLineApplication
         }
 
         var command = route.Command!;
-        var descriptor = command.ToDescriptor();
-        var syntax = CommandSyntax.Create(descriptor, _parser);
+        descriptor ??= command.ToDescriptor();
 
         // Built where it is needed rather than up front. Every branch below that asks for one goes
         // straight on to end the run, and the path that matters — a command line that parses and
@@ -247,13 +292,13 @@ public sealed class CommandLineApplication
 
         // Checked before the parse diagnostics are reported: someone who asked for help while also
         // mistyping something needs the help, and printing both would bury it.
-        if (parse.WasSpecified(HelpOption.Name))
+        if (Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name))
         {
             EmitHelp(output, Request());
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
         }
 
-        if (parse.WasSpecified(VersionOption.Name))
+        if (Owns(syntax, VersionOption) && parse.WasSpecified(VersionOption.Name))
         {
             EmitVersion(output);
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
@@ -263,7 +308,7 @@ public sealed class CommandLineApplication
 
         if (parse.HasErrors)
         {
-            EmitUsage(output, Request());
+            EmitUsage(output, Request(), Owns(syntax, HelpOption));
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
         }
 
@@ -279,7 +324,7 @@ public sealed class CommandLineApplication
 
         if (binding.HasErrors)
         {
-            EmitUsage(output, Request());
+            EmitUsage(output, Request(), Owns(syntax, HelpOption));
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
         }
 
@@ -297,7 +342,7 @@ public sealed class CommandLineApplication
                     $"'{string.Join(' ', route.Path)}' requires a subcommand.",
                     descriptor.Name));
 
-                EmitUsage(output, Request());
+                EmitUsage(output, Request(), Owns(syntax, HelpOption));
                 return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
             }
 
@@ -341,23 +386,19 @@ public sealed class CommandLineApplication
             return parser;
         }
 
-        var globals = parser.GlobalOptions.IsDefault ? [] : parser.GlobalOptions;
+        var globals = parser.GlobalOptions;
         var merged = globals.ToBuilder();
 
         foreach (var injected in (OptionDescriptor[])[HelpOption, VersionOption, JsonOption, NoColorOption])
         {
-            var declared = false;
-
-            foreach (var existing in globals)
+            var current = parser with { GlobalOptions = merged.ToImmutable() };
+            var probe = CommandSyntax.Create(new CommandDescriptor
             {
-                if (string.Equals(existing.Name, injected.Name, StringComparison.Ordinal))
-                {
-                    declared = true;
-                    break;
-                }
-            }
+                Id = new CommandId("respect.standard-options"),
+                Name = "standard-options",
+            }, current);
 
-            if (!declared)
+            if (probe.ResolveLong(injected.Name, allowAbbreviation: false).Option is null)
             {
                 merged.Add(injected);
             }
@@ -366,22 +407,45 @@ public sealed class CommandLineApplication
         return parser with { GlobalOptions = merged.ToImmutable() };
     }
 
+    private static StandardFlags ResolveStandardFlags(StandardFlags prescan, CommandSyntax syntax)
+        => new(
+            prescan.HelpLong && Owns(syntax, HelpOption),
+            prescan.HelpShort && ReferenceEquals(syntax.ResolveShort('h'), HelpOption),
+            prescan.Version && Owns(syntax, VersionOption),
+            prescan.Json && Owns(syntax, JsonOption),
+            prescan.NoColor && Owns(syntax, NoColorOption));
+
+    private bool OwnsGlobal(OptionDescriptor option)
+    {
+        var root = new CommandDescriptor
+        {
+            Id = Options.RootCommandId,
+            Name = Options.Name,
+        };
+
+        return Owns(CommandSyntax.Create(root, _parser), option);
+    }
+
+    private static bool Owns(CommandSyntax syntax, OptionDescriptor option)
+        => ReferenceEquals(
+            syntax.ResolveLong(option.Name, allowAbbreviation: false).Option,
+            option);
+
     /// <summary>
-    /// Reads the four standard flags straight off the raw arguments.
+    /// Reads exact standard spellings from the raw arguments before their effective owner is known.
     /// </summary>
     /// <remarks>
-    /// Deliberately literal: only the exact tokens, and only before <c>--</c>. It exists because
-    /// the decisions it feeds cannot wait for a successful parse — <c>--help</c> has to work on a
-    /// command line that does not parse, and whether standard output belongs to the envelope has
-    /// to be settled before anything is written to it. The parsed values are consulted afterwards
-    /// for <c>--help</c> and <c>--version</c>, so bundled and abbreviated spellings work too;
-    /// <c>--json</c> alone must be spelled in full. A flag in the value position of an option is
-    /// still heard — <c>app build -o --help</c> prints help rather than running with
-    /// <c>output="--help"</c>, because a person who typed it almost certainly wanted help.
+    /// The scan is deliberately literal: only the exact tokens and only before <c>--</c>. It records
+    /// candidates before routing, then <see cref="ResolveStandardFlags"/> keeps only spellings whose
+    /// effective <see cref="CommandSyntax"/> still resolves to the descriptor injected by the
+    /// framework. A host alias, short name, generated negation, or command-local option therefore
+    /// keeps its own meaning. The scan still lets help and machine-readable output affect failures
+    /// that cannot be parsed successfully.
     /// </remarks>
     private static StandardFlags Prescan(IReadOnlyList<string> arguments)
     {
-        var help = false;
+        var helpLong = false;
+        var helpShort = false;
         var version = false;
         var json = false;
         var noColor = false;
@@ -395,8 +459,11 @@ public sealed class CommandLineApplication
 
             switch (argument)
             {
-                case "--help" or "-h":
-                    help = true;
+                case "--help":
+                    helpLong = true;
+                    break;
+                case "-h":
+                    helpShort = true;
                     break;
                 case "--version":
                     version = true;
@@ -412,7 +479,7 @@ public sealed class CommandLineApplication
             }
         }
 
-        return new StandardFlags(help, version, json, noColor);
+        return new StandardFlags(helpLong, helpShort, version, json, noColor);
     }
 
     private static bool HasError(ImmutableArray<Diagnostic> diagnostics)
@@ -486,7 +553,7 @@ public sealed class CommandLineApplication
         return null;
     }
 
-    private HelpRequest RootRequest(CommandCatalog catalog)
+    private CommandSyntax RootSyntax(CommandCatalog catalog)
     {
         var root = new CommandDescriptor
         {
@@ -497,9 +564,14 @@ public sealed class CommandLineApplication
             Subcommands = catalog.ToDescriptors(),
         };
 
+        return CommandSyntax.Create(root, _parser);
+    }
+
+    private HelpRequest RootRequest(CommandCatalog catalog, CommandSyntax syntax)
+    {
         return new HelpRequest
         {
-            Syntax = CommandSyntax.Create(root, _parser),
+            Syntax = syntax,
             InvocationPath = [Options.Name],
 
             // Every collision in the tree, not just the ones at the root: root help is the one
@@ -535,7 +607,7 @@ public sealed class CommandLineApplication
     /// people copy, and a copied line that a terminal folded is a line that no longer runs.
     /// </para>
     /// </remarks>
-    private static void EmitUsage(ConsoleOutput output, HelpRequest request)
+    private static void EmitUsage(ConsoleOutput output, HelpRequest request, bool hasFrameworkHelp)
     {
         if (output.IsMachineReadable)
         {
@@ -559,7 +631,10 @@ public sealed class CommandLineApplication
             }
         }
 
-        output.WriteErrorLine($"Try '{model.InvocationName} --help' for more information.");
+        if (hasFrameworkHelp)
+        {
+            output.WriteErrorLine($"Try '{model.InvocationName} --help' for more information.");
+        }
     }
 
     private void EmitVersion(ConsoleOutput output)
@@ -600,5 +675,13 @@ public sealed class CommandLineApplication
         return exitCode;
     }
 
-    private readonly record struct StandardFlags(bool Help, bool Version, bool Json, bool NoColor);
+    private readonly record struct StandardFlags(
+        bool HelpLong,
+        bool HelpShort,
+        bool Version,
+        bool Json,
+        bool NoColor)
+    {
+        public bool Help => HelpLong || HelpShort;
+    }
 }

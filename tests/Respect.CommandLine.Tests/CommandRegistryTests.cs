@@ -226,6 +226,18 @@ public sealed class CommandRegistryTests
     }
 
     [Fact]
+    public async Task AThrowingChangeListenerRollsBackAProviderRegistration()
+    {
+        var registry = new CommandRegistry();
+        var provider = new StubProvider("acme", Command("acme.build", "build"));
+        registry.CatalogChanged += (_, _) => throw new InvalidOperationException("listener failed");
+
+        Assert.Throws<InvalidOperationException>(() => registry.RegisterSource(provider));
+
+        Assert.Empty((await registry.GetCatalogAsync(TestContext.Current.CancellationToken)).Roots);
+    }
+
+    [Fact]
     public void AProviderIsNotConsultedUntilACatalogIsWanted()
     {
         // Why the contract is asynchronous and pull-based: a CLI that must start in milliseconds

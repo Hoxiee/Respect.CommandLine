@@ -679,6 +679,194 @@ public sealed class CommandLineApplicationTests
         Assert.Equal("", stderr.ToString());
     }
 
+    [Fact]
+    public async Task StandardOptionsLoseTheirFrameworkMeaningWhenInjectionIsDisabled()
+    {
+        foreach (var option in new[] { "--help", "--version", "--json", "--no-color" })
+        {
+            var (app, stdout, stderr, _) = BuildAcme(injectStandardOptions: false);
+            app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+            var exit = await app.RunAsync(
+                [option, "build", "-o", "out", "proj"], TestContext.Current.CancellationToken);
+
+            Assert.Equal(ExitCodes.UsageError, exit);
+            Assert.Equal("", stdout.ToString());
+            Assert.Contains(DiagnosticCodes.UnknownOption, stderr.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task AHostDeclaredStandardNameKeepsItsOwnMeaning()
+    {
+        foreach (var name in new[] { "help", "version", "json", "no-color" })
+        {
+            var option = new OptionDescriptor
+            {
+                Name = name,
+                Arity = Arity.ExactlyOne,
+                ValueType = ValueTypeRef.String,
+            };
+            var (app, stdout, stderr, _) = BuildAcme(globalOptions: [option]);
+            string? seen = null;
+            app.Handlers.Add(new CommandId(BuildId), context =>
+            {
+                seen = context.Values.GetValue<string>(name);
+                return 0;
+            });
+
+            var exit = await app.RunAsync(
+                [$"--{name}", "host-value", "build", "-o", "out", "proj"],
+                TestContext.Current.CancellationToken);
+
+            Assert.Equal(ExitCodes.Success, exit);
+            Assert.Equal("host-value", seen);
+            Assert.Equal("", stdout.ToString());
+            Assert.Equal("", stderr.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task HostDeclaredHelpDoesNotKeepTheInjectedShortAlias()
+    {
+        var option = new OptionDescriptor
+        {
+            Name = "help",
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.String,
+        };
+        var (app, stdout, stderr, _) = BuildAcme(globalOptions: [option]);
+        app.Handlers.Add(new CommandId(BuildId), _ => 0);
+
+        var exit = await app.RunAsync(
+            ["-h", "host-value", "build", "-o", "out", "proj"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.UsageError, exit);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains(DiagnosticCodes.UnknownCommand, stderr.ToString());
+    }
+
+    [Fact]
+    public async Task AHostAliasOwnsAStandardLongSpelling()
+    {
+        var option = new OptionDescriptor
+        {
+            Name = "format",
+            Aliases = ["json"],
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.String,
+        };
+        var (app, stdout, stderr, _) = BuildAcme(globalOptions: [option]);
+        string? seen = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seen = context.Values.GetValue<string>("format");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["--json", "host-value", "build", "-o", "out", "proj"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal("host-value", seen);
+        Assert.Equal("", stdout.ToString());
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task AHostShortNameOwnsTheInjectedHelpSpelling()
+    {
+        var option = new OptionDescriptor
+        {
+            Name = "header",
+            Short = 'h',
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.String,
+        };
+        var (app, stdout, stderr, _) = BuildAcme(globalOptions: [option]);
+        string? seen = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seen = context.Values.GetValue<string>("header");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["-h", "host-value", "build", "-o", "out", "proj"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal("host-value", seen);
+        Assert.Equal("", stdout.ToString());
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task AHostGeneratedNegationOwnsNoColor()
+    {
+        var option = new OptionDescriptor { Name = "color", SupportsNegation = true };
+        var (app, stdout, stderr, _) = BuildAcme(globalOptions: [option]);
+        bool? seen = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seen = context.Values.GetValue<bool>("color");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["--no-color", "build", "-o", "out", "proj"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.False(seen);
+        Assert.Equal("", stdout.ToString());
+        Assert.Equal("", stderr.ToString());
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("no-color")]
+    public async Task ACommandLocalOptionOwnsAStandardSpelling(string name)
+    {
+        var local = new OptionDescriptor
+        {
+            Name = name,
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.String,
+        };
+        var (app, stdout, stderr, _) = BuildAcme(buildOptions: [local]);
+        string? seen = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            seen = context.Values.GetValue<string>(name);
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["build", $"--{name}", "host-value", "-o", "out", "proj"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal("host-value", seen);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains(DiagnosticCodes.ShadowedGlobalOption, stderr.ToString());
+    }
+
+    [Fact]
+    public async Task AnOptionOnlyInvocationIsNotBareHelpWhenInjectionIsDisabled()
+    {
+        var (app, stdout, stderr, _) = BuildAcme(injectStandardOptions: false);
+
+        var exit = await app.RunAsync(["--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.UsageError, exit);
+        Assert.Equal("", stdout.ToString());
+        Assert.Contains(DiagnosticCodes.UnknownOption, stderr.ToString());
+        Assert.DoesNotContain("Try 'acme --help'", stderr.ToString(), StringComparison.Ordinal);
+    }
+
     // ---- Fixtures --------------------------------------------------------------------------
 
     private static (CommandLineApplication App, System.IO.StringWriter Stdout, System.IO.StringWriter Stderr, Dictionary<string, string?> Env)
@@ -688,7 +876,10 @@ public sealed class CommandLineApplicationTests
             Dictionary<string, string?>? envSeed = null,
             ConflictPolicy conflicts = ConflictPolicy.PriorityThenQualify,
             bool failOnCatalogErrors = false,
-            IReadOnlyList<Diagnostic>? initialDiagnostics = null)
+            IReadOnlyList<Diagnostic>? initialDiagnostics = null,
+            bool injectStandardOptions = true,
+            IReadOnlyList<OptionDescriptor>? globalOptions = null,
+            IReadOnlyList<OptionDescriptor>? buildOptions = null)
     {
         var registry = new CommandRegistry(new CommandRegistryOptions { ConflictPolicy = conflicts });
 
@@ -700,6 +891,7 @@ public sealed class CommandLineApplicationTests
                 .Option("output", option => option.Short('o').Takes(ValueTypeRef.Path).Required())
                 .Option("jobs", option => option.Short('j').Takes(ValueTypeRef.Int32)
                     .FromEnvironment("ACME_JOBS").Default("1"))
+                .Options(buildOptions is null ? [] : [.. buildOptions])
                 .Argument("project", argument => argument.OfType(ValueTypeRef.String).Required())
                 .ToContribution("acme"),
             CommandBuilder.Create("acme.clean", "clean").ToContribution("acme"),
@@ -726,6 +918,11 @@ public sealed class CommandLineApplicationTests
             HonorPosixlyCorrect = honorPosixlyCorrect,
             FailOnCatalogErrors = failOnCatalogErrors,
             InitialDiagnostics = initialDiagnostics is null ? [] : [.. initialDiagnostics],
+            InjectStandardOptions = injectStandardOptions,
+            Parser = new ParserOptions
+            {
+                GlobalOptions = globalOptions is null ? [] : [.. globalOptions],
+            },
         });
 
         return (app, stdout, stderr, env);

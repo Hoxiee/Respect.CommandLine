@@ -211,7 +211,20 @@ public sealed class CommandRegistry
             version = Invalidated();
         }
 
-        RaiseChanged(version);
+        try
+        {
+            RaiseChanged(version);
+        }
+        catch
+        {
+            lock (_gate)
+            {
+                _providers.Remove(entry);
+                _ = Invalidated();
+            }
+
+            throw;
+        }
 
         return new Token(() =>
         {

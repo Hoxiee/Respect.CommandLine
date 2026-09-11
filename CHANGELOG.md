@@ -10,6 +10,17 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **Framework standard options now have explicit ownership.** Turning off
+  `InjectStandardOptions` fully disables the hidden `--help`, `--version`, `--json`, and
+  `--no-color` behavior, and a host option owning one of those spellings — by canonical name,
+  alias, short form, generated negation, or a command-local declaration — keeps its own meaning
+  instead of also triggering framework output.
+- **The sample plugin loader now really unloads collectible contexts.** It retains and disposes
+  the handler-resolver registration, loads the requested file even when it was renamed, and
+  reports provider-constructor failures as diagnostics while rolling back partial registrations.
+- **CI runs on the repository's actual default branch.** Push and pull-request triggers now target
+  `master`, and the test job rejects a run that accidentally discovers no tests.
+
 - **Deprecation warnings for the commands a route walked through are no longer lost.** The router
   collected an `RCL3004` warning for every deprecated command on the path, but the application
   reported route diagnostics only when nothing resolved — so `app old-cmd sub` ran without a word

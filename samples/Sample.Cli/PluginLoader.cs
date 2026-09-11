@@ -1,4 +1,6 @@
+using System.Collections.Immutable;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Runtime.Loader;
 using Respect.CommandLine;
 
@@ -22,12 +24,24 @@ namespace Sample.Cli;
 /// </remarks>
 public sealed class PluginLoader : IDisposable
 {
+    private readonly object _gate = new();
     private readonly List<Loaded> _loaded = [];
+    private readonly List<Diagnostic> _diagnostics = [];
+    private readonly HashSet<int> _loadingThreads = [];
+    private bool _disposed;
+    private int _loading;
 
     /// <summary>Gets what went wrong, for a host that wants to report it.</summary>
-    public IReadOnlyList<Diagnostic> Diagnostics => _diagnostics;
-
-    private readonly List<Diagnostic> _diagnostics = [];
+    public IReadOnlyList<Diagnostic> Diagnostics
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _diagnostics.ToArray();
+            }
+        }
+    }
 
     /// <summary>
     /// Loads every assembly in a directory, ignoring one that turns out not to be a plugin.
@@ -73,13 +87,22 @@ public sealed class PluginLoader : IDisposable
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(handlers);
 
-        var name = Path.GetFileNameWithoutExtension(assemblyPath);
-        var context = new PluginContext(assemblyPath);
-        var loaded = new Loaded(context);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _loading++;
+            _loadingThreads.Add(Environment.CurrentManagedThreadId);
+        }
+
+        string name;
+        Loaded? loaded = null;
 
         try
         {
-            var assembly = context.LoadFromAssemblyName(new AssemblyName(name));
+            name = Path.GetFileNameWithoutExtension(assemblyPath);
+            var fullPath = Path.GetFullPath(assemblyPath);
+            loaded = new Loaded(new PluginContext(fullPath));
+            var assembly = loaded.Context.LoadFromAssemblyPath(fullPath);
 
             // Both checks read metadata, so both happen before a single one of the plugin's types
             // is touched. That ordering is the difference between a sentence the user can act on
@@ -116,12 +139,13 @@ public sealed class PluginLoader : IDisposable
                     continue;
                 }
 
+                loaded.Providers.Add(provider);
                 loaded.Registrations.Add(registry.RegisterSource(provider));
                 providers++;
 
                 if (provider is ICommandHandlerResolver resolver)
                 {
-                    loaded.Resolvers.Add(resolver);
+                    loaded.ResolverBuilder.Add(resolver);
                 }
             }
 
@@ -135,21 +159,88 @@ public sealed class PluginLoader : IDisposable
 
             // Handlers are resolved through the plugin's own resolver rather than copied out of
             // it: the plugin stays the authority on what runs its commands, and unloading is a
-            // matter of forgetting one object.
-            _loaded.Add(loaded);
-            handlers.AddResolver(loaded);
+            // matter of forgetting one object. Keep the removal token in that object as well;
+            // otherwise the registry itself keeps the collectible context alive.
+            loaded.SetResolvers();
+            loaded.HandlerRegistration = handlers.AddResolver(loaded);
+
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                _loaded.Add(loaded);
+            }
 
             return true;
         }
-        catch (Exception exception) when (exception is BadImageFormatException or FileLoadException
-            or FileNotFoundException or ReflectionTypeLoadException or MissingMethodException
-            or TypeLoadException)
+        catch (Exception exception) when (IsPluginLoadFailure(exception))
         {
-            Report(name, exception.Message);
-            loaded.Dispose();
-
-            return false;
+            return RollBack(assemblyPath, loaded, exception);
         }
+        catch (Exception exception)
+        {
+            _ = RollBack(assemblyPath, loaded, exception);
+            ExceptionDispatchInfo.Capture(PluginException(exception)).Throw();
+            throw;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _loading--;
+                _loadingThreads.Remove(Environment.CurrentManagedThreadId);
+                Monitor.PulseAll(_gate);
+            }
+        }
+    }
+
+    private bool RollBack(string assemblyPath, Loaded? loaded, Exception exception)
+    {
+        var name = SafePluginName(assemblyPath);
+        var message = PluginLoadFailureMessage(exception);
+
+        try
+        {
+            loaded?.Dispose();
+        }
+        catch (Exception rollbackFailure)
+        {
+            message += $" Rollback also failed: {PluginLoadFailureMessage(rollbackFailure)}";
+        }
+
+        Report(name, message);
+        return false;
+    }
+
+    private static string SafePluginName(string path)
+    {
+        try
+        {
+            return Path.GetFileNameWithoutExtension(path);
+        }
+        catch (Exception exception) when (IsPluginLoadFailure(exception))
+        {
+            return "<unknown>";
+        }
+    }
+
+    private static Exception PluginException(Exception exception)
+    {
+        while (exception is TargetInvocationException { InnerException: { } inner })
+        {
+            exception = inner;
+        }
+
+        return exception;
+    }
+
+    private static bool IsPluginLoadFailure(Exception exception)
+        => PluginException(exception) is not (OperationCanceledException or OutOfMemoryException);
+
+    private static string PluginLoadFailureMessage(Exception exception)
+    {
+        exception = PluginException(exception);
+
+        return $"{exception.GetType().Name}: {exception.Message}";
     }
 
     /// <summary>The code this host stamps on a plugin that would not load.</summary>
@@ -161,29 +252,88 @@ public sealed class PluginLoader : IDisposable
     public const string PluginLoadFailed = "ACME1001";
 
     private void Report(string plugin, string message)
-        => _diagnostics.Add(Diagnostic.Warning(PluginLoadFailed, $"Plugin '{plugin}': {message}", plugin));
+    {
+        lock (_gate)
+        {
+            _diagnostics.Add(
+                Diagnostic.Warning(PluginLoadFailed, $"Plugin '{plugin}': {message}", plugin));
+        }
+    }
 
     /// <summary>Unregisters every loaded plugin and unloads its code.</summary>
     public void Dispose()
     {
-        foreach (var loaded in _loaded)
+        Loaded[] loaded;
+
+        lock (_gate)
         {
-            loaded.Dispose();
+            if (_disposed)
+            {
+                return;
+            }
+
+            if (_loadingThreads.Contains(Environment.CurrentManagedThreadId))
+            {
+                throw new InvalidOperationException(
+                    "A plugin load callback cannot dispose its own loader before Load returns.");
+            }
+
+            _disposed = true;
+
+            while (_loading != 0)
+            {
+                Monitor.Wait(_gate);
+            }
+
+            loaded = _loaded.ToArray();
+            _loaded.Clear();
         }
 
-        _loaded.Clear();
+        List<Exception>? failures = null;
+
+        foreach (var plugin in loaded)
+        {
+            try
+            {
+                plugin.Dispose();
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
+        }
+
+        if (failures is not null)
+        {
+            throw new AggregateException("One or more plugins could not be unloaded cleanly.", failures);
+        }
     }
 
     /// <summary>One plugin: its registrations, its resolvers, and its load context.</summary>
     private sealed class Loaded(PluginContext context) : ICommandHandlerResolver, IDisposable
     {
+        private ImmutableArray<ICommandHandlerResolver> _resolvers = [];
+        private int _disposed;
+
+        public PluginContext Context => context;
+
         public List<IDisposable> Registrations { get; } = [];
 
-        public List<ICommandHandlerResolver> Resolvers { get; } = [];
+        public List<ICommandHandlerResolver> ResolverBuilder { get; } = [];
+
+        public List<object> Providers { get; } = [];
+
+        public IDisposable? HandlerRegistration { get; set; }
+
+        public void SetResolvers()
+        {
+            _resolvers = [.. ResolverBuilder];
+            ResolverBuilder.Clear();
+        }
 
         public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
         {
-            foreach (var resolver in Resolvers)
+            foreach (var resolver in _resolvers)
             {
                 if (resolver.TryResolve(commandId, out handler))
                 {
@@ -198,14 +348,52 @@ public sealed class PluginLoader : IDisposable
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            {
+                return;
+            }
+
+            List<Exception>? failures = null;
+
+            Release(HandlerRegistration);
+            HandlerRegistration = null;
+
             foreach (var registration in Registrations)
             {
-                registration.Dispose();
+                Release(registration);
             }
 
             Registrations.Clear();
-            Resolvers.Clear();
+            _resolvers = [];
+            ResolverBuilder.Clear();
+
+            foreach (var provider in Providers)
+            {
+                if (provider is IDisposable disposable)
+                {
+                    Release(disposable);
+                }
+            }
+
+            Providers.Clear();
             context.Unload();
+
+            if (failures is not null)
+            {
+                throw new AggregateException("The plugin did not release all of its resources.", failures);
+            }
+
+            void Release(IDisposable? disposable)
+            {
+                try
+                {
+                    disposable?.Dispose();
+                }
+                catch (Exception exception)
+                {
+                    (failures ??= []).Add(exception);
+                }
+            }
         }
     }
 

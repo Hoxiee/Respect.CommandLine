@@ -241,9 +241,35 @@ public sealed class PluginTests
     }
 
     [Fact]
-    public void UnloadingReleasesThePluginAssembly()
+    public void ARenamedPluginAssemblyStillLoads()
     {
-        var reference = LoadAndUnload();
+        var directory = Path.Combine(Path.GetTempPath(), $"respect-plugin-{Guid.NewGuid():N}");
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var renamed = Path.Combine(directory, "renamed-plugin.dll");
+            File.Copy(TestHost.PluginPath, renamed);
+
+            using (var host = TestHost.Create())
+            {
+                Assert.True(host.Loader.Load(renamed, host.Application.Registry, host.Application.Handlers));
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(directory))
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void UnloadingReleasesThePluginAssemblyWhileTheHostStaysAlive()
+    {
+        using var host = TestHost.Create();
+        var reference = LoadAndUnload(host);
 
         for (var i = 0; reference.IsAlive && i < 12; i++)
         {
@@ -251,18 +277,16 @@ public sealed class PluginTests
             GC.WaitForPendingFinalizers();
         }
 
-        // The strongest statement available about a collectible context: nothing of the host's
-        // is still holding the plugin's code, which is what allows a running process to pick up
-        // a rebuilt plugin. If this fails, the loader has leaked a reference somewhere.
+        // Keep the application and its handler registry alive while collecting. If the resolver's
+        // removal token was lost, that registry is precisely what retains the collectible context.
+        GC.KeepAlive(host.Application);
         Assert.False(reference.IsAlive, "The plugin's load context was still alive after unloading.");
     }
 
     // Kept out of the test body so that no local of the plugin's types is on the calling frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference LoadAndUnload()
+    private static WeakReference LoadAndUnload(TestHost host)
     {
-        using var host = TestHost.Create();
-
         _ = host.LoadPlugin();
 
         var context = AssemblyLoadContext.All.Single(

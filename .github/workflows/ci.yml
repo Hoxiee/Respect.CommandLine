@@ -2,10 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [master]
   workflow_dispatch:
 
 env:
@@ -33,7 +33,7 @@ jobs:
 
       - run: dotnet restore Respect.CommandLine.slnx
       - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
-      - run: dotnet test --solution Respect.CommandLine.slnx --configuration Release --no-build
+      - run: dotnet test --solution Respect.CommandLine.slnx --configuration Release --no-build --minimum-expected-tests 1
 
   format:
     name: Format and API surface
