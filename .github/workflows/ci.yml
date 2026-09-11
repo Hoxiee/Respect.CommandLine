@@ -81,7 +81,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          binary=$(ls aot/Sample.Aot aot/Sample.Aot.exe 2>/dev/null | head -1)
+          if [[ -x aot/Sample.Aot ]]; then
+            binary=aot/Sample.Aot
+          elif [[ -x aot/Sample.Aot.exe ]]; then
+            binary=aot/Sample.Aot.exe
+          else
+            echo "Native AOT binary not found" >&2
+            exit 1
+          fi
           test "$("$binary" echo --upper hello)" = "HELLO"
           "$binary" echo hello --json | grep -q '"status":"Success"'
 
