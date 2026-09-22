@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 
 namespace Respect.CommandLine;
@@ -46,6 +47,98 @@ public sealed record HelpLayout
 }
 
 /// <summary>
+/// The ANSI styling a text help renderer wraps its structural tokens in.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Each member is a raw SGR "on" sequence — <c>"\u001b[1;33m"</c> — or the empty string for "do
+/// not style this". The renderer emits <c>member + text + <see cref="Reset"/></c> only when the
+/// member is non-empty, so <see cref="None"/> (every member empty) makes the renderer emit output
+/// byte-for-byte identical to the uncoloured layout. Colour is therefore an additive, opt-in layer
+/// over a still-deterministic projection, which is what keeps snapshot tests meaningful.
+/// </para>
+/// <para>
+/// Only the tokens whose width the layout has already accounted for are styled — section
+/// headings, definition terms, and short forms. Wrapped prose and the synopsis stay unstyled so
+/// that an escape sequence can never be miscounted as a visible column and throw off alignment.
+/// </para>
+/// </remarks>
+public sealed record HelpTheme
+{
+    /// <summary>Gets the style applied to a section heading, such as <c>OPTIONS</c>.</summary>
+    public string Heading { get; init; } = string.Empty;
+
+    /// <summary>Gets the style applied to a definition term — an option's long form, a subcommand
+    /// name, an argument placeholder, an environment variable, an exit code.</summary>
+    public string Term { get; init; } = string.Empty;
+
+    /// <summary>Gets the style applied to an option's short form, such as <c>-o</c>.</summary>
+    public string ShortForm { get; init; } = string.Empty;
+
+    /// <summary>Gets the sequence that ends any styled span.</summary>
+    /// <remarks>Applied only after a non-empty style, so it never appears on its own.</remarks>
+    public string Reset { get; init; } = "\u001b[0m";
+
+    /// <summary>Gets the colourless theme: every style empty, so the renderer emits no ANSI.</summary>
+    public static HelpTheme None { get; } = new()
+    {
+        Heading = string.Empty,
+        Term = string.Empty,
+        ShortForm = string.Empty,
+        Reset = string.Empty,
+    };
+
+    /// <summary>
+    /// Gets a legible default palette: bold-yellow headings, cyan terms and short forms.
+    /// </summary>
+    /// <remarks>
+    /// Uses only the eight base colours and the bold attribute, which every ANSI terminal renders
+    /// and which respect a user's chosen palette rather than pinning literal RGB.
+    /// </remarks>
+    public static HelpTheme Default { get; } = new()
+    {
+        Heading = "\u001b[1;33m",
+        Term = "\u001b[36m",
+        ShortForm = "\u001b[36m",
+    };
+
+    internal string Style(string style, string text)
+        => style.Length == 0 ? text : style + text + Reset;
+}
+
+/// <summary>
+/// Everything the text help renderer needs beyond the model: how wide to wrap, whether and how to
+/// colour, and which sections to leave out.
+/// </summary>
+public sealed record TextHelpOptions
+{
+    private readonly ImmutableArray<HelpSectionId> _hiddenSections = [];
+
+    /// <summary>Gets the layout to wrap to.</summary>
+    public HelpLayout Layout { get; init; } = HelpLayout.Default;
+
+    /// <summary>Gets the colour theme; <see cref="HelpTheme.None"/> emits no ANSI.</summary>
+    public HelpTheme Theme { get; init; } = HelpTheme.None;
+
+    /// <summary>
+    /// Gets the sections that are omitted from the rendered text, by identity.
+    /// </summary>
+    /// <remarks>
+    /// A section named here is dropped whole — heading and body. The model is unchanged, so
+    /// <c>--help --json</c> and any caller reading the model directly still see every section; only
+    /// this rendering is trimmed. Empty by default: everything the model produced is shown.
+    /// </remarks>
+    public ImmutableArray<HelpSectionId> HiddenSections
+    {
+        get => _hiddenSections;
+        init => _hiddenSections = value.IsDefault ? [] : value;
+    }
+
+    /// <summary>Gets the default options: width 80, no colour, no section hidden.</summary>
+    public static TextHelpOptions Default { get; } = new();
+}
+
+/// <summary>
 /// Renders a <see cref="HelpModel"/> as the text a person reads.
 /// </summary>
 /// <remarks>
@@ -54,9 +147,11 @@ public sealed record HelpLayout
 /// is a mechanical projection of that document, not a second opinion about it.
 /// </para>
 /// <para>
-/// The renderer emits no ANSI at all, and never leaves trailing whitespace on a line and never
-/// omits the single trailing newline — those are invariants, because they are what make a
-/// snapshot diff mean something.
+/// ANSI is emitted only for the tokens a <see cref="HelpTheme"/> styles, and never for a
+/// colourless theme — <see cref="HelpTheme.None"/>, the default, produces exactly the text it
+/// always has. Whichever theme is in force, the renderer never leaves trailing whitespace on a
+/// line and never omits the single trailing newline: those are invariants, because they are what
+/// make a snapshot diff mean something.
 /// </para>
 /// </remarks>
 public static class TextHelpRenderer
@@ -79,7 +174,19 @@ public static class TextHelpRenderer
     private const int MaxDescriptionColumn = 30;
 
     /// <summary>
-    /// Renders a help model to text.
+    /// Renders a help model to text at the default width, without colour.
+    /// </summary>
+    /// <param name="model">The help to render.</param>
+    /// <returns>
+    /// The rendered text: one section per paragraph block, a blank line between sections, no
+    /// leading or trailing blank line, and exactly one trailing <c>\n</c>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
+    public static string Render(HelpModel model)
+        => Render(model, TextHelpOptions.Default);
+
+    /// <summary>
+    /// Renders a help model to text at a given width, without colour.
     /// </summary>
     /// <param name="model">The help to render.</param>
     /// <param name="layout">The layout to wrap to, or <see langword="null"/> for <see cref="HelpLayout.Default"/>.</param>
@@ -88,16 +195,40 @@ public static class TextHelpRenderer
     /// leading or trailing blank line, and exactly one trailing <c>\n</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
-    public static string Render(HelpModel model, HelpLayout? layout = null)
+    public static string Render(HelpModel model, HelpLayout? layout)
+        => Render(model, new TextHelpOptions { Layout = layout ?? HelpLayout.Default });
+
+    /// <summary>
+    /// Renders a help model to text.
+    /// </summary>
+    /// <param name="model">The help to render.</param>
+    /// <param name="options">
+    /// How to render — width, colour, and which sections to omit — or <see langword="null"/> for
+    /// <see cref="TextHelpOptions.Default"/> (width 80, no colour, every section shown).
+    /// </param>
+    /// <returns>
+    /// The rendered text: one section per paragraph block, a blank line between sections, no
+    /// leading or trailing blank line, and exactly one trailing <c>\n</c>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
+    public static string Render(HelpModel model, TextHelpOptions? options)
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var width = (layout ?? HelpLayout.Default).Width;
+        options ??= TextHelpOptions.Default;
+        var width = options.Layout.Width;
+        var theme = options.Theme;
+        var hidden = options.HiddenSections;
         var lines = new List<string>();
 
         foreach (var section in model.Sections)
         {
-            var block = RenderSection(section, width);
+            if (!hidden.IsEmpty && hidden.Contains(section.Id))
+            {
+                continue;
+            }
+
+            var block = RenderSection(section, width, theme);
 
             if (block.Count == 0)
             {
@@ -115,17 +246,17 @@ public static class TextHelpRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    private static List<string> RenderSection(HelpSection section, int width) => section.Kind switch
+    private static List<string> RenderSection(HelpSection section, int width, HelpTheme theme) => section.Kind switch
     {
-        HelpSectionKind.Prose => ProseSection(section, width),
-        HelpSectionKind.Synopsis => SynopsisSection(section, width),
-        HelpSectionKind.Definitions => DefinitionsSection(section, width),
+        HelpSectionKind.Prose => ProseSection(section, width, theme),
+        HelpSectionKind.Synopsis => SynopsisSection(section, width, theme),
+        HelpSectionKind.Definitions => DefinitionsSection(section, width, theme),
         _ => [],
     };
 
-    private static List<string> ProseSection(HelpSection section, int width)
+    private static List<string> ProseSection(HelpSection section, int width, HelpTheme theme)
     {
-        var lines = new List<string> { section.Heading };
+        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
 
         for (var index = 0; index < section.Paragraphs.Length; index++)
         {
@@ -143,9 +274,9 @@ public static class TextHelpRenderer
         return lines;
     }
 
-    private static List<string> SynopsisSection(HelpSection section, int width)
+    private static List<string> SynopsisSection(HelpSection section, int width, HelpTheme theme)
     {
-        var lines = new List<string> { section.Heading };
+        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
 
         foreach (var paragraph in section.Paragraphs)
         {
@@ -158,9 +289,9 @@ public static class TextHelpRenderer
         return lines;
     }
 
-    private static List<string> DefinitionsSection(HelpSection section, int width)
+    private static List<string> DefinitionsSection(HelpSection section, int width, HelpTheme theme)
     {
-        var lines = new List<string> { section.Heading };
+        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
 
         if (section.Entries.IsEmpty)
         {
@@ -184,12 +315,16 @@ public static class TextHelpRenderer
         {
             var entry = section.Entries[index];
             var tag = Tag(entry, anyShort);
+
+            // The styled tag carries the ANSI; the plain tag's length is what every column
+            // calculation uses, so styling never shifts an alignment.
+            var styledTag = StyledTag(entry, anyShort, theme);
             var description = Description(entry);
 
             if (description.Length == 0)
             {
                 // The tag is alone on its line, and it is not padded: no trailing whitespace.
-                lines.Add(new string(' ', BodyIndent) + tag);
+                lines.Add(new string(' ', BodyIndent) + styledTag);
                 continue;
             }
 
@@ -205,7 +340,7 @@ public static class TextHelpRenderer
                 // same column, so the description's first line follows the tag without a second
                 // indent; continuation lines join at the description column.
                 var pad = new string(' ', descriptionColumn - BodyIndent - tag.Length);
-                lines.Add(new string(' ', BodyIndent) + tag + pad + rows[0][descriptionColumn..]);
+                lines.Add(new string(' ', BodyIndent) + styledTag + pad + rows[0][descriptionColumn..]);
 
                 for (var row = 1; row < rows.Count; row++)
                 {
@@ -216,7 +351,7 @@ public static class TextHelpRenderer
             {
                 // The tag is wider than the description column, so it takes its own line and the
                 // description starts at the column on the next line.
-                lines.Add(new string(' ', BodyIndent) + tag);
+                lines.Add(new string(' ', BodyIndent) + styledTag);
 
                 foreach (var row in rows)
                 {
@@ -236,6 +371,21 @@ public static class TextHelpRenderer
         }
 
         return anyShort ? new string(' ', ShortFormPadding) + entry.Term : entry.Term;
+    }
+
+    // The colour-carrying twin of Tag: the same characters, with the short form and term wrapped
+    // in their styles and the ", " separator and leading padding left plain. For HelpTheme.None
+    // this returns exactly what Tag does.
+    private static string StyledTag(HelpEntry entry, bool anyShort, HelpTheme theme)
+    {
+        if (entry.ShortForm is not null)
+        {
+            return theme.Style(theme.ShortForm, entry.ShortForm) + ", " + theme.Style(theme.Term, entry.Term);
+        }
+
+        var term = theme.Style(theme.Term, entry.Term);
+
+        return anyShort ? new string(' ', ShortFormPadding) + term : term;
     }
 
     private static string Description(HelpEntry entry)

@@ -580,7 +580,7 @@ public sealed class CommandLineApplication
         };
     }
 
-    private static void EmitHelp(ConsoleOutput output, HelpRequest request)
+    private void EmitHelp(ConsoleOutput output, HelpRequest request)
     {
         if (output.IsMachineReadable)
         {
@@ -589,7 +589,7 @@ public sealed class CommandLineApplication
         }
 
         output.Write(TextHelpRenderer.Render(
-            HelpModel.For(request), new HelpLayout { Width = output.Width }));
+            HelpModel.For(request), Options.Help.Resolve(output.Width, output.SupportsColor)));
     }
 
     /// <summary>

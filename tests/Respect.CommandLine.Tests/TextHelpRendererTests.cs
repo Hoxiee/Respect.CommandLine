@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -131,6 +132,101 @@ public sealed class TextHelpRendererTests
         Assert.Equal(80, HelpLayout.ForColumns(null).Width);
         Assert.Equal(80, HelpLayout.Default.Width);
     }
+
+    // ---- Colour and section hiding ------------------------------------------------------
+
+    [Fact]
+    public void TheColourlessThemeIsByteIdenticalToTheUncolouredRender()
+    {
+        var model = ModelFor(Leaf(), globals: Json());
+
+        var plain = TextHelpRenderer.Render(model);
+        var none = TextHelpRenderer.Render(model, new TextHelpOptions { Theme = HelpTheme.None });
+        var justLayout = TextHelpRenderer.Render(model, new TextHelpOptions());
+
+        Assert.Equal(plain, none);
+        Assert.Equal(plain, justLayout);
+        Assert.DoesNotContain('', plain);
+    }
+
+    [Fact]
+    public void TheDefaultThemeWrapsHeadingsAndTermsInAnsi()
+    {
+        var rendered = TextHelpRenderer.Render(
+            ModelFor(Leaf(), globals: Json()),
+            new TextHelpOptions { Theme = HelpTheme.Default });
+
+        // A styled heading, a styled short form, and a reset are all present.
+        Assert.Contains("[1;33mOPTIONS[0m", rendered);
+        Assert.Contains("[36m-o[0m, [36m--output=DIR[0m", rendered);
+    }
+
+    [Fact]
+    public void StrippingTheColourReproducesTheUncolouredLayoutAtEveryWidth()
+    {
+        var model = ModelFor(Leaf(), globals: Json());
+
+        foreach (var width in new[] { 20, 33, 40, 71, 80 })
+        {
+            var layout = new HelpLayout { Width = width };
+            var plain = TextHelpRenderer.Render(model, new TextHelpOptions { Layout = layout });
+            var coloured = TextHelpRenderer.Render(
+                model,
+                new TextHelpOptions { Layout = layout, Theme = HelpTheme.Default });
+
+            Assert.Equal(plain, StripAnsi(coloured));
+        }
+    }
+
+    [Fact]
+    public void ColouredOutputKeepsTheWhitespaceAndNewlineInvariants()
+    {
+        var coloured = TextHelpRenderer.Render(
+            ModelFor(Leaf(), globals: Json()),
+            new TextHelpOptions { Theme = HelpTheme.Default });
+
+        NoTrailingWhitespace(coloured);
+        ExactlyOneTrailingNewline(coloured);
+    }
+
+    [Fact]
+    public void HidingASectionDropsItWholeButLeavesTheModelIntact()
+    {
+        var model = ModelFor(Leaf(), globals: Json());
+
+        var rendered = TextHelpRenderer.Render(
+            model,
+            new TextHelpOptions { HiddenSections = [HelpSectionId.ExitStatus] });
+
+        Assert.DoesNotContain("EXIT STATUS", rendered);
+        Assert.Contains("OPTIONS", rendered);
+        NoTrailingWhitespace(rendered);
+        ExactlyOneTrailingNewline(rendered);
+
+        // The model is untouched: hiding is a render-time trim, so a JSON or model consumer
+        // still sees the section.
+        Assert.Contains(model.Sections, section => section.Id == HelpSectionId.ExitStatus);
+    }
+
+    [Fact]
+    public void HidingSeveralSectionsRemovesEachHeading()
+    {
+        var rendered = TextHelpRenderer.Render(
+            ModelFor(Leaf(), globals: Json()),
+            new TextHelpOptions
+            {
+                HiddenSections = [HelpSectionId.ExitStatus, HelpSectionId.Environment, HelpSectionId.SeeAlso],
+            });
+
+        Assert.DoesNotContain("EXIT STATUS", rendered);
+        Assert.DoesNotContain("ENVIRONMENT", rendered);
+        Assert.DoesNotContain("SEE ALSO", rendered);
+        Assert.Contains("SYNOPSIS", rendered);
+        ExactlyOneTrailingNewline(rendered);
+    }
+
+    private static string StripAnsi(string text)
+        => Regex.Replace(text, "\\[[0-9;]*m", string.Empty);
 
     // ---- Expected strings ----------------------------------------------------------------
 

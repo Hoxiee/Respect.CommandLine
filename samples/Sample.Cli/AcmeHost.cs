@@ -96,6 +96,11 @@ public static class AcmeHost
             Terminal = standardOutput is null ? null : TerminalCapabilities.Plain,
             Handlers = pluginHandlers,
             InitialDiagnostics = [.. loading],
+
+            // Everyday help is lighter than the full reference: the sections a reader rarely needs
+            // mid-task are hidden here, and colour is on wherever the terminal supports it. The full
+            // set is still there in `--help --json`.
+            Help = HelpOptions.Compact,
         });
 
         application.Handlers

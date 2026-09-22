@@ -24,6 +24,62 @@ public enum HelpSectionKind
 }
 
 /// <summary>
+/// A stable identity for a help section, independent of its heading text.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The heading (<c>"EXIT STATUS"</c>) is prose a locale could translate; the identity is what a
+/// caller keys off when it wants to hide a section or style it. Kept apart from
+/// <see cref="HelpSectionKind"/> because kind is <i>shape</i> — <c>COMMANDS</c> and
+/// <c>OPTIONS</c> are both <see cref="HelpSectionKind.Definitions"/> — while this is <i>which</i>
+/// section it is.
+/// </para>
+/// <para>
+/// The ordering matches the section order in <c>docs/help-output.md</c>. <see cref="Custom"/> is
+/// the identity of any section a caller builds by hand, so hiding by identity never silently
+/// matches a section the caller did not name.
+/// </para>
+/// </remarks>
+public enum HelpSectionId
+{
+    /// <summary>A section the model does not itself produce.</summary>
+    Custom = 0,
+
+    /// <summary><c>NAME</c>.</summary>
+    Name = 1,
+
+    /// <summary><c>SYNOPSIS</c>.</summary>
+    Synopsis = 2,
+
+    /// <summary><c>DESCRIPTION</c>.</summary>
+    Description = 3,
+
+    /// <summary><c>COMMANDS</c>.</summary>
+    Commands = 4,
+
+    /// <summary><c>ARGUMENTS</c>.</summary>
+    Arguments = 5,
+
+    /// <summary><c>OPTIONS</c>.</summary>
+    Options = 6,
+
+    /// <summary><c>GLOBAL OPTIONS</c>.</summary>
+    GlobalOptions = 7,
+
+    /// <summary><c>ENVIRONMENT</c>.</summary>
+    Environment = 8,
+
+    /// <summary><c>EXAMPLES</c>.</summary>
+    Examples = 9,
+
+    /// <summary><c>EXIT STATUS</c>.</summary>
+    ExitStatus = 10,
+
+    /// <summary><c>SEE ALSO</c>.</summary>
+    SeeAlso = 11,
+}
+
+/// <summary>
 /// One term in a help section and what is said about it.
 /// </summary>
 public sealed record HelpEntry
@@ -72,6 +128,13 @@ public sealed record HelpSection
 
     /// <summary>Gets the heading, upper-cased as man(1) writes it.</summary>
     public required string Heading { get; init; }
+
+    /// <summary>Gets the stable identity of this section, for hiding or styling it by role.</summary>
+    /// <remarks>
+    /// Defaults to <see cref="HelpSectionId.Custom"/>: a section built without saying which one it
+    /// is answers to no built-in identity, so a caller's hide-list cannot match it by accident.
+    /// </remarks>
+    public HelpSectionId Id { get; init; } = HelpSectionId.Custom;
 
     /// <summary>Gets the arrangement of the body.</summary>
     public HelpSectionKind Kind { get; init; } = HelpSectionKind.Prose;
@@ -374,18 +437,18 @@ public sealed record HelpModel
 
         var sections = ImmutableArray.CreateBuilder<HelpSection>(11);
 
-        sections.Add(Prose("NAME", [command.Summary is { Length: > 0 } summary ? name + " - " + summary : name]));
+        sections.Add(Prose("NAME", HelpSectionId.Name, [command.Summary is { Length: > 0 } summary ? name + " - " + summary : name]));
         sections.Add(Synopsis(name, request));
-        AddIfAny(sections, Prose("DESCRIPTION", Description(command)));
-        AddIfAny(sections, Definitions("COMMANDS", Subcommands(request)));
-        AddIfAny(sections, Definitions("ARGUMENTS", Arguments(command)));
-        AddIfAny(sections, Definitions("OPTIONS", Options(command.Options, request.IncludeHidden)));
+        AddIfAny(sections, Prose("DESCRIPTION", HelpSectionId.Description, Description(command)));
+        AddIfAny(sections, Definitions("COMMANDS", HelpSectionId.Commands, Subcommands(request)));
+        AddIfAny(sections, Definitions("ARGUMENTS", HelpSectionId.Arguments, Arguments(command)));
+        AddIfAny(sections, Definitions("OPTIONS", HelpSectionId.Options, Options(command.Options, request.IncludeHidden)));
         AddIfAny(sections, Definitions(
-            "GLOBAL OPTIONS", Options(request.Syntax.GlobalOptions, request.IncludeHidden)));
-        AddIfAny(sections, Definitions("ENVIRONMENT", Environment(request)));
-        AddIfAny(sections, Definitions("EXAMPLES", Examples(command)));
-        sections.Add(Definitions("EXIT STATUS", ExitStatus()));
-        AddIfAny(sections, Prose("SEE ALSO", SeeAlso(command)));
+            "GLOBAL OPTIONS", HelpSectionId.GlobalOptions, Options(request.Syntax.GlobalOptions, request.IncludeHidden)));
+        AddIfAny(sections, Definitions("ENVIRONMENT", HelpSectionId.Environment, Environment(request)));
+        AddIfAny(sections, Definitions("EXAMPLES", HelpSectionId.Examples, Examples(command)));
+        sections.Add(Definitions("EXIT STATUS", HelpSectionId.ExitStatus, ExitStatus()));
+        AddIfAny(sections, Prose("SEE ALSO", HelpSectionId.SeeAlso, SeeAlso(command)));
 
         return new HelpModel
         {
@@ -482,6 +545,7 @@ public sealed record HelpModel
         return new HelpSection
         {
             Heading = "SYNOPSIS",
+            Id = HelpSectionId.Synopsis,
             Kind = HelpSectionKind.Synopsis,
             Paragraphs = lines.ToImmutable(),
         };
@@ -878,11 +942,11 @@ public sealed record HelpModel
         Summary = meaning,
     };
 
-    private static HelpSection Prose(string heading, ImmutableArray<string> paragraphs)
-        => new() { Heading = heading, Kind = HelpSectionKind.Prose, Paragraphs = paragraphs };
+    private static HelpSection Prose(string heading, HelpSectionId id, ImmutableArray<string> paragraphs)
+        => new() { Heading = heading, Id = id, Kind = HelpSectionKind.Prose, Paragraphs = paragraphs };
 
-    private static HelpSection Definitions(string heading, ImmutableArray<HelpEntry> entries)
-        => new() { Heading = heading, Kind = HelpSectionKind.Definitions, Entries = entries };
+    private static HelpSection Definitions(string heading, HelpSectionId id, ImmutableArray<HelpEntry> entries)
+        => new() { Heading = heading, Id = id, Kind = HelpSectionKind.Definitions, Entries = entries };
 
     private static void AddIfAny(ImmutableArray<HelpSection>.Builder sections, HelpSection section)
     {

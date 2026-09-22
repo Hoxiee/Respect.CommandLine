@@ -26,3 +26,81 @@ static Respect.CommandLine.ShadowedCommand.Within(Respect.CommandLine.CatalogCom
 static Respect.CommandLine.ShadowedCommand.Within(Respect.CommandLine.CommandCatalog! catalog) -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ShadowedCommand!>
 static Respect.CommandLine.ShadowedCommand.operator !=(Respect.CommandLine.ShadowedCommand? left, Respect.CommandLine.ShadowedCommand? right) -> bool
 static Respect.CommandLine.ShadowedCommand.operator ==(Respect.CommandLine.ShadowedCommand? left, Respect.CommandLine.ShadowedCommand? right) -> bool
+Respect.CommandLine.ApplicationOptions.Help.get -> Respect.CommandLine.HelpOptions!
+Respect.CommandLine.ApplicationOptions.Help.init -> void
+Respect.CommandLine.HelpColorMode
+Respect.CommandLine.HelpColorMode.Always = 1 -> Respect.CommandLine.HelpColorMode
+Respect.CommandLine.HelpColorMode.Auto = 0 -> Respect.CommandLine.HelpColorMode
+Respect.CommandLine.HelpColorMode.Never = 2 -> Respect.CommandLine.HelpColorMode
+Respect.CommandLine.HelpOptions
+Respect.CommandLine.HelpOptions.<Clone>$() -> Respect.CommandLine.HelpOptions!
+Respect.CommandLine.HelpOptions.ColorMode.get -> Respect.CommandLine.HelpColorMode
+Respect.CommandLine.HelpOptions.ColorMode.init -> void
+Respect.CommandLine.HelpOptions.Equals(Respect.CommandLine.HelpOptions? other) -> bool
+Respect.CommandLine.HelpOptions.HelpOptions() -> void
+Respect.CommandLine.HelpOptions.HiddenSections.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.HelpSectionId>
+Respect.CommandLine.HelpOptions.HiddenSections.init -> void
+Respect.CommandLine.HelpOptions.Resolve(int width, bool supportsColor) -> Respect.CommandLine.TextHelpOptions!
+Respect.CommandLine.HelpOptions.Theme.get -> Respect.CommandLine.HelpTheme!
+Respect.CommandLine.HelpOptions.Theme.init -> void
+Respect.CommandLine.HelpSection.Id.get -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSection.Id.init -> void
+Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Arguments = 5 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Commands = 4 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Custom = 0 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Description = 3 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Environment = 8 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Examples = 9 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.ExitStatus = 10 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.GlobalOptions = 7 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Name = 1 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Options = 6 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.SeeAlso = 11 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Synopsis = 2 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpTheme
+Respect.CommandLine.HelpTheme.<Clone>$() -> Respect.CommandLine.HelpTheme!
+Respect.CommandLine.HelpTheme.Equals(Respect.CommandLine.HelpTheme? other) -> bool
+Respect.CommandLine.HelpTheme.Heading.get -> string!
+Respect.CommandLine.HelpTheme.Heading.init -> void
+Respect.CommandLine.HelpTheme.HelpTheme() -> void
+Respect.CommandLine.HelpTheme.Reset.get -> string!
+Respect.CommandLine.HelpTheme.Reset.init -> void
+Respect.CommandLine.HelpTheme.ShortForm.get -> string!
+Respect.CommandLine.HelpTheme.ShortForm.init -> void
+Respect.CommandLine.HelpTheme.Term.get -> string!
+Respect.CommandLine.HelpTheme.Term.init -> void
+Respect.CommandLine.TextHelpOptions
+Respect.CommandLine.TextHelpOptions.<Clone>$() -> Respect.CommandLine.TextHelpOptions!
+Respect.CommandLine.TextHelpOptions.Equals(Respect.CommandLine.TextHelpOptions? other) -> bool
+Respect.CommandLine.TextHelpOptions.HiddenSections.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.HelpSectionId>
+Respect.CommandLine.TextHelpOptions.HiddenSections.init -> void
+Respect.CommandLine.TextHelpOptions.Layout.get -> Respect.CommandLine.HelpLayout!
+Respect.CommandLine.TextHelpOptions.Layout.init -> void
+Respect.CommandLine.TextHelpOptions.TextHelpOptions() -> void
+Respect.CommandLine.TextHelpOptions.Theme.get -> Respect.CommandLine.HelpTheme!
+Respect.CommandLine.TextHelpOptions.Theme.init -> void
+override Respect.CommandLine.HelpOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.HelpOptions.GetHashCode() -> int
+override Respect.CommandLine.HelpOptions.ToString() -> string!
+override Respect.CommandLine.HelpTheme.Equals(object? obj) -> bool
+override Respect.CommandLine.HelpTheme.GetHashCode() -> int
+override Respect.CommandLine.HelpTheme.ToString() -> string!
+override Respect.CommandLine.TextHelpOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.TextHelpOptions.GetHashCode() -> int
+override Respect.CommandLine.TextHelpOptions.ToString() -> string!
+static Respect.CommandLine.HelpOptions.Compact.get -> Respect.CommandLine.HelpOptions!
+static Respect.CommandLine.HelpOptions.Default.get -> Respect.CommandLine.HelpOptions!
+static Respect.CommandLine.HelpOptions.operator !=(Respect.CommandLine.HelpOptions? left, Respect.CommandLine.HelpOptions? right) -> bool
+static Respect.CommandLine.HelpOptions.operator ==(Respect.CommandLine.HelpOptions? left, Respect.CommandLine.HelpOptions? right) -> bool
+static Respect.CommandLine.HelpTheme.Default.get -> Respect.CommandLine.HelpTheme!
+static Respect.CommandLine.HelpTheme.None.get -> Respect.CommandLine.HelpTheme!
+static Respect.CommandLine.HelpTheme.operator !=(Respect.CommandLine.HelpTheme? left, Respect.CommandLine.HelpTheme? right) -> bool
+static Respect.CommandLine.HelpTheme.operator ==(Respect.CommandLine.HelpTheme? left, Respect.CommandLine.HelpTheme? right) -> bool
+static Respect.CommandLine.TextHelpOptions.Default.get -> Respect.CommandLine.TextHelpOptions!
+static Respect.CommandLine.TextHelpOptions.operator !=(Respect.CommandLine.TextHelpOptions? left, Respect.CommandLine.TextHelpOptions? right) -> bool
+static Respect.CommandLine.TextHelpOptions.operator ==(Respect.CommandLine.TextHelpOptions? left, Respect.CommandLine.TextHelpOptions? right) -> bool
+static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.TextHelpOptions? options) -> string!
+*REMOVED*static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout = null) -> string!
+static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model) -> string!
+static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout) -> string!

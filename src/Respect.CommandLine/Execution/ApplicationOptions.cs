@@ -48,6 +48,17 @@ public sealed record ApplicationOptions
     /// <summary>Gets the terminal capabilities, or <see langword="null"/> to detect them.</summary>
     public TerminalCapabilities? Terminal { get; init; }
 
+    /// <summary>
+    /// Gets how printed help is presented — which sections a reader sees, and whether and how it
+    /// is coloured.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to <see cref="HelpOptions.Default"/>: every section, in the documented order,
+    /// coloured wherever the terminal can show it. Governs the human text only; <c>--help --json</c>
+    /// always carries every section.
+    /// </remarks>
+    public HelpOptions Help { get; init; } = HelpOptions.Default;
+
     /// <summary>Gets the writer standard output goes to, or <see langword="null"/> for the console.</summary>
     public TextWriter? StandardOutput { get; init; }
 

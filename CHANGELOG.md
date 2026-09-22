@@ -82,6 +82,19 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Added
 
+- **`ApplicationOptions.Help` — colour and section hiding for printed help.** Terminal help was a
+  single uncoloured block with every reference section always present, so a host whose `--help` a
+  person actually reads had a wall of text with no way to trim or highlight it. A host now sets
+  `Help = HelpOptions.Compact` to drop the sections read mid-task least often (`EXIT STATUS`,
+  `ENVIRONMENT`, `SEE ALSO`), names its own set in `HiddenSections` by stable `HelpSectionId`, and
+  gets colour by default wherever the terminal supports it — following the same decision as the
+  rest of the program (`NO_COLOR`, `--no-color`, a redirected stream, `TERM=dumb` each turn it
+  off), overridable with `HelpColorMode.Always`/`Never`. `HelpTheme` carries the palette; the
+  default styles headings, option short forms, and terms only. Colour is additive: `HelpTheme.None`
+  — and `--help --json`, which is unchanged — render byte-for-byte what they always did, and the
+  layout math runs on the uncoloured token widths so an escape sequence never shifts an alignment.
+  `TextHelpRenderer.Render` gains a `TextHelpOptions` overload for a host that renders a `HelpModel`
+  itself.
 - **`PluginContractAttribute`.** A plugin writes `[assembly: PluginContract(ContractVersion.Current)]`
   once and any host can check compatibility from metadata, before touching a type. Hosts were
   inventing a convention each — usually a static member per provider type, which meant loading the
