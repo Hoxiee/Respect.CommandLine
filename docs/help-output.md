@@ -4,11 +4,11 @@ Help is generated from the command model. The text renderer is for people; `--he
 returns the descriptors and is the machine contract.
 
 ```text
-NAME
-  acme build - Compile a project.
+USAGE
+  acme build [OPTIONS] -c <FILE> <PROJECT>
 
-SYNOPSIS
-  acme build [options] PROJECT
+DESCRIPTION
+  Compile a project.
 
 ARGUMENTS
   PROJECT    Project to compile.
@@ -21,24 +21,33 @@ OPTIONS
 
 Sections appear in this order and are omitted when empty:
 
-1. `NAME`
-2. `SYNOPSIS`
-3. `DESCRIPTION`
-4. `COMMANDS`
-5. `ARGUMENTS`
-6. `OPTIONS`
-7. `GLOBAL OPTIONS`
-8. `ENVIRONMENT`
-9. `EXAMPLES`
-10. `EXIT STATUS`
-11. `SEE ALSO`
+1. `USAGE`
+2. `DESCRIPTION`
+3. `COMMANDS`
+4. `ARGUMENTS`
+5. `OPTIONS`
+6. `GLOBAL OPTIONS`
+7. `ENVIRONMENT`
+8. `EXAMPLES`
+9. `EXIT STATUS`
+10. `SEE ALSO`
 
-The synopsis uses POSIX-style notation:
+The usage line shows the shape of a valid invocation:
 
-- `[options]` represents optional options;
-- uppercase words are value placeholders;
-- `...` means repeatable values or operands;
-- subcommand groups show `COMMAND [ARGS]...`.
+- `[OPTIONS]` collapses every optional option into one token — a command inherits an unbounded set
+  of globals from whichever host loaded it, so enumerating them would make the line a wall of
+  brackets that reshapes itself when an unrelated plugin loads;
+- required options are enumerated explicitly, preferring the short spelling (`-c <FILE>`);
+- operands and option values are wrapped in angle brackets (`<PROJECT>`, `<FILE>`), so they read as
+  "put something here" rather than as literals;
+- `...` means a repeatable value or operand (`<FILES>...`), and `[ ]` an optional one (`[<FILE>]`);
+- a subcommand group is a single line ending in `<COMMAND>` (`acme repo [OPTIONS] <COMMAND>`); the
+  validator forbids a command owning both subcommands and operands, so a group never carries
+  operands.
+
+This is a deliberate deviation from XBD 12.1 (which would enumerate every optional option); see the
+note in `HelpModel.Usage`. The angle brackets are a usage-line convention only: the `OPTIONS`
+section keeps the bare metavar (`--output=DIR`).
 
 Options show both short and long spellings when available (`-o, --output=DIR`). Optional option
 values are attached (`--pager[=WHEN]`), matching the parser. Required options are shown without
@@ -68,6 +77,9 @@ and always carries every section.
   `TERM=dumb`, or `--no-color` each disable it. `Always` and `Never` override that. `HelpTheme`
   holds the palette; the default styles headings, option short forms, and definition terms in the
   eight base colours plus bold, so it respects a user's chosen palette rather than pinning RGB.
+- **Heading colon.** `HelpOptions.HeadingsEndWithColon` chooses whether each heading is followed by
+  a colon (`USAGE:` rather than `USAGE`). Default `false`. The colon sits on the heading's own line,
+  so it shifts no column the layout measured and is independent of colour.
 
 Colour is an additive layer over the deterministic text. `HelpTheme.None` — the default when colour
 is off — emits output byte-for-byte identical to the uncoloured layout, and only fixed-width tokens
@@ -78,6 +90,28 @@ reproduces the plain one exactly, at every width.
 A host that renders a `HelpModel` itself passes a `TextHelpOptions` (width, theme, hidden sections)
 to `TextHelpRenderer.Render`; `HelpOptions.Resolve(width, supportsColor)` produces one from the
 policy and the run's actual capability.
+
+## Usage on error
+
+A usage error prints its diagnostic and then the same `USAGE` block the help shows, on standard
+error, so the reader sees the valid shape without asking for full help:
+
+```text
+error RCL1013: 'repo' requires a subcommand.
+
+USAGE
+  acme repo [OPTIONS] <COMMAND>
+
+Try 'acme repo --help' for more information.
+```
+
+The `USAGE` block is taken from the command's help model and coloured through the same
+`ApplicationOptions.Help` policy (heading colour and the heading-colon choice both apply), so the
+error and the help agree. The `Try '… --help'` pointer appears when the framework's own help is
+reachable. The diagnostic line itself is coloured too: the severity word is red for `error` and
+yellow for `warning`, leaving the code and message in the terminal's own colour so the stable code
+stays easy to search for. As everywhere else, colour is emitted only when the destination can show
+it; a redirected stream is byte-for-byte the uncoloured form.
 
 ## JSON help
 

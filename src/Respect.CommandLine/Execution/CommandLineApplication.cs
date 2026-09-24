@@ -597,17 +597,18 @@ public sealed class CommandLineApplication
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The GNU shape — <c>Usage: …</c>, further forms under <c>   or: …</c>, then
-    /// <c>Try '… --help' for more information.</c> — drawn from the same synopsis the full help
-    /// renders, so the two cannot drift apart. It goes to standard error, where the diagnostic
-    /// that caused it went.
+    /// The same <c>USAGE</c> block the full help renders — heading, then the invocation line
+    /// indented under it — drawn from the same model, so the two cannot drift apart, and coloured
+    /// by the host's help policy so the parts read apart at a glance. It goes to standard error,
+    /// where the diagnostic that caused it went, followed by <c>Try '… --help' …</c>.
     /// </para>
     /// <para>
-    /// Never wrapped, unlike every other line this framework prints: a synopsis is something
-    /// people copy, and a copied line that a terminal folded is a line that no longer runs.
+    /// The invocation line is never wrapped, unlike every other line this framework prints: it is
+    /// something people copy, and a copied line that a terminal folded is a line that no longer
+    /// runs.
     /// </para>
     /// </remarks>
-    private static void EmitUsage(ConsoleOutput output, HelpRequest request, bool hasFrameworkHelp)
+    private void EmitUsage(ConsoleOutput output, HelpRequest request, bool hasFrameworkHelp)
     {
         if (output.IsMachineReadable)
         {
@@ -617,6 +618,9 @@ public sealed class CommandLineApplication
         }
 
         var model = HelpModel.For(request);
+        var render = Options.Help.Resolve(output.Width, output.SupportsColor);
+        var theme = render.Theme;
+        var colon = render.HeadingsEndWithColon;
 
         foreach (var section in model.Sections)
         {
@@ -625,14 +629,18 @@ public sealed class CommandLineApplication
                 continue;
             }
 
-            for (var i = 0; i < section.Paragraphs.Length; i++)
+            output.WriteErrorLine();
+            output.WriteErrorLine(theme.Style(theme.Heading, colon ? section.Heading + ":" : section.Heading));
+
+            foreach (var line in section.Paragraphs)
             {
-                output.WriteErrorLine((i == 0 ? "Usage: " : "   or: ") + section.Paragraphs[i]);
+                output.WriteErrorLine("  " + line);
             }
         }
 
         if (hasFrameworkHelp)
         {
+            output.WriteErrorLine();
             output.WriteErrorLine($"Try '{model.InvocationName} --help' for more information.");
         }
     }

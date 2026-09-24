@@ -95,6 +95,14 @@ written the framework. Each entry replaces something that host had to hand-roll.
   layout math runs on the uncoloured token widths so an escape sequence never shifts an alignment.
   `TextHelpRenderer.Render` gains a `TextHelpOptions` overload for a host that renders a `HelpModel`
   itself.
+- **`HelpOptions.HeadingsEndWithColon`** (and its `TextHelpOptions` counterpart). Whether a heading
+  reads `USAGE:` or `USAGE` is a house-style choice, not the framework's to make; it defaults to no
+  colon and a host that prefers the colon sets it once. The colon sits on the heading's own line, so
+  it shifts no column the layout measured and is independent of colour.
+- **`ConsoleOutput.Format(Diagnostic, bool color)`.** The additive colour-aware twin of the existing
+  `Format(Diagnostic)`: it wraps the severity word in ANSI (`error` red, `warning` yellow) and is
+  byte-for-byte the uncoloured form when `color` is `false`. The shipped `Format(Diagnostic)`
+  signature is unchanged.
 - **`PluginContractAttribute`.** A plugin writes `[assembly: PluginContract(ContractVersion.Current)]`
   once and any host can check compatibility from metadata, before touching a type. Hosts were
   inventing a convention each — usually a static member per provider type, which meant loading the
@@ -125,6 +133,21 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Changed
 
+- **Printed help now opens with a `USAGE` block instead of `NAME` + `SYNOPSIS`.** The separate
+  `NAME` line is gone and `SYNOPSIS` is renamed `USAGE`, so terminal help leads with the shape of a
+  valid invocation and `DESCRIPTION` follows it — the arrangement most hand-written CLIs use. The
+  usage notation changed with it: optional options collapse into `[OPTIONS]` (uppercased), required
+  options are enumerated preferring their short form, and every operand and option value is wrapped
+  in angle brackets (`-c <FILE> <SOURCE> <FILES>...`); a subcommand group is one line ending in
+  `<COMMAND>`. Angle brackets are a usage-line convention only — the `OPTIONS` section keeps the
+  bare metavar. A command that carried only a short summary no longer shows it as a standalone line
+  in text help (it remains in `--help --json`). `HelpSectionId.Name` is removed and
+  `HelpSectionId.Synopsis` renamed to `HelpSectionId.Usage`.
+- **A usage error prints the `USAGE` block, not a git-style `Usage:`/`   or:` reminder.** The same
+  block the help shows is emitted on standard error, set off by a blank line and coloured through
+  the host's `ApplicationOptions.Help` policy, followed by the `Try '… --help'` pointer. The
+  diagnostic line itself is now coloured — the severity word red for `error`, yellow for `warning`,
+  the code and message left plain — wherever the destination can show colour.
 - **`CommandSyntax.PendingValueOption` is public.** The answer to "does this option token leave the
   next argument to be its value" is a fact about a resolved option table, and routing, completion
   and parsing all need it. Public so that a host writing its own completion or line editor asks the

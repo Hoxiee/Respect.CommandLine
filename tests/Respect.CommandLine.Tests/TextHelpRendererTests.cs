@@ -85,11 +85,8 @@ public sealed class TextHelpRendererTests
 
         Assert.Equal(
             """
-            NAME
-              respect tool
-
-            SYNOPSIS
-              respect tool [options]
+            USAGE
+              respect tool [OPTIONS]
 
             OPTIONS
               --very-long-option-name=VALUE
@@ -221,8 +218,37 @@ public sealed class TextHelpRendererTests
         Assert.DoesNotContain("EXIT STATUS", rendered);
         Assert.DoesNotContain("ENVIRONMENT", rendered);
         Assert.DoesNotContain("SEE ALSO", rendered);
-        Assert.Contains("SYNOPSIS", rendered);
+        Assert.Contains("USAGE", rendered);
         ExactlyOneTrailingNewline(rendered);
+    }
+
+    [Fact]
+    public void HeadingsEndWithColonWhenTheHostAsksForIt()
+    {
+        var model = ModelFor(Leaf(), globals: Json());
+
+        var plain = TextHelpRenderer.Render(model);
+        var withColon = TextHelpRenderer.Render(model, new TextHelpOptions { HeadingsEndWithColon = true });
+
+        // The default leaves headings bare; the flag appends a colon to each, on the heading's own
+        // line, so no column measurement shifts.
+        Assert.Contains("USAGE\n", plain);
+        Assert.DoesNotContain("USAGE:", plain);
+        Assert.Contains("USAGE:\n", withColon);
+        Assert.Contains("OPTIONS:\n", withColon);
+        NoTrailingWhitespace(withColon);
+        ExactlyOneTrailingNewline(withColon);
+    }
+
+    [Fact]
+    public void HeadingColonSurvivesUnderColourAsOneStyledToken()
+    {
+        var withColon = TextHelpRenderer.Render(
+            ModelFor(Leaf(), globals: Json()),
+            new TextHelpOptions { Theme = HelpTheme.Default, HeadingsEndWithColon = true });
+
+        // The colon sits inside the styled span: "USAGE:" is coloured as a whole, reset after.
+        Assert.Contains("\u001b[1;33mUSAGE:\u001b[0m", withColon);
     }
 
     private static string StripAnsi(string text)
@@ -232,11 +258,8 @@ public sealed class TextHelpRendererTests
 
     private const string LeafWidth80 =
         """
-        NAME
-          respect build - Compiles the project
-
-        SYNOPSIS
-          respect build [options] -c FILE SOURCE FILES...
+        USAGE
+          respect build [OPTIONS] -c <FILE> <SOURCE> <FILES>...
 
         DESCRIPTION
           Builds the project sources into an output directory, ready to run.
@@ -281,12 +304,8 @@ public sealed class TextHelpRendererTests
 
     private const string GroupWidth80 =
         """
-        NAME
-          respect manage - Manages the project
-
-        SYNOPSIS
-          respect manage [options] -c FILE
-          respect manage COMMAND [ARGS]...
+        USAGE
+          respect manage [OPTIONS] -c <FILE> <COMMAND>
 
         DESCRIPTION
           Manages the project's build lifecycle.
@@ -329,12 +348,9 @@ public sealed class TextHelpRendererTests
 
     private const string LeafWidth40 =
         """
-        NAME
-          respect build - Compiles the project
-
-        SYNOPSIS
-          respect build [options] -c FILE SOURCE
-              FILES...
+        USAGE
+          respect build [OPTIONS] -c <FILE>
+              <SOURCE> <FILES>...
 
         DESCRIPTION
           Builds the project sources into an

@@ -80,6 +80,63 @@ public sealed class ConsoleOutputTests
         Assert.Equal("error RCL1001: message\n  did you mean: a, b?\n", stderr.ToString());
     }
 
+    // ---- Colour ----------------------------------------------------------------------------
+
+    [Fact]
+    public void FormatWithoutColourIsByteForByteTheUncolouredForm()
+    {
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.UnknownCommand,
+            Severity = DiagnosticSeverity.Error,
+            Message = "message",
+        };
+
+        Assert.Equal(ConsoleOutput.Format(diagnostic), ConsoleOutput.Format(diagnostic, color: false));
+        Assert.Equal("error RCL1001: message\n", ConsoleOutput.Format(diagnostic, color: false));
+    }
+
+    [Fact]
+    public void FormatColoursTheSeverityWordAndNothingElse()
+    {
+        var error = ConsoleOutput.Format(
+            new Diagnostic { Code = "RCL1001", Severity = DiagnosticSeverity.Error, Message = "boom" },
+            color: true);
+        var warning = ConsoleOutput.Format(
+            new Diagnostic { Code = "RCL3001", Severity = DiagnosticSeverity.Warning, Message = "careful" },
+            color: true);
+        var note = ConsoleOutput.Format(
+            new Diagnostic { Code = "RCL0001", Severity = DiagnosticSeverity.Info, Message = "fyi" },
+            color: true);
+
+        // Only the leading word is wrapped; the code and message keep the terminal's own colour.
+        Assert.Equal("\u001b[1;31merror\u001b[0m RCL1001: boom\n", error);
+        Assert.Equal("\u001b[1;33mwarning\u001b[0m RCL3001: careful\n", warning);
+
+        // A note carries no style, so colour changes nothing about it.
+        Assert.Equal("note RCL0001: fyi\n", note);
+        Assert.DoesNotContain('\u001b', note);
+    }
+
+    [Fact]
+    public void TextModeColoursDiagnosticsWhenTheTerminalSupportsIt()
+    {
+        var stderr = new System.IO.StringWriter();
+        var output = new ConsoleOutput(
+            new TerminalCapabilities { SupportsColor = true },
+            standardOutput: new System.IO.StringWriter(),
+            standardError: stderr);
+
+        output.WriteDiagnostic(new Diagnostic
+        {
+            Code = DiagnosticCodes.UnknownCommand,
+            Severity = DiagnosticSeverity.Error,
+            Message = "message",
+        });
+
+        Assert.Equal("\u001b[1;31merror\u001b[0m RCL1001: message\n", stderr.ToString());
+    }
+
     [Fact]
     public void AHiddenDiagnosticPrintsNothingButIsStillRecorded()
     {

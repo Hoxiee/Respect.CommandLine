@@ -45,11 +45,8 @@ public enum HelpSectionId
     /// <summary>A section the model does not itself produce.</summary>
     Custom = 0,
 
-    /// <summary><c>NAME</c>.</summary>
-    Name = 1,
-
-    /// <summary><c>SYNOPSIS</c>.</summary>
-    Synopsis = 2,
+    /// <summary><c>USAGE</c>.</summary>
+    Usage = 2,
 
     /// <summary><c>DESCRIPTION</c>.</summary>
     Description = 3,
@@ -437,8 +434,7 @@ public sealed record HelpModel
 
         var sections = ImmutableArray.CreateBuilder<HelpSection>(11);
 
-        sections.Add(Prose("NAME", HelpSectionId.Name, [command.Summary is { Length: > 0 } summary ? name + " - " + summary : name]));
-        sections.Add(Synopsis(name, request));
+        sections.Add(Usage(name, request));
         AddIfAny(sections, Prose("DESCRIPTION", HelpSectionId.Description, Description(command)));
         AddIfAny(sections, Definitions("COMMANDS", HelpSectionId.Commands, Subcommands(request)));
         AddIfAny(sections, Definitions("ARGUMENTS", HelpSectionId.Arguments, Arguments(command)));
@@ -491,7 +487,7 @@ public sealed record HelpModel
         return paragraphs.ToImmutable();
     }
 
-    private static HelpSection Synopsis(string name, HelpRequest request)
+    private static HelpSection Usage(string name, HelpRequest request)
     {
         var command = request.Syntax.Command;
         var line = new StringBuilder(name);
@@ -508,13 +504,13 @@ public sealed record HelpModel
         }
 
         // Optional options collapse to one token. A command inherits an unbounded set of globals
-        // from whichever host loaded it, so enumerating them would make every synopsis a wall of
-        // brackets that reshapes itself when an unrelated plugin loads. What the synopsis owes a
-        // reader is the shape of a valid invocation, and that shape is the required options and
-        // the operands. See docs/help-output.md for the deviation from XBD 12.1 this records.
+        // from whichever host loaded it, so enumerating them would make every usage line a wall of
+        // brackets that reshapes itself when an unrelated plugin loads. What the line owes a reader
+        // is the shape of a valid invocation, and that shape is the required options and the
+        // operands. See docs/help-output.md for the deviation from XBD 12.1 this records.
         if (hasOptional)
         {
-            line.Append(" [options]");
+            line.Append(" [OPTIONS]");
         }
 
         foreach (var option in request.Syntax.Options)
@@ -530,24 +526,24 @@ public sealed record HelpModel
             line.Append(' ').Append(SynopsisArgument(argument));
         }
 
-        var lines = ImmutableArray.CreateBuilder<string>(2);
-        lines.Add(line.ToString());
-
+        // A group takes a subcommand, never operands (the validator forbids both), so the whole
+        // usage is one line: the required options this level owns, then the placeholder for the
+        // command that follows.
         foreach (var child in command.Subcommands)
         {
             if (IsVisible(child, request.IncludeHidden))
             {
-                lines.Add(name + " COMMAND [ARGS]...");
+                line.Append(" <COMMAND>");
                 break;
             }
         }
 
         return new HelpSection
         {
-            Heading = "SYNOPSIS",
-            Id = HelpSectionId.Synopsis,
+            Heading = "USAGE",
+            Id = HelpSectionId.Usage,
             Kind = HelpSectionKind.Synopsis,
-            Paragraphs = lines.ToImmutable(),
+            Paragraphs = [line.ToString()],
         };
     }
 
@@ -806,11 +802,11 @@ public sealed record HelpModel
 
     private static string SynopsisOption(OptionDescriptor option)
     {
-        // The short form is preferred here and the long form in OPTIONS: a synopsis is read for
+        // The short form is preferred here and the long form in OPTIONS: a usage line is read for
         // shape and the short form is the shape people type.
         var core = option.Short is { } shortName
-            ? "-" + shortName.ToString(CultureInfo.InvariantCulture) + ValueSuffix(option, attached: false)
-            : "--" + option.Name + ValueSuffix(option, attached: true);
+            ? "-" + shortName.ToString(CultureInfo.InvariantCulture) + ValueSuffix(option, attached: false, angled: true)
+            : "--" + option.Name + ValueSuffix(option, attached: true, angled: true);
 
         if (option.Required)
         {
@@ -820,7 +816,7 @@ public sealed record HelpModel
         return option.Repeatable ? "[" + core + "]..." : "[" + core + "]";
     }
 
-    private static string ValueSuffix(OptionDescriptor option, bool attached)
+    private static string ValueSuffix(OptionDescriptor option, bool attached, bool angled = false)
     {
         var arity = option.Arity;
 
@@ -829,7 +825,15 @@ public sealed record HelpModel
             return string.Empty;
         }
 
+        // In a usage line every value placeholder is angle-bracketed — <FILE>, <always|auto|never>
+        // — to read as "put something here"; the OPTIONS section keeps the bare metavar.
         var metavar = OptionMetavar(option);
+
+        if (angled)
+        {
+            metavar = "<" + metavar + ">";
+        }
+
         var ellipsis = arity.MaxValues > 1 ? "..." : string.Empty;
 
         // An optional value is only ever taken when attached, so a spaced form would document a
@@ -844,7 +848,7 @@ public sealed record HelpModel
 
     private static string SynopsisArgument(ArgumentDescriptor argument)
     {
-        var metavar = ArgumentMetavar(argument);
+        var metavar = "<" + ArgumentMetavar(argument) + ">";
         var arity = argument.Arity;
 
         if (arity.MinValues == 0)

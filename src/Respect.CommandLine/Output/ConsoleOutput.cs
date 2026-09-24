@@ -124,7 +124,7 @@ public sealed class ConsoleOutput : IOutput
 
             if (!IsMachineReadable && diagnostic.Severity != DiagnosticSeverity.Hidden)
             {
-                _standardError.Write(Format(diagnostic));
+                _standardError.Write(Format(diagnostic, SupportsColor));
             }
         }
     }
@@ -202,18 +202,32 @@ public sealed class ConsoleOutput : IOutput
     /// in the line because it is the stable thing to search for; the severity is spelled out
     /// because <c>RCL1002</c> alone does not tell a reader whether their run stopped.
     /// </remarks>
-    public static string Format(Diagnostic diagnostic)
+    public static string Format(Diagnostic diagnostic) => Format(diagnostic, color: false);
+
+    /// <summary>
+    /// Renders a diagnostic as <see cref="Format(Diagnostic)"/> does, optionally colouring the
+    /// severity word.
+    /// </summary>
+    /// <param name="diagnostic">The diagnostic.</param>
+    /// <param name="color">
+    /// Whether to wrap the severity word in ANSI — <c>error</c> in red, <c>warning</c> in yellow.
+    /// Only the word is styled: the code is searched for and the message is prose, so both keep the
+    /// terminal's own colour. <see langword="false"/> is byte-for-byte the uncoloured form.
+    /// </param>
+    /// <returns>The rendered text, ending in a newline.</returns>
+    public static string Format(Diagnostic diagnostic, bool color)
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
 
-        var severity = diagnostic.Severity switch
+        var (severity, style) = diagnostic.Severity switch
         {
-            DiagnosticSeverity.Error => "error",
-            DiagnosticSeverity.Warning => "warning",
-            _ => "note",
+            DiagnosticSeverity.Error => ("error", "[1;31m"),
+            DiagnosticSeverity.Warning => ("warning", "[1;33m"),
+            _ => ("note", string.Empty),
         };
 
-        var text = $"{severity} {diagnostic.Code}: {diagnostic.Message}\n";
+        var head = color && style.Length > 0 ? style + severity + "[0m" : severity;
+        var text = $"{head} {diagnostic.Code}: {diagnostic.Message}\n";
 
         return diagnostic.Suggestions.IsEmpty
             ? text

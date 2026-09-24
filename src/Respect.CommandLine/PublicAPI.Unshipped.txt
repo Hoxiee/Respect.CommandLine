@@ -37,6 +37,8 @@ Respect.CommandLine.HelpOptions.<Clone>$() -> Respect.CommandLine.HelpOptions!
 Respect.CommandLine.HelpOptions.ColorMode.get -> Respect.CommandLine.HelpColorMode
 Respect.CommandLine.HelpOptions.ColorMode.init -> void
 Respect.CommandLine.HelpOptions.Equals(Respect.CommandLine.HelpOptions? other) -> bool
+Respect.CommandLine.HelpOptions.HeadingsEndWithColon.get -> bool
+Respect.CommandLine.HelpOptions.HeadingsEndWithColon.init -> void
 Respect.CommandLine.HelpOptions.HelpOptions() -> void
 Respect.CommandLine.HelpOptions.HiddenSections.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.HelpSectionId>
 Respect.CommandLine.HelpOptions.HiddenSections.init -> void
@@ -54,10 +56,9 @@ Respect.CommandLine.HelpSectionId.Environment = 8 -> Respect.CommandLine.HelpSec
 Respect.CommandLine.HelpSectionId.Examples = 9 -> Respect.CommandLine.HelpSectionId
 Respect.CommandLine.HelpSectionId.ExitStatus = 10 -> Respect.CommandLine.HelpSectionId
 Respect.CommandLine.HelpSectionId.GlobalOptions = 7 -> Respect.CommandLine.HelpSectionId
-Respect.CommandLine.HelpSectionId.Name = 1 -> Respect.CommandLine.HelpSectionId
 Respect.CommandLine.HelpSectionId.Options = 6 -> Respect.CommandLine.HelpSectionId
 Respect.CommandLine.HelpSectionId.SeeAlso = 11 -> Respect.CommandLine.HelpSectionId
-Respect.CommandLine.HelpSectionId.Synopsis = 2 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.HelpSectionId.Usage = 2 -> Respect.CommandLine.HelpSectionId
 Respect.CommandLine.HelpTheme
 Respect.CommandLine.HelpTheme.<Clone>$() -> Respect.CommandLine.HelpTheme!
 Respect.CommandLine.HelpTheme.Equals(Respect.CommandLine.HelpTheme? other) -> bool
@@ -73,6 +74,8 @@ Respect.CommandLine.HelpTheme.Term.init -> void
 Respect.CommandLine.TextHelpOptions
 Respect.CommandLine.TextHelpOptions.<Clone>$() -> Respect.CommandLine.TextHelpOptions!
 Respect.CommandLine.TextHelpOptions.Equals(Respect.CommandLine.TextHelpOptions? other) -> bool
+Respect.CommandLine.TextHelpOptions.HeadingsEndWithColon.get -> bool
+Respect.CommandLine.TextHelpOptions.HeadingsEndWithColon.init -> void
 Respect.CommandLine.TextHelpOptions.HiddenSections.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.HelpSectionId>
 Respect.CommandLine.TextHelpOptions.HiddenSections.init -> void
 Respect.CommandLine.TextHelpOptions.Layout.get -> Respect.CommandLine.HelpLayout!
@@ -89,6 +92,7 @@ override Respect.CommandLine.HelpTheme.ToString() -> string!
 override Respect.CommandLine.TextHelpOptions.Equals(object? obj) -> bool
 override Respect.CommandLine.TextHelpOptions.GetHashCode() -> int
 override Respect.CommandLine.TextHelpOptions.ToString() -> string!
+static Respect.CommandLine.ConsoleOutput.Format(Respect.CommandLine.Diagnostic! diagnostic, bool color) -> string!
 static Respect.CommandLine.HelpOptions.Compact.get -> Respect.CommandLine.HelpOptions!
 static Respect.CommandLine.HelpOptions.Default.get -> Respect.CommandLine.HelpOptions!
 static Respect.CommandLine.HelpOptions.operator !=(Respect.CommandLine.HelpOptions? left, Respect.CommandLine.HelpOptions? right) -> bool

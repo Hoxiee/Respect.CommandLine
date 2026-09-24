@@ -121,6 +121,17 @@ public sealed record TextHelpOptions
     public HelpTheme Theme { get; init; } = HelpTheme.None;
 
     /// <summary>
+    /// Gets whether each section heading is followed by a colon (<c>USAGE:</c> rather than
+    /// <c>USAGE</c>). <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// A presentation choice for the host, kept apart from the theme because it is independent of
+    /// colour: it applies whether or not ANSI is emitted, and the colon sits on the heading's own
+    /// line, so it shifts no column the layout measured.
+    /// </remarks>
+    public bool HeadingsEndWithColon { get; init; }
+
+    /// <summary>
     /// Gets the sections that are omitted from the rendered text, by identity.
     /// </summary>
     /// <remarks>
@@ -219,6 +230,7 @@ public static class TextHelpRenderer
         var width = options.Layout.Width;
         var theme = options.Theme;
         var hidden = options.HiddenSections;
+        var colon = options.HeadingsEndWithColon;
         var lines = new List<string>();
 
         foreach (var section in model.Sections)
@@ -228,7 +240,7 @@ public static class TextHelpRenderer
                 continue;
             }
 
-            var block = RenderSection(section, width, theme);
+            var block = RenderSection(section, width, theme, colon);
 
             if (block.Count == 0)
             {
@@ -246,17 +258,23 @@ public static class TextHelpRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    private static List<string> RenderSection(HelpSection section, int width, HelpTheme theme) => section.Kind switch
+    private static List<string> RenderSection(HelpSection section, int width, HelpTheme theme, bool colon) => section.Kind switch
     {
-        HelpSectionKind.Prose => ProseSection(section, width, theme),
-        HelpSectionKind.Synopsis => SynopsisSection(section, width, theme),
-        HelpSectionKind.Definitions => DefinitionsSection(section, width, theme),
+        HelpSectionKind.Prose => ProseSection(section, width, theme, colon),
+        HelpSectionKind.Synopsis => SynopsisSection(section, width, theme, colon),
+        HelpSectionKind.Definitions => DefinitionsSection(section, width, theme, colon),
         _ => [],
     };
 
-    private static List<string> ProseSection(HelpSection section, int width, HelpTheme theme)
+    // The heading sits alone on its line, so a trailing colon changes no column measurement; it is
+    // host policy (TextHelpOptions.HeadingsEndWithColon), applied before the style so the whole
+    // "USAGE:" is coloured as one token.
+    private static string HeadingLine(HelpSection section, HelpTheme theme, bool colon)
+        => theme.Style(theme.Heading, colon ? section.Heading + ":" : section.Heading);
+
+    private static List<string> ProseSection(HelpSection section, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
+        var lines = new List<string> { HeadingLine(section, theme, colon) };
 
         for (var index = 0; index < section.Paragraphs.Length; index++)
         {
@@ -274,9 +292,9 @@ public static class TextHelpRenderer
         return lines;
     }
 
-    private static List<string> SynopsisSection(HelpSection section, int width, HelpTheme theme)
+    private static List<string> SynopsisSection(HelpSection section, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
+        var lines = new List<string> { HeadingLine(section, theme, colon) };
 
         foreach (var paragraph in section.Paragraphs)
         {
@@ -289,9 +307,9 @@ public static class TextHelpRenderer
         return lines;
     }
 
-    private static List<string> DefinitionsSection(HelpSection section, int width, HelpTheme theme)
+    private static List<string> DefinitionsSection(HelpSection section, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { theme.Style(theme.Heading, section.Heading) };
+        var lines = new List<string> { HeadingLine(section, theme, colon) };
 
         if (section.Entries.IsEmpty)
         {

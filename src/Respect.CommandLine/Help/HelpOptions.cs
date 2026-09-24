@@ -47,10 +47,9 @@ public sealed record HelpOptions
     /// Gets the sections omitted from printed help, by identity.
     /// </summary>
     /// <remarks>
-    /// A section named here is dropped whole. <see cref="HelpSectionId.Name"/> and
-    /// <see cref="HelpSectionId.Synopsis"/> can be hidden like any other, but a reader who cannot
-    /// see the synopsis cannot see how to invoke the command, so think twice before hiding them.
-    /// Empty by default.
+    /// A section named here is dropped whole. <see cref="HelpSectionId.Usage"/> can be hidden like
+    /// any other, but a reader who cannot see the usage line cannot see how to invoke the command,
+    /// so think twice before hiding it. Empty by default.
     /// </remarks>
     public ImmutableArray<HelpSectionId> HiddenSections
     {
@@ -63,6 +62,16 @@ public sealed record HelpOptions
 
     /// <summary>Gets the palette used when colour is emitted. <see cref="HelpTheme.Default"/> by default.</summary>
     public HelpTheme Theme { get; init; } = HelpTheme.Default;
+
+    /// <summary>
+    /// Gets whether section headings are followed by a colon (<c>USAGE:</c> rather than
+    /// <c>USAGE</c>). <see langword="false"/> by default.
+    /// </summary>
+    /// <remarks>
+    /// Purely how the headings read; independent of colour, so it applies whether or not ANSI
+    /// reaches the reader. A host that prefers the <c>USAGE:</c> style sets it once here.
+    /// </remarks>
+    public bool HeadingsEndWithColon { get; init; }
 
     /// <summary>
     /// Gets the default policy: every section shown, colour when the terminal supports it, the
@@ -109,6 +118,7 @@ public sealed record HelpOptions
             Layout = new HelpLayout { Width = width },
             Theme = coloured ? Theme : HelpTheme.None,
             HiddenSections = HiddenSections,
+            HeadingsEndWithColon = HeadingsEndWithColon,
         };
     }
 }

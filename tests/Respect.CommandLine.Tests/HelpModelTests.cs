@@ -24,12 +24,12 @@ public sealed class HelpModelTests
         // command can take: a group has COMMANDS, a leaf has ARGUMENTS.
         var group = ModelFor(Group(), globals: new OptionDescriptor { Name = "json" });
         Assert.Equal(
-            "NAME SYNOPSIS DESCRIPTION COMMANDS OPTIONS GLOBAL OPTIONS ENVIRONMENT EXAMPLES EXIT STATUS SEE ALSO",
+            "USAGE DESCRIPTION COMMANDS OPTIONS GLOBAL OPTIONS ENVIRONMENT EXAMPLES EXIT STATUS SEE ALSO",
             string.Join(' ', group.Sections.Select(section => section.Heading)));
 
         var leaf = ModelFor(Leaf(), globals: new OptionDescriptor { Name = "json" });
         Assert.Equal(
-            "NAME SYNOPSIS DESCRIPTION ARGUMENTS OPTIONS GLOBAL OPTIONS ENVIRONMENT EXAMPLES EXIT STATUS SEE ALSO",
+            "USAGE DESCRIPTION ARGUMENTS OPTIONS GLOBAL OPTIONS ENVIRONMENT EXAMPLES EXIT STATUS SEE ALSO",
             string.Join(' ', leaf.Sections.Select(section => section.Heading)));
     }
 
@@ -38,54 +38,35 @@ public sealed class HelpModelTests
     {
         var model = ModelFor(CommandBuilder.Create("acme.min", "min").Build());
 
-        // Nothing to describe but the name and the two lines every command owes a caller.
-        Assert.Equal("NAME SYNOPSIS EXIT STATUS", string.Join(' ', model.Sections.Select(s => s.Heading)));
+        // Nothing to describe but the usage line and the exit codes every command owes a caller.
+        Assert.Equal("USAGE EXIT STATUS", string.Join(' ', model.Sections.Select(s => s.Heading)));
     }
 
-    // ---- NAME ------------------------------------------------------------------------------
+    // ---- USAGE -----------------------------------------------------------------------------
 
     [Fact]
-    public void NameIsThePathAndSummaryWithHyphenMinusAndSingleSpaces()
-    {
-        var model = ModelFor(CommandBuilder.Create("acme.build", "build").Summary("Compiles the project").Build());
-        var name = model.Sections[0];
-
-        Assert.Equal("NAME", name.Heading);
-        Assert.Equal("respect build - Compiles the project", Assert.Single(name.Paragraphs));
-    }
-
-    [Fact]
-    public void NameOmitsTheSummaryWhenThereIsNone()
-    {
-        var model = ModelFor(CommandBuilder.Create("acme.build", "build").Build());
-        Assert.Equal("respect build", Assert.Single(model.Sections[0].Paragraphs));
-    }
-
-    // ---- SYNOPSIS --------------------------------------------------------------------------
-
-    [Fact]
-    public void SynopsisCollapsesOptionalOptionsIntoOneToken()
+    public void UsageCollapsesOptionalOptionsIntoOneToken()
     {
         var command = CommandBuilder.Create("acme.tool", "tool")
             .Option("verbose", o => o.Short('v'))
             .Build();
 
-        Assert.Equal("respect tool [options]", SynopsisOf(command));
+        Assert.Equal("respect tool [OPTIONS]", SynopsisOf(command));
     }
 
     [Fact]
-    public void SynopsisEnumeratesRequiredOptions()
+    public void UsageEnumeratesRequiredOptions()
     {
         var command = CommandBuilder.Create("acme.tool", "tool")
             .Option("project", o => o.Short('p').Required().Takes(ValueTypeRef.String))
             .Build();
 
-        // The required option is spelled out; there is nothing optional, so no [options].
-        Assert.Equal("respect tool -p VALUE", SynopsisOf(command));
+        // The required option is spelled out; there is nothing optional, so no [OPTIONS].
+        Assert.Equal("respect tool -p <VALUE>", SynopsisOf(command));
     }
 
     [Fact]
-    public void SynopsisAddsTheSubcommandLineOnce()
+    public void UsageAppendsTheCommandPlaceholderOnASingleLine()
     {
         var command = CommandBuilder.Create("acme.tool", "tool")
             .Subcommand("acme.tool.run", "run")
@@ -93,11 +74,10 @@ public sealed class HelpModelTests
             .Build();
 
         var model = ModelFor(command);
-        var synopsis = model.Sections.Single(section => section.Heading == "SYNOPSIS");
+        var usage = model.Sections.Single(section => section.Heading == "USAGE");
 
-        Assert.Equal(2, synopsis.Paragraphs.Length);
-        Assert.Equal("respect tool", synopsis.Paragraphs[0]);
-        Assert.Equal("respect tool COMMAND [ARGS]...", synopsis.Paragraphs[1]);
+        // A group's usage is a single line: this level's shape, then the command that follows.
+        Assert.Equal("respect tool <COMMAND>", Assert.Single(usage.Paragraphs));
     }
 
     // ---- Metavariable resolution ------------------------------------------------------------
@@ -170,9 +150,9 @@ public sealed class HelpModelTests
         var synopsis = SynopsisOf(command);
         var options = SectionsOf(command, "OPTIONS");
 
-        // Short forms are preferred in the synopsis, the value spaced; the only option spelled
-        // out there is the required one.
-        Assert.Equal("respect tool [options] -o FILE", synopsis);
+        // Short forms are preferred in the usage line, the value spaced and angle-bracketed; the
+        // only option spelled out there is the required one.
+        Assert.Equal("respect tool [OPTIONS] -o <FILE>", synopsis);
 
         Assert.Equal(
             // Long forms hang the metavar off the =: one value, one = for it.
@@ -184,14 +164,14 @@ public sealed class HelpModelTests
     public void NegatableOptionsShowBothFormsInOptionsAndOnlyThePositiveInTheSynopsis()
     {
         // A negatable option is by definition a flag (the validator rejects a negatable value),
-        // and a required flag is also rejected, so it can never be enumerated in the synopsis:
-        // it collapses into [options] and no negation form appears there at all.
+        // and a required flag is also rejected, so it can never be enumerated in the usage line:
+        // it collapses into [OPTIONS] and no negation form appears there at all.
         var command = CommandBuilder.Create("acme.tool", "tool")
             .Option("color", o => o.Negatable())
             .Build();
 
         Assert.Equal("--[no-]color", SingleOption(command).Term);
-        Assert.Equal("respect tool [options]", SynopsisOf(command));
+        Assert.Equal("respect tool [OPTIONS]", SynopsisOf(command));
     }
 
     // ---- Operand arity notation -------------------------------------------------------------
@@ -199,16 +179,16 @@ public sealed class HelpModelTests
     [Fact]
     public void OperandArityBecomesNotation()
     {
-        Assert.Equal("respect copy SOURCE DEST", SynopsisOf(CommandBuilder.Create("acme.copy", "copy")
+        Assert.Equal("respect copy <SOURCE> <DEST>", SynopsisOf(CommandBuilder.Create("acme.copy", "copy")
             .Argument("source").Argument("dest").Build()));
 
-        Assert.Equal("respect tool FILE...", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
+        Assert.Equal("respect tool <FILE>...", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
             .Argument("file", a => a.Many()).Build()));
 
-        Assert.Equal("respect tool [FILE]", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
+        Assert.Equal("respect tool [<FILE>]", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
             .Argument("file", a => a.Optional()).Build()));
 
-        Assert.Equal("respect tool [FILE...]", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
+        Assert.Equal("respect tool [<FILE>...]", SynopsisOf(CommandBuilder.Create("acme.tool", "tool")
             .Argument("file", a => a.Many(minimum: 0)).Build()));
     }
 
@@ -298,7 +278,7 @@ public sealed class HelpModelTests
         Assert.Equal("--visible", string.Join(' ', SectionsOf(model, "OPTIONS").Entries.Select(e => e.Term)));
         Assert.Equal("open", string.Join(' ', SectionsOf(model, "COMMANDS").Entries.Select(e => e.Term)));
         Assert.Equal(
-            "respect tool [options] respect tool COMMAND [ARGS]...",
+            "respect tool [OPTIONS] <COMMAND>",
             SynopsisOf(model));
     }
 
@@ -455,5 +435,5 @@ public sealed class HelpModelTests
     private static string SynopsisOf(CommandDescriptor command) => SynopsisOf(ModelFor(command));
 
     private static string SynopsisOf(HelpModel model)
-        => string.Join(' ', model.Sections.Single(section => section.Heading == "SYNOPSIS").Paragraphs);
+        => string.Join(' ', model.Sections.Single(section => section.Heading == "USAGE").Paragraphs);
 }

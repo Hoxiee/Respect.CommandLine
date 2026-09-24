@@ -53,7 +53,8 @@ public sealed class CommandLineApplicationTests
         Assert.Contains("RCL1001", err);
         Assert.Contains("did you mean", err);
         Assert.Contains("build", err);
-        Assert.Contains("Usage: ", err);
+        Assert.Contains("\nUSAGE\n", err);
+        Assert.DoesNotContain("Usage: ", err);
         Assert.Contains("Try 'acme --help' for more information.", err);
     }
 
@@ -67,7 +68,7 @@ public sealed class CommandLineApplicationTests
 
         Assert.Equal(2, missing);
         Assert.Equal("", stdout.ToString());
-        Assert.Contains("Usage: ", stderr.ToString());
+        Assert.Contains("\nUSAGE\n", stderr.ToString());
 
         // An option nobody declared.
         var unknown = await app.RunAsync(["build", "--nope"], TestContext.Current.CancellationToken);
@@ -75,7 +76,7 @@ public sealed class CommandLineApplicationTests
         Assert.Equal(2, unknown);
         Assert.Equal("", stdout.ToString());
         Assert.Contains("RCL1002", stderr.ToString());
-        Assert.Contains("Usage: ", stderr.ToString());
+        Assert.Contains("\nUSAGE\n", stderr.ToString());
     }
 
     [Fact]
@@ -314,7 +315,7 @@ public sealed class CommandLineApplicationTests
         Assert.Equal(2, exit);
         Assert.Equal("", stdout.ToString());
         Assert.Contains("RCL1007", stderr.ToString());
-        Assert.Contains("Usage: ", stderr.ToString());
+        Assert.Contains("\nUSAGE\n", stderr.ToString());
     }
 
     [Fact]

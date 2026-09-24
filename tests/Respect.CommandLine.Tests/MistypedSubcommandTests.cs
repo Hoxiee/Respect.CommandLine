@@ -37,7 +37,12 @@ public sealed class MistypedSubcommandTests
         Assert.Contains("'lst' is not a device command", err);
         Assert.Contains("did you mean", err);
         Assert.Contains("list", err);
-        Assert.Contains("Usage: ", err);
+
+        // The git-style "Usage:/   or:" reminder is gone: the same USAGE block the help prints,
+        // clearly set off, followed by the pointer to full help.
+        Assert.Contains("\nUSAGE\n", err);
+        Assert.Contains("Try 'hearth device --help' for more information.", err);
+        Assert.DoesNotContain("Usage: ", err);
 
         // The old answer, kept as an assertion because it is the failure worth guarding against:
         // blaming the token for existing instead of saying which names do.
