@@ -527,25 +527,40 @@ public static class DescriptorValidator
                 sawOptional = true;
             }
 
-            if (!argument.AllowedValues.IsEmpty &&
-                argument.DefaultValue is { } @default &&
-                !argument.AllowedValues.Contains(@default, StringComparer.OrdinalIgnoreCase))
+            if (!argument.AllowedValues.IsEmpty)
             {
-                Error(
-                    diagnostics,
-                    $"Argument '{argument.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
-                    argument.Name);
-            }
+                // Same as the option side: under the binder's ordinal-ignore-case match, values
+                // differing only in case are the same choice, so listing both is one duplicate.
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var allowed in argument.AllowedValues)
+                {
+                    if (!seen.Add(allowed))
+                    {
+                        Error(
+                            diagnostics,
+                            $"Argument '{argument.Name}' on '{path}' lists '{allowed}' twice in AllowedValues.",
+                            argument.Name);
+                    }
+                }
 
-            // See the option-side note: a closed set is authoritative for completion, so a hint on
-            // an operand that also fixes its values is never consulted.
-            if (!argument.AllowedValues.IsEmpty && argument.Completion is { Kind: not CompletionKind.None })
-            {
-                Warning(
-                    diagnostics,
-                    $"Argument '{argument.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
-                    "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
-                    argument.Name);
+                if (argument.DefaultValue is { } @default && !seen.Contains(@default))
+                {
+                    Error(
+                        diagnostics,
+                        $"Argument '{argument.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
+                        argument.Name);
+                }
+
+                // See the option-side note: a closed set is authoritative for completion, so a hint
+                // on an operand that also fixes its values is never consulted.
+                if (argument.Completion is { Kind: not CompletionKind.None })
+                {
+                    Warning(
+                        diagnostics,
+                        $"Argument '{argument.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
+                        "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
+                        argument.Name);
+                }
             }
         }
 

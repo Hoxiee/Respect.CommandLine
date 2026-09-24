@@ -10,6 +10,11 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **A positional operand's `AllowedValues` is validated like an option's.** Only options had their
+  closed set checked for duplicates, so `Argument(...).AllowedValues("x", "x")` — or two entries
+  differing only in case — passed validation in silence while the same mistake on an option was an
+  error. The operand now gets the identical duplicate check, and its default is verified against the
+  set by the same case-insensitive membership.
 - **Framework standard options now have explicit ownership.** Turning off
   `InjectStandardOptions` fully disables the hidden `--help`, `--version`, `--json`, and
   `--no-color` behavior, and a host option owning one of those spellings — by canonical name,

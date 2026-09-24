@@ -660,6 +660,32 @@ public sealed class DescriptorValidatorTests
         Assert.Contains("never consulted", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void ArgumentAllowedValuesDifferingOnlyInCaseIsAnError()
+    {
+        // Mirror of the option-side rule: the binder matches an operand's closed set ignoring case,
+        // so two entries differing only in case are one duplicate.
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("mode") with { AllowedValues = ["always", "ALWAYS"] }],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains("twice in AllowedValues", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArgumentDefaultDifferingOnlyInCaseFromAnAllowedValueIsFine()
+    {
+        // An operand default is accepted by the same case-insensitive membership the binder applies.
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments = [Argument("mode") with { AllowedValues = ["always", "never"], DefaultValue = "ALWAYS" }],
+        });
+
+        Assert.Empty(result.Diagnostics);
+    }
+
     private static CommandDescriptor Command(string name)
         => new() { Id = new CommandId("acme.build"), Name = name };
 
