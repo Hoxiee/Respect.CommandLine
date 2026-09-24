@@ -160,6 +160,19 @@ written the framework. Each entry replaces something that host had to hand-roll.
   command, the source that contributed it and the source that replaced it. Informational, not
   an error: replacing is what the contribution asked for.
 
+- **A closed set (`AllowedValues`) matches without regard to case and binds the declared spelling.**
+  `--mode Careful` against `AllowedValues("careful", "fast")` was rejected with a did-you-mean
+  pointing at `careful`; it now binds `careful`. Matching is `OrdinalIgnoreCase` at bind time and in
+  completion, and the value handed to the converter and the handler is always the spelling the
+  author wrote down — so a case-sensitive converter behind the set can no longer reject a value the
+  set just accepted, and a value typed in the wrong case completes to the form that will parse. Two
+  entries differing only in case are now the same duplicate-`AllowedValues` error, and a default is
+  checked against the set the same way.
+- **Declaring both `AllowedValues` and a completion hint is now a warning (`RCL2001`).** A closed set
+  is authoritative for completion, so the hint could never be consulted — it was dead, and silently
+  so. `DescriptorValidator` now says as much for an option or an operand, at registration rather
+  than by its absence at the prompt.
+
 ### Documentation
 
 - **[docs/diagnostics.md](docs/diagnostics.md)** is new: every `RCL` code, the severities it is

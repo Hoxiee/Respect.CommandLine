@@ -124,7 +124,7 @@ after an optional one.
 Runtime input is validated before the handler runs:
 
 - `ValueTypeRef.Int32`, `Boolean`, and other built-in types convert tokens to typed values;
-- `AllowedValues` rejects values outside a declared set;
+- `AllowedValues` rejects values outside a declared set, matching without regard to case and binding the declared spelling;
 - required values, arity, option conflicts, and dependencies produce usage diagnostics;
 - invalid command lines exit with `ExitCodes.UsageError` (`2`).
 

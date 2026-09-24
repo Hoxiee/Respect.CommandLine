@@ -253,6 +253,14 @@ public sealed class CompletionEngineTests
     }
 
     [Fact]
+    public async Task AllowedValuesCompleteIgnoringCase()
+    {
+        // The set matches the same way the binder does, so a value typed in the wrong case still
+        // completes to the spelling that will be accepted.
+        Assert.Equal(["json"], await Values("app build --format J"));
+    }
+
+    [Fact]
     public async Task ACustomHintReturnsTheQuestionRatherThanAnAnswer()
     {
         var result = await Complete("app build --branch ");

@@ -68,6 +68,10 @@ public sealed record ArgumentDescriptor
     /// <summary>
     /// Gets the closed set of acceptable values, or empty when any value is accepted.
     /// </summary>
+    /// <remarks>
+    /// Matched without regard to case, binding the declared spelling — see
+    /// <see cref="OptionDescriptor.AllowedValues"/>.
+    /// </remarks>
     public ImmutableArray<string> AllowedValues
     {
         get => _allowedValues;

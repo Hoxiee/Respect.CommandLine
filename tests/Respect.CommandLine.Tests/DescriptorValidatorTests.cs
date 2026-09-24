@@ -600,6 +600,66 @@ public sealed class DescriptorValidatorTests
         Assert.Contains(DiagnosticCodes.InvalidDescriptor, message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AllowedValuesDifferingOnlyInCaseIsAnError()
+    {
+        // The binder matches a closed set ignoring case, so two entries that differ only in case
+        // are the same choice: listing both is the same mistake as listing one twice.
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").Takes(ValueTypeRef.String).AllowedValues("always", "ALWAYS")));
+
+        Assert.False(result.IsValid);
+        Assert.Contains("twice in AllowedValues", Assert.Single(result.Diagnostics).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DefaultDifferingOnlyInCaseFromAnAllowedValueIsFine()
+    {
+        // The default is accepted the way the command line would be: by the same case-insensitive
+        // membership the binder applies.
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").Takes(ValueTypeRef.String).AllowedValues("always", "never").Default("ALWAYS")));
+
+        Assert.Empty(result.Diagnostics);
+    }
+
+    [Fact]
+    public void AllowedValuesAlongsideACompletionHintWarns()
+    {
+        // A closed set is authoritative for completion, so the hint could never be consulted. Legal,
+        // but almost certainly a mistake, and worth saying out loud.
+        var result = DescriptorValidator.Validate(WithOptions(
+            OptionBuilder.Create("colour").Takes(ValueTypeRef.String).AllowedValues("always", "never").CompletesFiles()));
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.Contains("never consulted", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArgumentAllowedValuesAlongsideACompletionHintWarns()
+    {
+        var result = DescriptorValidator.Validate(Command("build") with
+        {
+            Arguments =
+            [
+                Argument("mode") with
+                {
+                    AllowedValues = ["debug", "release"],
+                    Completion = new CompletionHint { Kind = CompletionKind.Custom, Provider = "configs" },
+                },
+            ],
+        });
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
+        Assert.Contains("never consulted", diagnostic.Message, StringComparison.Ordinal);
+    }
+
     private static CommandDescriptor Command(string name)
         => new() { Id = new CommandId("acme.build"), Name = name };
 

@@ -355,7 +355,7 @@ public static class CompletionEngine
 
         foreach (var value in values)
         {
-            if (value.StartsWith(prefix, StringComparison.Ordinal))
+            if (value.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             {
                 items.Add(CompletionItem.For(value));
             }

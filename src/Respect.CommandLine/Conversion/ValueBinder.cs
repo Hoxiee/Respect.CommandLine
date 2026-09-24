@@ -333,16 +333,27 @@ public static class ValueBinder
         {
             value = null;
 
-            if (!allowedValues.IsEmpty && !allowedValues.Contains(raw, StringComparer.Ordinal))
+            if (!allowedValues.IsEmpty)
             {
-                Report(
-                    DiagnosticCodes.InvalidValue,
-                    $"{Describe(target, source, origin)}: '{raw}' is not one of {string.Join(", ", allowedValues)}.",
-                    target,
-                    tokenIndex,
-                    Suggestions.For(raw, allowedValues, 3));
+                // A closed set is a vocabulary, not a spelling test: it is matched without regard to
+                // case, and the declared spelling is what binds. So `--mode Careful` and
+                // `--mode careful` are the same choice, a handler always sees the one form the author
+                // wrote down, and a case-sensitive converter behind the set can no longer reject a
+                // value the set just accepted.
+                var canonical = CanonicalAllowedValue(allowedValues, raw);
+                if (canonical is null)
+                {
+                    Report(
+                        DiagnosticCodes.InvalidValue,
+                        $"{Describe(target, source, origin)}: '{raw}' is not one of {string.Join(", ", allowedValues)}.",
+                        target,
+                        tokenIndex,
+                        Suggestions.For(raw, allowedValues, 3));
 
-                return false;
+                    return false;
+                }
+
+                raw = canonical;
             }
 
             if (!_settings.Converters.TryGet(valueType, out var converter))
@@ -384,6 +395,24 @@ public static class ValueBinder
 
             value = null;
             return false;
+        }
+
+        /// <summary>
+        /// Finds the entry of a closed set that a raw value names, ignoring case, and returns it in
+        /// its declared spelling — the canonical form the rest of binding uses.
+        /// </summary>
+        /// <returns>The declared spelling, or <see langword="null"/> when nothing matches.</returns>
+        private static string? CanonicalAllowedValue(ImmutableArray<string> allowedValues, string raw)
+        {
+            foreach (var allowed in allowedValues)
+            {
+                if (string.Equals(allowed, raw, StringComparison.OrdinalIgnoreCase))
+                {
+                    return allowed;
+                }
+            }
+
+            return null;
         }
 
         private void ValidateOption(OptionDescriptor option)

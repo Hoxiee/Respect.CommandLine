@@ -127,9 +127,16 @@ public sealed record OptionDescriptor
     /// Gets the closed set of acceptable values, or empty when any value is accepted.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// This is how a choice is expressed. There is no enum type in the model, because a CLR
     /// enum would put a <see cref="System.Type"/> reference into a descriptor that is meant
     /// to survive serialization.
+    /// </para>
+    /// <para>
+    /// A vocabulary, not a spelling test: membership is decided without regard to case, and the
+    /// value that binds is the declared spelling — so a handler always sees the form written here,
+    /// whatever case the user typed.
+    /// </para>
     /// </remarks>
     public ImmutableArray<string> AllowedValues
     {

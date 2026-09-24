@@ -234,6 +234,17 @@ public sealed class ValueBinderTests
     }
 
     [Fact]
+    public void AnAllowedValueMatchesIgnoringCaseAndBindsCanonically()
+    {
+        // A closed set is a vocabulary, not a spelling test: the user may type any case, and the
+        // handler is handed the one spelling the author declared.
+        var result = Bind(Level(), "--level WARN");
+
+        Assert.Empty(result.Diagnostics);
+        Assert.Equal("warn", result.Values.GetValue<string>("level"));
+    }
+
+    [Fact]
     public void ADisallowedValueReportsOneInvalidValue()
     {
         var result = Bind(Level(), "--level warm");

@@ -405,7 +405,9 @@ public static class DescriptorValidator
                     option.Name);
             }
 
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            // Ordinal-ignore-case because the binder matches a closed set that way: values differing
+            // only in case are the same choice, so listing both is the same mistake as listing one twice.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var allowed in option.AllowedValues)
             {
                 if (!seen.Add(allowed))
@@ -422,6 +424,18 @@ public static class DescriptorValidator
                 Error(
                     diagnostics,
                     $"Option '{option.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
+                    option.Name);
+            }
+
+            // A closed set is authoritative for completion, so a completion hint alongside it is
+            // never consulted. Legal, but almost always a mistake, and silent until now: the author
+            // meant one mechanism or the other.
+            if (option.Completion is { Kind: not CompletionKind.None })
+            {
+                Warning(
+                    diagnostics,
+                    $"Option '{option.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
+                    "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
                     option.Name);
             }
         }
@@ -515,11 +529,22 @@ public static class DescriptorValidator
 
             if (!argument.AllowedValues.IsEmpty &&
                 argument.DefaultValue is { } @default &&
-                !argument.AllowedValues.Contains(@default))
+                !argument.AllowedValues.Contains(@default, StringComparer.OrdinalIgnoreCase))
             {
                 Error(
                     diagnostics,
                     $"Argument '{argument.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
+                    argument.Name);
+            }
+
+            // See the option-side note: a closed set is authoritative for completion, so a hint on
+            // an operand that also fixes its values is never consulted.
+            if (!argument.AllowedValues.IsEmpty && argument.Completion is { Kind: not CompletionKind.None })
+            {
+                Warning(
+                    diagnostics,
+                    $"Argument '{argument.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
+                    "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
                     argument.Name);
             }
         }
