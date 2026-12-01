@@ -36,8 +36,15 @@ for project in "${projects[@]}"; do
     }
 
     echo "== $project"
+    set +e
     output=$("$executable" 2>&1)
+    status=$?
+    set -e
     printf '%s\n' "$output"
+    [[ "$status" -eq 0 ]] || {
+        echo "test: $project failed with exit code $status" >&2
+        exit "$status"
+    }
     count=$(printf '%s\n' "$output" | sed -n 's/.*Total: \([0-9][0-9]*\).*/\1/p' | tail -n1)
     [[ -n "$count" ]] || {
         echo "test: $project produced no test summary" >&2
