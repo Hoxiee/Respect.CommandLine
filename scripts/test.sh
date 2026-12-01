@@ -29,8 +29,9 @@ projects=(
 total=0
 for project in "${projects[@]}"; do
     executable="tests/$project/bin/$configuration/net10.0/$project"
-    [[ -x "$executable" ]] || {
-        echo "test: missing executable $executable (build $configuration first)" >&2
+    [[ -f "$executable" ]] || executable="$executable.exe"
+    [[ -f "$executable" ]] || {
+        echo "test: missing test executable for $project (build $configuration first)" >&2
         exit 1
     }
 
