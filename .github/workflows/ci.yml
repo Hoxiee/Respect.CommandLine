@@ -27,9 +27,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # bash is present on both runners and is the only shell the tests execute. zsh is installed
-      # below on Linux so the generated script can be parsed by the interpreter that will run it;
-      # fish and PowerShell remain preview and are not exercised here — see docs/completion.md.
+      # bash is present on both runners and is the only shell the tests execute. zsh and fish are
+      # installed below on Linux so the generated scripts can be parsed by the interpreters that
+      # will run them; PowerShell remains preview and is not exercised here — see docs/completion.md.
 
       - run: dotnet restore Respect.CommandLine.slnx
       - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
@@ -50,6 +50,20 @@ jobs:
           dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion zsh > "$script"
           test -s "$script"
           zsh -n "$script"
+
+      - name: Fish completion script parses
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes fish
+          fish --version
+          fish -n src/Respect.CommandLine.Completion/Scripts/fish.fish
+          script="$(mktemp -d)/acme.fish"
+          dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion fish > "$script"
+          test -s "$script"
+          fish -n "$script"
 
       - run: bash scripts/test.sh Release --no-build
 
