@@ -65,6 +65,26 @@ jobs:
           test -s "$script"
           fish -n "$script"
 
+      - name: PowerShell completion script parses
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $generated = Join-Path $env:RUNNER_TEMP 'acme.ps1'
+          dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion powershell | Set-Content -Path $generated -Encoding utf8
+          if (-not (Test-Path $generated) -or (Get-Item $generated).Length -eq 0) {
+            throw 'generated PowerShell completion script is empty'
+          }
+          $files = @('src/Respect.CommandLine.Completion/Scripts/powershell.ps1', $generated)
+          foreach ($file in $files) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_ }
+              throw "PowerShell completion script does not parse: $file"
+            }
+          }
+
       - run: bash scripts/test.sh Release --no-build
 
   format:
