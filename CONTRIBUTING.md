@@ -2,7 +2,7 @@
 
 ```sh
 dotnet build                                        # 0 warnings, or it fails
-dotnet test --solution Respect.CommandLine.slnx
+scripts/test.sh
 dotnet format --verify-no-changes
 ```
 
