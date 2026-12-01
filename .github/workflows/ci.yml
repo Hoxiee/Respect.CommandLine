@@ -51,7 +51,7 @@ jobs:
           test -s "$script"
           zsh -n "$script"
 
-      - run: dotnet test --solution Respect.CommandLine.slnx --configuration Release --no-build --minimum-expected-tests 1
+      - run: bash scripts/test.sh Release --no-build
 
   format:
     name: Format and API surface
