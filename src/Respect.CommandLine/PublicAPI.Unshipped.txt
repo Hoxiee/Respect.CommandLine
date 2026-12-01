@@ -117,3 +117,4 @@ Respect.CommandLine.StandardOptions.Json = 4 -> Respect.CommandLine.StandardOpti
 Respect.CommandLine.StandardOptions.NoColor = 8 -> Respect.CommandLine.StandardOptions
 Respect.CommandLine.StandardOptions.None = 0 -> Respect.CommandLine.StandardOptions
 Respect.CommandLine.StandardOptions.Version = 2 -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.CommandLineApplication.AddInvoker(Respect.CommandLine.ICommandInvoker! invoker) -> void

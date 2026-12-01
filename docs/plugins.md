@@ -86,6 +86,12 @@ var handlerRegistration = handlers.AddResolver(resolver);
 Both calls return `IDisposable` tokens. Dispose them to remove the plugin's commands and handler
 resolver.
 
+A transport discovered after the application was constructed — a worker process, for example — is
+added to the existing invoker chain with `app.AddInvoker(invoker)`. The default in-process invoker
+stays first, so the late invoker receives only the `InvocationTarget` values its `CanInvoke`
+accepts. This is the runtime seam for an out-of-process command: the descriptor and handler
+registry stay in the host, while `InvokeAsync` owns the child process and returns its exit code.
+
 The sample [PluginLoader](../samples/Sample.Cli/PluginLoader.cs) demonstrates assembly discovery,
 contract checks, collectible load contexts, diagnostics, and unloading. It is host code rather
 than framework policy: another application may use a manifest, a signed package store, a fixed

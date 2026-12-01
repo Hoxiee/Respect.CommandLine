@@ -47,7 +47,7 @@ public sealed class CommandLineApplication
     };
 
     private readonly ParserOptions _parser;
-    private readonly ImmutableArray<ICommandInvoker> _invokers;
+    private ImmutableArray<ICommandInvoker> _invokers;
 
     /// <summary>
     /// Creates an application over a registry.
@@ -78,6 +78,22 @@ public sealed class CommandLineApplication
 
     /// <summary>Gets the options this application was built with.</summary>
     public ApplicationOptions Options { get; }
+
+    /// <summary>
+    /// Appends an invoker to this application's chain.
+    /// </summary>
+    /// <param name="invoker">The invoker to append.</param>
+    /// <remarks>
+    /// A host that discovers an invoker after construction (for example a worker transport loaded
+    /// with a plugin) uses this rather than rebuilding the application. Existing invokers keep
+    /// their precedence: the in-process invoker installed by default stays first, and a transport
+    /// answers only the invocation targets it declares.
+    /// </remarks>
+    public void AddInvoker(ICommandInvoker invoker)
+    {
+        ArgumentNullException.ThrowIfNull(invoker);
+        _invokers = _invokers.Add(invoker);
+    }
 
     /// <summary>Gets the handler registry the default in-process invoker resolves through.</summary>
     /// <remarks>
