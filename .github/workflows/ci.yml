@@ -27,12 +27,30 @@ jobs:
         with:
           global-json-file: global.json
 
-      # No shells are installed here. bash is the only one any test executes and both runner
-      # images have it; the test skips rather than fails where it is absent. Installing zsh and
-      # fish would suggest they are covered, and they are not — see docs/completion.md.
+      # bash is present on both runners and is the only shell the tests execute. zsh is installed
+      # below on Linux so the generated script can be parsed by the interpreter that will run it;
+      # fish and PowerShell remain preview and are not exercised here — see docs/completion.md.
 
       - run: dotnet restore Respect.CommandLine.slnx
       - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
+
+      # `zsh -n` parses without executing, so no interactive shell or completion system is needed.
+      # If the package cannot be installed this step fails rather than skipping: a syntax check
+      # that silently does not run is worse than no check at all.
+      - name: Zsh completion script parses
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes zsh
+          zsh --version
+          zsh -n src/Respect.CommandLine.Completion/Scripts/zsh.zsh
+          script="$(mktemp -d)/acme.zsh"
+          dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion zsh > "$script"
+          test -s "$script"
+          zsh -n "$script"
+
       - run: dotnet test --solution Respect.CommandLine.slnx --configuration Release --no-build --minimum-expected-tests 1
 
   format:
@@ -104,7 +122,12 @@ jobs:
         with:
           global-json-file: global.json
 
-      - run: dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
+      # The release pack, checked for missing packages, the README, and the dependency graph before
+      # the artifacts are produced. It packs into its own temporary directory and publishes nothing.
+      - name: Verify packages
+        run: bash scripts/verify-pack.sh -p:ContinuousIntegrationBuild=true
+
+      - run: dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --no-restore --output artifacts
 
       - uses: actions/upload-artifact@v4
         with:

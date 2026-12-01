@@ -19,6 +19,10 @@ public static class CompletionApplicationExtensions
     /// How long a provider is given, or <see langword="null"/> for the default. This runs inside a
     /// keypress; generous is not a kindness here.
     /// </param>
+    /// <param name="maxItems">
+    /// The most candidates one answer may carry, or <see langword="null"/> for
+    /// <see cref="CompletionService.DefaultMaxItems"/>. Pass <c>0</c> for no limit.
+    /// </param>
     /// <returns>The application, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="application"/> is <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
@@ -41,7 +45,8 @@ public static class CompletionApplicationExtensions
     public static CommandLineApplication AddCompletion(
         this CommandLineApplication application,
         IEnumerable<ICompletionProvider>? providers = null,
-        TimeSpan? providerTimeout = null)
+        TimeSpan? providerTimeout = null,
+        int? maxItems = null)
     {
         ArgumentNullException.ThrowIfNull(application);
 
@@ -58,6 +63,7 @@ public static class CompletionApplicationExtensions
         var service = new CompletionService(providers)
         {
             ProviderTimeout = providerTimeout ?? CompletionService.DefaultProviderTimeout,
+            MaxItems = maxItems ?? CompletionService.DefaultMaxItems,
         };
 
         application.Registry.Register(new CommandContribution

@@ -80,13 +80,36 @@ public sealed record ApplicationOptions
     public IServiceProvider? Services { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether <c>--help</c>, <c>--version</c>, <c>--json</c>, and
-    /// <c>--no-color</c> are injected as global options.
+    /// Gets the standard options injected as globals.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// Defaults to <see cref="StandardOptions.All"/>. A host that owns one of the spellings itself
+    /// can select the rest — for example <c>Help | Version</c> — and leave <c>--json</c> to its own
+    /// option or to the parser's unknown-option diagnostic.
+    /// </para>
+    /// <para>
     /// A host that declares its own option under one of those names keeps it: the injection fills
     /// gaps rather than overriding, because a host that has thought about <c>--json</c> has
     /// thought about it more than this framework has.
+    /// </para>
+    /// </remarks>
+    public StandardOptions StandardOptions { get; init; } = StandardOptions.All;
+
+    /// <summary>
+    /// Gets a value indicating whether the selected <see cref="StandardOptions"/> are injected.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see langword="true"/> by default, and it uses <see cref="StandardOptions"/> as written.
+    /// <see langword="false"/> is the legacy off switch and forces
+    /// <see cref="StandardOptions.None"/> regardless of <see cref="StandardOptions"/>.
+    /// </para>
+    /// <para>
+    /// An option that is not injected is not known to the parser: <c>--help</c>, <c>--version</c>,
+    /// <c>--json</c>, or <c>--no-color</c> then draw the ordinary unknown-option diagnostic, with
+    /// its suggestions, instead of framework output.
+    /// </para>
     /// </remarks>
     public bool InjectStandardOptions { get; init; } = true;
 

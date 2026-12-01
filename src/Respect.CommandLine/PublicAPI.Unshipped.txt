@@ -108,3 +108,12 @@ static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel
 *REMOVED*static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout = null) -> string!
 static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model) -> string!
 static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout) -> string!
+Respect.CommandLine.ApplicationOptions.StandardOptions.get -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.ApplicationOptions.StandardOptions.init -> void
+Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.All = Respect.CommandLine.StandardOptions.Help | Respect.CommandLine.StandardOptions.Version | Respect.CommandLine.StandardOptions.Json | Respect.CommandLine.StandardOptions.NoColor -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.Help = 1 -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.Json = 4 -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.NoColor = 8 -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.None = 0 -> Respect.CommandLine.StandardOptions
+Respect.CommandLine.StandardOptions.Version = 2 -> Respect.CommandLine.StandardOptions

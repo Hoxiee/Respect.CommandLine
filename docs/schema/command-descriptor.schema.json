@@ -1,0 +1,348 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Respect.CommandLine command descriptor",
+  "description": "The JSON form of a Respect.CommandLine command descriptor, as produced by CommandModelJson and by --help --json. The canonical serializer writes camel-cased member names, enum values as strings, and omits nulls and empty collections; absent optional members therefore mean the model's documented default.",
+  "$ref": "#/$defs/command",
+  "$defs": {
+    "command": {
+      "type": "object",
+      "description": "A complete command declaration: what it is called, what it accepts, and what it is for. Subcommands are inline, so a descriptor can carry a whole tree across a process boundary.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/commandId",
+          "description": "The stable identifier used to resolve the command's handler. Unlike name, it never changes."
+        },
+        "name": {
+          "$ref": "#/$defs/name",
+          "description": "The verb the user types, without any parent path."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "Alternative names that invoke this command."
+        },
+        "summary": {
+          "type": "string",
+          "description": "The one-line description shown when this command is listed among others."
+        },
+        "description": {
+          "type": "string",
+          "description": "The full description for the DESCRIPTION help section."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/option"
+          },
+          "description": "The options this command accepts."
+        },
+        "arguments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/argument"
+          },
+          "description": "The positional operands this command accepts, in order."
+        },
+        "subcommands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/command"
+          },
+          "description": "Subcommands declared inline as part of this descriptor."
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/example"
+          },
+          "description": "Worked examples for the EXAMPLES help section."
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "Normal",
+            "Hidden",
+            "Deprecated"
+          ],
+          "default": "Normal",
+          "description": "Whether the command appears in help and completion output."
+        },
+        "deprecationMessage": {
+          "type": "string",
+          "description": "The notice shown when visibility is Deprecated. Should say what to use instead."
+        },
+        "since": {
+          "type": "string",
+          "description": "The version in which this command was introduced, for documentation."
+        },
+        "metadata": {
+          "$ref": "#/$defs/metadata",
+          "description": "Arbitrary string-keyed metadata: the extension point for concerns the model does not know about."
+        },
+        "hasSubcommands": {
+          "type": "boolean",
+          "default": false,
+          "readOnly": true,
+          "description": "Derived from subcommands. The serializer emits it; the deserializer ignores it because it has no setter."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "option": {
+      "type": "object",
+      "description": "The declaration of a single option. Names are stored without leading dashes; renderers add them.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name",
+          "description": "The canonical long name, without leading dashes."
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "Additional long names that resolve to this option, without leading dashes."
+        },
+        "short": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]$",
+          "description": "The single-character short name, without the leading dash."
+        },
+        "summary": {
+          "type": "string",
+          "description": "A one-line description for the OPTIONS help section."
+        },
+        "description": {
+          "type": "string",
+          "description": "A longer description used by reference documentation."
+        },
+        "valueType": {
+          "$ref": "#/$defs/valueType",
+          "description": "The name of the type each value is converted to. Defaults to bool."
+        },
+        "arity": {
+          "$ref": "#/$defs/arity",
+          "description": "How many values a single occurrence consumes. Defaults to 0, making the option a flag."
+        },
+        "repeatable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the option may appear more than once."
+        },
+        "valueName": {
+          "type": "string",
+          "description": "The placeholder shown for the value in help, such as DIR."
+        },
+        "defaultValue": {
+          "type": "string",
+          "description": "The default value, in its unparsed string form."
+        },
+        "required": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether omitting this option is an error."
+        },
+        "hidden": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether this option is omitted from help listings."
+        },
+        "environmentVariable": {
+          "type": "string",
+          "description": "The environment variable consulted when the option is absent from the command line."
+        },
+        "allowedValues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The closed set of acceptable values, or empty when any value is accepted. Membership is case-insensitive and binds the declared spelling."
+        },
+        "conflictsWith": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "The names of options that must not be supplied alongside this one."
+        },
+        "dependsOn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "description": "The names of options that must also be supplied when this one is."
+        },
+        "supportsNegation": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether --no-name is accepted as an explicit negation."
+        },
+        "completion": {
+          "$ref": "#/$defs/completionHint",
+          "description": "The completion hint for this option's value."
+        },
+        "since": {
+          "type": "string",
+          "description": "The version in which this option was introduced, for documentation."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "argument": {
+      "type": "object",
+      "description": "The declaration of a positional operand.",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name",
+          "description": "The name used in help output and as the key for the bound value."
+        },
+        "summary": {
+          "type": "string",
+          "description": "A one-line description for the ARGUMENTS help section."
+        },
+        "description": {
+          "type": "string",
+          "description": "A longer description used by reference documentation."
+        },
+        "valueType": {
+          "$ref": "#/$defs/valueType",
+          "description": "The name of the type each value is converted to. Defaults to string."
+        },
+        "arity": {
+          "$ref": "#/$defs/arity",
+          "description": "The total number of operands this argument consumes. Defaults to 1."
+        },
+        "valueName": {
+          "type": "string",
+          "description": "The placeholder shown in the synopsis, such as FILE."
+        },
+        "defaultValue": {
+          "type": "string",
+          "description": "The default value, in its unparsed string form."
+        },
+        "allowedValues": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The closed set of acceptable values, or empty when any value is accepted. Membership is case-insensitive and binds the declared spelling."
+        },
+        "completion": {
+          "$ref": "#/$defs/completionHint",
+          "description": "The completion hint for this argument."
+        },
+        "since": {
+          "type": "string",
+          "description": "The version in which this argument was introduced, for documentation."
+        },
+        "isRequired": {
+          "type": "boolean",
+          "default": false,
+          "readOnly": true,
+          "description": "Derived from arity: true when at least one operand must be supplied. The serializer emits it; the deserializer ignores it because it has no setter."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "example": {
+      "type": "object",
+      "description": "A worked example shown in the EXAMPLES section of generated help.",
+      "properties": {
+        "commandLine": {
+          "type": "string",
+          "description": "The command line to show, without a leading shell prompt."
+        },
+        "description": {
+          "type": "string",
+          "description": "A one-line explanation of what the example does."
+        }
+      },
+      "required": [
+        "commandLine"
+      ],
+      "additionalProperties": false
+    },
+    "completionHint": {
+      "type": "object",
+      "description": "A declarative hint about how a shell should produce completion candidates for a value.",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "None",
+            "Values",
+            "File",
+            "Directory",
+            "Command",
+            "Custom"
+          ],
+          "default": "None",
+          "description": "The kind of completion to offer."
+        },
+        "values": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The fixed candidates used when kind is Values."
+        },
+        "provider": {
+          "type": "string",
+          "description": "The name of the completion provider to ask when kind is Custom. It is a key in a table the host registered, not a command to spawn."
+        },
+        "filePattern": {
+          "type": "string",
+          "description": "A glob for completing filenames, such as *.csproj."
+        }
+      },
+      "additionalProperties": false
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Arbitrary string-keyed, string-valued metadata. This is the model's deliberate extension point; adding a key never costs the descriptor its serializability.",
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "commandId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)*$",
+      "description": "One or more dot-separated segments. Each segment starts with a lower-case ASCII letter or digit and continues with lower-case letters, digits, or hyphens."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "A command, option, or argument name: lower-case ASCII letters, digits, and single interior hyphens, without a leading or trailing hyphen."
+    },
+    "valueType": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A converter name, not a CLR type reference. The built-in names are string, bool, int, long, double, decimal, guid, path, uri, timespan, datetime, and dateonly; a host may register additional domain type names such as acme.duration."
+    },
+    "arity": {
+      "description": "How many values a token consumes. The serializer writes a compact string such as 0, 1, 0..1, 1..3, or 1..*. A bare non-negative integer is also accepted when declaring a descriptor.",
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(?:[0-9]+|[0-9]+\\.\\.[0-9]+|[0-9]+\\.\\.\\*)$"
+        },
+        {
+          "type": "integer",
+          "minimum": 0
+        }
+      ]
+    }
+  }
+}

@@ -225,7 +225,7 @@ public sealed class CommandLineApplication
             if (!route.Remaining.IsEmpty)
             {
                 var rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
-                Report(output, rootParse.Diagnostics);
+                Report(output, WithoutDuplicatedUnknownCommands(rootParse.Diagnostics, route.Diagnostics));
 
                 if (flags.Help)
                 {
@@ -381,7 +381,9 @@ public sealed class CommandLineApplication
             parser = parser with { PosixlyCorrect = true };
         }
 
-        if (!options.InjectStandardOptions)
+        var enabled = options.InjectStandardOptions ? options.StandardOptions : StandardOptions.None;
+
+        if (enabled == StandardOptions.None)
         {
             return parser;
         }
@@ -389,7 +391,7 @@ public sealed class CommandLineApplication
         var globals = parser.GlobalOptions;
         var merged = globals.ToBuilder();
 
-        foreach (var injected in (OptionDescriptor[])[HelpOption, VersionOption, JsonOption, NoColorOption])
+        foreach (var injected in EnabledStandardOptions(enabled))
         {
             var current = parser with { GlobalOptions = merged.ToImmutable() };
             var probe = CommandSyntax.Create(new CommandDescriptor
@@ -405,6 +407,33 @@ public sealed class CommandLineApplication
         }
 
         return parser with { GlobalOptions = merged.ToImmutable() };
+    }
+
+    private static ImmutableArray<OptionDescriptor> EnabledStandardOptions(StandardOptions enabled)
+    {
+        var options = ImmutableArray.CreateBuilder<OptionDescriptor>(4);
+
+        if ((enabled & StandardOptions.Help) != 0)
+        {
+            options.Add(HelpOption);
+        }
+
+        if ((enabled & StandardOptions.Version) != 0)
+        {
+            options.Add(VersionOption);
+        }
+
+        if ((enabled & StandardOptions.Json) != 0)
+        {
+            options.Add(JsonOption);
+        }
+
+        if ((enabled & StandardOptions.NoColor) != 0)
+        {
+            options.Add(NoColorOption);
+        }
+
+        return options.ToImmutable();
     }
 
     private static StandardFlags ResolveStandardFlags(StandardFlags prescan, CommandSyntax syntax)
@@ -525,6 +554,67 @@ public sealed class CommandLineApplication
         }
 
         return warnings.ToImmutable();
+    }
+
+    /// <summary>
+    /// Drops the parser's restatement of an unknown command the router already reported.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// An unresolved root reaches the parser with the offending token still on the line, so both
+    /// layers see the same mistake: the router calls it <c>Unknown command 'buld'</c> with the
+    /// catalog's suggestions, and the parser calls it <c>'buld' is not an acme command</c> with the
+    /// same suggestions. The router's is the better one — it walked the tree and knows where the
+    /// word was expected — so it stays and the parser's restatement is dropped here.
+    /// </para>
+    /// <para>
+    /// Matched on code and target rather than on position, because the two layers number the token
+    /// differently: the parser's indices are relative to what the router left it, and both messages
+    /// name the same word. Anything else the parser found is still reported.
+    /// </para>
+    /// </remarks>
+    private static ImmutableArray<Diagnostic> WithoutDuplicatedUnknownCommands(
+        ImmutableArray<Diagnostic> parsed,
+        ImmutableArray<Diagnostic> routed)
+    {
+        if (parsed.IsDefaultOrEmpty || routed.IsDefaultOrEmpty)
+        {
+            return parsed;
+        }
+
+        HashSet<string>? targets = null;
+
+        foreach (var diagnostic in routed)
+        {
+            if (diagnostic.Code == DiagnosticCodes.UnknownCommand
+                && diagnostic.Severity == DiagnosticSeverity.Error
+                && diagnostic.Target is { } target)
+            {
+                targets ??= new HashSet<string>(StringComparer.Ordinal);
+                targets.Add(target);
+            }
+        }
+
+        if (targets is null)
+        {
+            return parsed;
+        }
+
+        var kept = ImmutableArray.CreateBuilder<Diagnostic>(parsed.Length);
+
+        foreach (var diagnostic in parsed)
+        {
+            if (diagnostic.Code == DiagnosticCodes.UnknownCommand
+                && diagnostic.Target is { } target
+                && targets.Contains(target))
+            {
+                continue;
+            }
+
+            kept.Add(diagnostic);
+        }
+
+        return kept.ToImmutable();
     }
 
     private static void Report(ConsoleOutput output, ImmutableArray<Diagnostic> diagnostics)

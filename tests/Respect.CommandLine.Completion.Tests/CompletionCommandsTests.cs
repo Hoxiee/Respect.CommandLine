@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -241,6 +242,27 @@ public sealed class CompletionCommandsTests
     }
 
     [Fact]
+    public async Task TheCapChosenAtRegistrationLimitsWhatTheShellSees()
+    {
+        var registry = new CommandRegistry();
+
+        registry.Register(CommandBuilder.Create("host.build", "build")
+            .Option("branch", option => option.Takes(ValueTypeRef.String).CompletesWith("branches"))
+            .ToContribution("host"));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, Options(stdout, stderr));
+
+        app.AddCompletion([new BranchesProvider()], maxItems: 2);
+
+        await app.RunAsync(["completion", "complete", "--", "app build --branch "], Token);
+
+        var offered = CompletionProtocol.Read(stdout.ToString()).Items;
+        Assert.Equal(2, offered.Length);
+    }
+
+    [Fact]
     public void ANameNoShellCouldQuoteIsRefusedAtStartup()
     {
         // Raised when completion is added rather than when a script is asked for, so the problem is
@@ -286,4 +308,20 @@ public sealed class CompletionCommandsTests
             StandardError = stderr,
             HandleConsoleCancellation = false,
         };
+
+    private sealed class BranchesProvider : ICompletionProvider
+    {
+        private static readonly ImmutableArray<CompletionItem> Items =
+        [
+            CompletionItem.For("main"),
+            CompletionItem.For("release"),
+            CompletionItem.For("nightly"),
+        ];
+
+        public string Name => "branches";
+
+        public ValueTask<ImmutableArray<CompletionItem>> GetItemsAsync(
+            CompletionContext context, CancellationToken cancellationToken)
+            => ValueTask.FromResult(Items);
+    }
 }

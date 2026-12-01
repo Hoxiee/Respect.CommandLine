@@ -20,6 +20,9 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed class CompletionService
 {
+    /// <summary>The number of candidates a result carries when the host does not choose one.</summary>
+    public const int DefaultMaxItems = 1000;
+
     /// <summary>The deadline a provider gets when the host does not choose one.</summary>
     public static readonly TimeSpan DefaultProviderTimeout = TimeSpan.FromSeconds(2);
 
@@ -69,6 +72,24 @@ public sealed class CompletionService
     /// </remarks>
     public TimeSpan ProviderTimeout { get; init; } = DefaultProviderTimeout;
 
+    /// <summary>
+    /// Gets the most candidates a result may carry, or <c>0</c> (or a negative value) for no limit.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The engine itself never produces an unbounded list — its candidates come from a descriptor —
+    /// but a provider is host code and can answer with a catalogue of anything. A menu that a
+    /// person has to scroll through is not a completion, and the shell has no way to say that half
+    /// of what arrived was dropped, so the limit is applied here, once, at the only layer that sees
+    /// both sources.
+    /// </para>
+    /// <para>
+    /// The default is <see cref="DefaultMaxItems"/>. A host that really does want every item sets
+    /// this to <c>0</c>.
+    /// </para>
+    /// </remarks>
+    public int MaxItems { get; init; } = DefaultMaxItems;
+
     /// <summary>Gets the names of the registered providers.</summary>
     public ImmutableArray<string> ProviderNames => [.. _providers.Keys];
 
@@ -88,7 +109,7 @@ public sealed class CompletionService
 
         if (result.PendingProvider is not { } context)
         {
-            return result;
+            return Limit(result);
         }
 
         if (!_providers.TryGetValue(context.Provider, out var provider))
@@ -96,7 +117,7 @@ public sealed class CompletionService
             // The descriptor names a provider this host does not have. There is no channel to
             // report that during a keypress, and falling back to filenames would be a guess
             // dressed as an answer, so the honest result is nothing.
-            return result with { PendingProvider = null, PendingPrefix = string.Empty };
+            return Limit(result with { PendingProvider = null, PendingPrefix = string.Empty });
         }
 
         var items = await AskAsync(provider, context, cancellationToken).ConfigureAwait(false);
@@ -106,13 +127,19 @@ public sealed class CompletionService
 
             // Respelled the way the engine spells its own: a provider answers about the value, and
             // `--branch=ma' is a token whose head the shell will replace along with the value.
-            : result with
+            : Limit(result with
             {
                 Items = CompletionEngine.Requalify(items.Value, result.PendingPrefix),
                 PendingProvider = null,
                 PendingPrefix = string.Empty,
-            };
+            });
     }
+
+    /// <summary>Truncates a finished answer to <see cref="MaxItems"/> candidates.</summary>
+    private CompletionResult Limit(CompletionResult result)
+        => MaxItems <= 0 || result.Items.Length <= MaxItems
+            ? result
+            : result with { Items = result.Items.Slice(0, MaxItems) };
 
     /// <summary>
     /// Asks a provider, returning <see langword="null"/> when it failed or ran out of time.

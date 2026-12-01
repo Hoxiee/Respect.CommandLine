@@ -17,7 +17,8 @@ Respect.CommandLine gives an ordinary application the pieces expected from an al
   `POSIXLY_CORRECT`;
 - typed options and arguments with command-line, environment, configuration, and default-value
   precedence;
-- generated help, diagnostics with stable codes, shell completion, and version handling;
+- generated help, diagnostics with stable codes, shell completion, and version handling, with one
+  diagnostic per mistake and did-you-mean suggestions;
 - a versioned `--json` result envelope that keeps machine output separate from prose;
 - BCL-only packages that are trimming-safe and Native AOT compatible.
 
@@ -116,6 +117,23 @@ This application performs no assembly scanning or plugin discovery. Only the com
 by its own code is available. See [Getting started](docs/getting-started.md) for subcommands,
 validation, configuration, and optional completion.
 
+### Standard options
+
+`--help`, `--version`, `--json`, and `--no-color` are injected as global options by default. A host
+that owns one of those spellings, or has no version to report, selects the rest:
+
+```csharp
+new ApplicationOptions
+{
+    StandardOptions = StandardOptions.Help | StandardOptions.Version,
+}
+```
+
+`StandardOptions.All` is the default. `InjectStandardOptions = false` remains the legacy off switch
+and forces `StandardOptions.None`. A spelling that is not injected is not special: it is parsed as
+an ordinary unknown option, with the usual diagnostic and suggestions. A host that declares its own
+option under one of those names keeps it either way.
+
 ## If you are coming from another CLI framework
 
 The day-to-day workflow stays familiar:
@@ -210,6 +228,15 @@ command is running cannot change that invocation's route or syntax.
 
 All packages target .NET 10 and have no runtime dependencies outside the BCL.
 
+Every package includes its README and a `.snupkg` symbol package, so a debugger can step into the
+framework rather than guess from a stack trace. `scripts/verify-pack.sh` is the release gate: it
+packs the solution into a temporary directory and refuses a release with a missing package, a
+package without its README, or a dependency on a project that was not packed.
+
+Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a
+shell menu. Pass `maxItems` to `AddCompletion` or set `CompletionService.MaxItems`; `0` means no
+limit.
+
 ## Project status
 
 The current version is `0.1.0-preview.1`. The engine is covered by unit, conformance, completion,
@@ -221,7 +248,8 @@ Current limitations:
 - fish and PowerShell completion scripts are preview;
 - `ICommandInvoker` provides the extension point for out-of-process execution, but no transport
   ships yet;
-- the JSON Schema for declaring descriptors outside .NET is not yet available.
+- the JSON Schema for declaring descriptors outside .NET is available in
+  [docs/schema](docs/schema/README.md); it covers the wire shape, not the runtime validation rules.
 
 ## Documentation
 
@@ -231,6 +259,7 @@ Current limitations:
 | [Architecture](docs/architecture.md) | Command data, catalog snapshots, and the execution pipeline. |
 | [Help output](docs/help-output.md) | Text and JSON help contracts. |
 | [Machine-readable output](docs/json-output.md) | The versioned `--json` envelope. |
+| [JSON Schema](docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Shell completion](docs/completion.md) | Installation, completion sources, and custom providers. |
 | [Plugins](docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
 | [Diagnostics](docs/diagnostics.md) | Stable diagnostic codes and their remedies. |

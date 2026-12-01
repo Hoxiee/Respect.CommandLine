@@ -9,6 +9,14 @@
 
   <ItemGroup>
     <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+
+    <!--
+      Directly, as well as through the engine: this package's public API exposes CompletionItem,
+      CompletionContext and the other model types, so a host that references only this package has
+      to restore the assembly that defines them. Listing it here is what makes that dependency
+      visible in the nuspec rather than arriving transitively and by accident.
+    -->
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
   </ItemGroup>
 
   <!--

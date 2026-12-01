@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -61,6 +62,49 @@ public sealed class MistypedSubcommandTests
         Assert.Contains("RCL1007", stderr.ToString());
         Assert.Contains("Unexpected argument 'two'", stderr.ToString());
     }
+
+    [Fact]
+    public async Task AMistypedRootCommandIsReportedExactlyOnce()
+    {
+        var (app, stdout, stderr) = Build();
+
+        var exit = await app.RunAsync(["devce"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+        Assert.Equal("", stdout.ToString());
+
+        // The router and the parser both see the same token. Only the router's diagnostic stays:
+        // it is the one that walked the tree and named the command's children in its suggestion.
+        var error = stderr.ToString();
+        Assert.Equal(1, Occurrences(error, DiagnosticCodes.UnknownCommand));
+        Assert.Contains("Unknown command 'devce'", error, StringComparison.Ordinal);
+        Assert.Contains("did you mean", error, StringComparison.Ordinal);
+        Assert.Contains("device", error, StringComparison.Ordinal);
+        Assert.DoesNotContain("is not a hearth command", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AMistypedRootCommandIsReportedExactlyOnceInTheJsonEnvelope()
+    {
+        var (app, stdout, _) = Build();
+
+        var exit = await app.RunAsync(["devce", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, exit);
+
+        using var document = JsonDocument.Parse(stdout.ToString());
+        var diagnostics = document.RootElement.GetProperty("diagnostics").EnumerateArray().ToList();
+        var unknown = diagnostics
+            .Where(diagnostic => diagnostic.GetProperty("code").GetString() == DiagnosticCodes.UnknownCommand)
+            .ToList();
+
+        var only = Assert.Single(unknown);
+        Assert.Equal("devce", only.GetProperty("target").GetString());
+        Assert.Equal("Error", only.GetProperty("severity").GetString());
+    }
+
+    private static int Occurrences(string text, string value)
+        => text.Split(value, StringSplitOptions.None).Length - 1;
 
     private static (CommandLineApplication App, StringWriter Stdout, StringWriter Stderr) Build()
     {

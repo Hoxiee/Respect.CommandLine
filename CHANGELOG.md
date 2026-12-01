@@ -10,6 +10,12 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **A mistyped root command is reported once, not twice.** The router saw `buld` and reported
+  `RCL1001` with the catalog's suggestions; the parser then saw the same token and reported the
+  same mistake again with its own wording. The application now keeps the router's diagnostic —
+  the one that walked the tree — and drops the parser's restatement when both name the same
+  target, so text output carries one line and `--json` carries one diagnostic. The parser itself
+  is unchanged, and the existing rule that `--version buld` still reports the miss is intact.
 - **A positional operand's `AllowedValues` is validated like an option's.** Only options had their
   closed set checked for duplicates, so `Argument(...).AllowedValues("x", "x")` — or two entries
   differing only in case — passed validation in silence while the same mistake on an option was an
@@ -87,6 +93,30 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Added
 
+- **`ApplicationOptions.StandardOptions`** selects which of `--help`, `--version`, `--json`, and
+  `--no-color` are injected. `All` is the default, so existing hosts are unchanged. A host that
+  already owns one of the spellings sets, for example, `Help | Version`; the unselected spelling is
+  then an ordinary unknown option with the parser's diagnostic and suggestions, not a framework
+  behaviour that fires anyway. `InjectStandardOptions = false` remains the legacy off switch and
+  forces `None` regardless of the selection.
+- **`CompletionService.MaxItems`**, and the matching optional `maxItems` parameter on
+  `AddCompletion`, bound how many candidates one answer may carry. The default is 1000; `0` or a
+  negative value means unlimited. A provider is host code and can return a catalogue of anything,
+  and the shell cannot say that half the menu was dropped, so the service truncates the finished
+  result — after provider items are requalified — at one layer rather than leaving each script to
+  guess.
+- **The release pack is now a checked gate.** `scripts/verify-pack.sh` packs the solution into a
+  temporary directory and fails if a package or symbol package is missing, if a nupkg lacks the
+  README it already ships, or if a nuspec references a project that was not packed. The completion
+  package now declares its direct `Respect.CommandLine.Abstractions` dependency in the nuspec
+  rather than relying on it arriving transitively through the engine. CI runs the script before
+  producing the release artifacts, and also parses the zsh completion script (both the embedded
+  template and a generated script) with `zsh -n`.
+- **The command descriptor has a published JSON Schema.** `docs/schema/command-descriptor.schema.json`
+  describes the exact `CommandModelJson` / `--help --json` shape, so a non-.NET host can read or
+  declare commands without guessing at camel-casing, enum spellings, or which members are
+  output-only. The schema is tested against a fully populated serialized descriptor; runtime
+  validation remains `DescriptorValidator`'s job.
 - **`ApplicationOptions.Help` — colour and section hiding for printed help.** Terminal help was a
   single uncoloured block with every reference section always present, so a host whose `--help` a
   person actually reads had a wall of text with no way to trim or highlight it. A host now sets

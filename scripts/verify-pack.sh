@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+#
+# Packs the solution and checks what a consumer would actually receive.
+#
+# The pack job is the last gate before a release, so it verifies the things a successful `dotnet
+# pack` does not: that every project produced a package, that the README made it into each one, and
+# that the dependency graph inside the nuspecs matches the projects that were packed. A missing
+# package or a dependency on something that was not produced fails a release rather than being
+# discovered after it.
+#
+# Usage:
+#   scripts/verify-pack.sh [extra dotnet pack arguments]
+#
+# Packages are written to a temporary directory and removed on exit. Nothing is published.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$repo_root"
+
+if ! command -v unzip >/dev/null 2>&1; then
+    echo "verify-pack: 'unzip' is required to inspect the packages." >&2
+    exit 1
+fi
+
+output="$(mktemp -d "${TMPDIR:-/tmp}/respect-pack.XXXXXX")"
+trap 'rm -rf "$output"' EXIT
+
+echo "verify-pack: packing into $output"
+
+# Restore the shipping projects only. The solution's samples and tests are not packable, and
+# restoring them would make this package-shape gate fail on a toolchain advisory that belongs to a
+# sample's PublishAot runtime pack — something the ordinary build/test jobs are the right place to
+# catch. `dotnet pack` still runs against the solution, so the exact release command is exercised.
+for project in \
+    src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj \
+    src/Respect.CommandLine/Respect.CommandLine.csproj \
+    src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj; do
+    dotnet restore "$project" --nologo "$@"
+done
+
+dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
+
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion)
+declare -A nupkg=()
+declare -A deps=()
+failures=0
+
+# One package and one symbol package per project. The [0-9] keeps
+# `Respect.CommandLine.*` from also matching `Respect.CommandLine.Abstractions.*`.
+for id in "${packages[@]}"; do
+    mapfile -t found < <(find "$output" -maxdepth 1 -type f -name "${id}.[0-9]*.nupkg" ! -name '*.snupkg' | sort)
+
+    if ((${#found[@]} != 1)); then
+        echo "verify-pack: expected exactly one ${id} package, found ${#found[@]}." >&2
+        failures=1
+        continue
+    fi
+
+    nupkg[$id]="${found[0]}"
+
+    mapfile -t symbols < <(find "$output" -maxdepth 1 -type f -name "${id}.[0-9]*.snupkg" | sort)
+
+    if ((${#symbols[@]} != 1)); then
+        echo "verify-pack: expected exactly one ${id} symbol package, found ${#symbols[@]}." >&2
+        failures=1
+    fi
+done
+
+for id in "${packages[@]}"; do
+    package="${nupkg[$id]:-}"
+
+    if [[ -z "$package" ]]; then
+        continue
+    fi
+
+    if ! unzip -p "$package" README.md >/dev/null 2>&1; then
+        echo "verify-pack: $id has no README.md at the package root." >&2
+        failures=1
+    fi
+
+    nuspec="$output/$id.nuspec"
+
+    if ! unzip -p "$package" '*.nuspec' > "$nuspec" 2>/dev/null; then
+        echo "verify-pack: $id has no nuspec." >&2
+        failures=1
+        continue
+    fi
+
+    # Direct project dependencies are exactly what a consumer's NuGet restore will see. Collect
+    # them so the graph can be checked against the packages that were actually produced.
+    dependency_ids="$(grep -o '<dependency id="[^"]*"' "$nuspec" | sed -E 's/.*id="([^"]*)"/\1/' || true)"
+    deps[$id]="$(printf '%s\n' "$dependency_ids" | tr '\n' ' ')"
+
+    for dependency in $dependency_ids; do
+        case "$dependency" in
+            Respect.CommandLine*)
+                if [[ " ${packages[*]} " != *" $dependency "* ]]; then
+                    echo "verify-pack: $id depends on $dependency, which is not packed." >&2
+                    failures=1
+                fi
+                ;;
+        esac
+    done
+done
+
+require_dependency() {
+    local from="$1" to="$2"
+
+    if [[ " ${deps[$from]:-} " != *" $to "* ]]; then
+        echo "verify-pack: $from must depend on $to." >&2
+        failures=1
+    fi
+}
+
+require_dependency Respect.CommandLine Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Completion Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Completion Respect.CommandLine
+
+if ((failures)); then
+    echo "verify-pack: FAILED" >&2
+    exit 1
+fi
+
+echo "verify-pack: 3 packages and 3 symbol packages verified."
