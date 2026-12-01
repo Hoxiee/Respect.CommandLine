@@ -258,9 +258,30 @@ public sealed class PluginTests
         }
         finally
         {
-            if (Directory.Exists(directory))
+            DeleteWhenUnloaded(directory);
+        }
+    }
+
+    /// <summary>Windows keeps a loaded assembly file locked until the collectible context is
+    /// collected; deleting immediately after Dispose is a race that Unix does not expose.</summary>
+    private static void DeleteWhenUnloaded(string directory)
+    {
+        for (var attempt = 0; attempt < 20 && Directory.Exists(directory); attempt++)
+        {
+            try
             {
                 Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 19)
+                {
+                    throw;
+                }
+
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                Thread.Sleep(50);
             }
         }
     }
