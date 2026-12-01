@@ -68,6 +68,11 @@ through `AddData`/`SetData`, and the framework decides where each goes: under `-
 redirected to standard error and standard output carries exactly one envelope. A handler that obeys
 this is reusable by a GUI shell, which is the reason for the rule.
 
+Interactive prompts are deliberately outside the command model. A descriptor says what a command
+accepts; whether a missing value is asked for, how a confirmation is rendered, and where the answer
+travels are host policy. That keeps a descriptor serializable and lets a terminal and a GUI host
+share the same command surface while implementing prompting differently.
+
 See [json-output.md](json-output.md) for the envelope, [plugins.md](plugins.md) for the optional
 loading boundary, [completion.md](completion.md) for the completion protocol, and
 [versioning.md](versioning.md) for compatibility promises.
