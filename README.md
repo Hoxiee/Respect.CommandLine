@@ -245,7 +245,6 @@ integration, and Native AOT build tests. It is not yet recommended for productio
 Current limitations:
 
 - the public API may change before 1.0;
-- fish and PowerShell completion scripts are preview; their generated scripts are syntax-checked in CI on Linux, but not exercised interactively;
 - fish and PowerShell completion scripts are preview; their generated scripts are parsed in CI (fish on Linux, PowerShell on Windows), but not exercised interactively;
 - `ICommandInvoker` provides the extension point for out-of-process execution, but no transport
   ships yet;
