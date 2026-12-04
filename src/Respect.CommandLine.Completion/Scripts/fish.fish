@@ -19,15 +19,26 @@ function __respect_completion_%FUNCTION%
     set -l trailer $out[-1]
     string match -q -- ':*' $trailer; or return 1
 
-    set -l fields (string split -m 1 \t -- (string sub -s 2 -- $trailer))
+    set -l fields (string split -m 2 \t -- (string sub -s 2 -- $trailer))
     set -l directive $fields[1]
     set -l pattern ''
+    set -l insertionPrefix ''
 
     test (count $fields) -gt 1; and set pattern $fields[2]
+    test (count $fields) -gt 2; and set insertionPrefix $fields[3]
     test (math "bitand $directive, 32") -ne 0; and return 1
 
     if test (count $out) -gt 1
-        printf '%s\n' $out[1..-2]
+        for item in $out[1..-2]
+            # The engine respells an abbreviated option canonically. Fish replaces the whole
+            # token, so put the literal head the user typed back in front of that value.
+            if test -n "$insertionPrefix"; and string match -q -- "*=*" $insertionPrefix; and string match -q -- "*=*" $item
+                set -l fields (string split -m 1 = -- $item)
+                printf '%s%s\n' $insertionPrefix $fields[2]
+            else
+                printf '%s\n' $item
+            end
+        end
     end
 
     # A path is completed against the value rather than the whole token: for `--output=/ho'
@@ -38,11 +49,17 @@ function __respect_completion_%FUNCTION%
     set -l current (commandline -ct)
     set -l value $current
     set -l stem ''
-    set -l split (string match -r '^(--[^=]+=)(.*)$' -- $current)
 
-    if test (count $split) -eq 3
-        set stem $split[2]
-        set value $split[3]
+    if test -n "$insertionPrefix"; and string match -q -- "$insertionPrefix*" $current
+        set stem $insertionPrefix
+        set value (string sub -s (math (string length -- $insertionPrefix) + 1) -- $current)
+    else
+        set -l split (string match -r '^(--[^=]+=)(.*)$' -- $current)
+
+        if test (count $split) -eq 3
+            set stem $split[2]
+            set value $split[3]
+        end
     end
 
     if test (math "bitand $directive, 1") -ne 0

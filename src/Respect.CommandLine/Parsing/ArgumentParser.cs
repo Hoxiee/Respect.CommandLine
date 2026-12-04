@@ -267,6 +267,7 @@ public static class ArgumentParser
 
             // An optional value must be attached (`--pager=always`), never taken from the next
             // argument: `--pager build` has to keep meaning the build command.
+            RequireMinimum(option, values, spelled, token.Index);
             Record(option, spelled, token.Index, negated: false, values.ToImmutable());
         }
 
@@ -280,10 +281,22 @@ public static class ArgumentParser
 
                 if (!syntax.TryResolveShort(letter, out var option))
                 {
+                    // A short option is ASCII, but the user can type any scalar. Reporting half of
+                    // a surrogate pair produces a string that is not valid UTF-16: it reaches the
+                    // terminal as a replacement character and can make a JSON envelope lie about
+                    // what was typed. Report the whole scalar, or escape an unpaired surrogate.
+                    var display = char.IsHighSurrogate(letter)
+                        && position + 1 < body.Length
+                        && char.IsLowSurrogate(body[position + 1])
+                            ? body.Substring(position, 2)
+                            : char.IsSurrogate(letter)
+                                ? $"\\u{(int)letter:X4}"
+                                : letter.ToString();
+
                     _diagnostics.Add(Diagnostic.Error(
                         DiagnosticCodes.UnknownOption,
-                        $"Unknown option '-{letter}'.",
-                        letter.ToString(),
+                        $"Unknown option '-{display}'.",
+                        display,
                         token.Index));
 
                     // The rest of the cluster is abandoned: without knowing whether the unknown
@@ -328,10 +341,41 @@ public static class ArgumentParser
                     TakeAdditionalValues(option, values);
                 }
 
+                RequireMinimum(option, values, spelled, token.Index);
                 Record(option, spelled, token.Index, negated: false, values.ToImmutable());
 
                 return;
             }
+        }
+
+        /// <summary>
+        /// Reports an occurrence that supplied fewer values than its arity requires.
+        /// </summary>
+        /// <remarks>
+        /// The parser collects values from an attached form, a following token, and the additional
+        /// tokens a variadic option may take. Each path can leave the occurrence short; checking
+        /// the final builder once means every spelling gets the same answer.
+        /// </remarks>
+        private void RequireMinimum(
+            OptionDescriptor option,
+            ImmutableArray<ParsedValue>.Builder values,
+            string spelled,
+            int tokenIndex)
+        {
+            var minimum = option.Arity.MinValues;
+
+            if (values.Count >= minimum)
+            {
+                return;
+            }
+
+            _diagnostics.Add(Diagnostic.Error(
+                DiagnosticCodes.MissingOptionValue,
+                minimum == 1
+                    ? $"Option '{spelled}' requires a value."
+                    : $"Option '{spelled}' requires at least {minimum} values; only {values.Count} were given.",
+                option.Name,
+                tokenIndex));
         }
 
         /// <summary>

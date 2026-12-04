@@ -15,16 +15,17 @@ namespace Respect.CommandLine;
 /// result itself.
 /// </para>
 /// <para>
-/// The two lanes are separate on purpose. <see cref="Write(string)"/> is prose for a person
-/// and is <em>suppressed</em> when <see cref="IsMachineReadable"/> is set, because the
-/// Command Line Interface Guidelines require that machine-readable output on standard output
-/// be parseable without filtering. <see cref="SetData"/> is the structured result and is the
-/// only thing that reaches standard output in machine mode.
+/// The two lanes are separate on purpose. <see cref="Write(string)"/> is prose for a person;
+/// when <see cref="IsMachineReadable"/> is set it is redirected to standard error rather than
+/// suppressed, because a pipeline that discards it can do so with <c>2&gt;/dev/null</c> while a
+/// person watching the same run still sees progress. <see cref="SetData"/> is the structured
+/// result and is the only thing that reaches standard output in machine mode.
 /// </para>
 /// <para>
-/// Anything a person needs to see regardless of mode is a diagnostic or an explicit
-/// <see cref="WriteError(string)"/>, both of which go to standard error and are never
-/// suppressed. That keeps <c>cmd --json 2>/dev/null</c> yielding clean, complete JSON while a
+/// Anything a person needs to see regardless of mode is an explicit
+/// <see cref="WriteError(string)"/>, which goes to standard error and is never suppressed.
+/// Diagnostics are recorded for the envelope in machine mode and rendered to standard error in
+/// prose mode. That keeps <c>cmd --json 2&gt;/dev/null</c> yielding clean, complete JSON while a
 /// person running the same command still sees what went wrong.
 /// </para>
 /// </remarks>
@@ -56,13 +57,14 @@ public interface IOutput
     int Width { get; }
 
     /// <summary>
-    /// Writes prose to standard output. Suppressed when <see cref="IsMachineReadable"/> is set.
+    /// Writes prose to standard output, or to standard error when
+    /// <see cref="IsMachineReadable"/> is set so that standard output carries only the envelope.
     /// </summary>
     /// <param name="text">The text to write.</param>
     void Write(string text);
 
     /// <summary>
-    /// Writes prose and a line terminator to standard output. Suppressed when
+    /// Writes prose and a line terminator to standard output, or to standard error when
     /// <see cref="IsMachineReadable"/> is set.
     /// </summary>
     /// <param name="text">The text to write.</param>
@@ -82,8 +84,9 @@ public interface IOutput
     /// <param name="diagnostic">The diagnostic.</param>
     /// <remarks>
     /// In prose mode this is formatted to standard error. In machine-readable mode it is
-    /// collected into the output envelope, and errors are additionally echoed to standard
-    /// error so that a person is never left without an explanation.
+    /// collected into the output envelope and not written to standard error; the envelope is
+    /// the one document a machine consumer reads, and duplicating it as prose invites a script
+    /// to parse the wrong stream.
     /// </remarks>
     void WriteDiagnostic(Diagnostic diagnostic);
 

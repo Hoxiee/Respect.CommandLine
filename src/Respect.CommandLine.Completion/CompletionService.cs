@@ -117,7 +117,12 @@ public sealed class CompletionService
             // The descriptor names a provider this host does not have. There is no channel to
             // report that during a keypress, and falling back to filenames would be a guess
             // dressed as an answer, so the honest result is nothing.
-            return Limit(result with { PendingProvider = null, PendingPrefix = string.Empty });
+            return Limit(result with
+            {
+                PendingProvider = null,
+                PendingPrefix = string.Empty,
+                InsertionPrefix = string.Empty,
+            });
         }
 
         var items = await AskAsync(provider, context, cancellationToken).ConfigureAwait(false);
@@ -132,6 +137,7 @@ public sealed class CompletionService
                 Items = CompletionEngine.Requalify(items.Value, result.PendingPrefix),
                 PendingProvider = null,
                 PendingPrefix = string.Empty,
+                InsertionPrefix = string.Empty,
             });
     }
 
@@ -148,14 +154,33 @@ public sealed class CompletionService
         ICompletionProvider provider, CompletionContext context, CancellationToken cancellationToken)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var timeout = ProviderTimeout > TimeSpan.Zero ? ProviderTimeout : TimeSpan.Zero;
 
-        deadline.CancelAfter(ProviderTimeout);
+        deadline.CancelAfter(timeout);
 
         try
         {
-            var items = await provider.GetItemsAsync(context, deadline.Token).ConfigureAwait(false);
+            var task = provider.GetItemsAsync(context, deadline.Token).AsTask();
+
+            // A provider that ignores the token would otherwise hang the keypress forever. Keep
+            // the abandoned task's eventual fault observed; the shell has already stopped caring.
+            _ = task.ContinueWith(
+                static completed => _ = completed.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+
+            // The token asks a cooperative provider to stop; it does not make a provider that
+            // ignores the token return. WaitAsync is the independent bound a shell keypress needs.
+            var items = await task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
 
             return items.IsDefault ? [] : items;
+        }
+        catch (TimeoutException)
+        {
+            // The provider is still running, but its answer is now too late to be useful. Observe
+            // a later fault so an abandoned task cannot become an unobserved exception.
+            return null;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

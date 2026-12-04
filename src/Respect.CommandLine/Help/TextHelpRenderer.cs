@@ -147,6 +147,35 @@ public sealed record TextHelpOptions
 
     /// <summary>Gets the default options: width 80, no colour, no section hidden.</summary>
     public static TextHelpOptions Default { get; } = new();
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// As with <see cref="HelpOptions"/>, the hidden-section array is compared element by element
+    /// rather than by the identity of its backing storage.
+    /// </remarks>
+    public bool Equals(TextHelpOptions? other)
+        => ReferenceEquals(this, other)
+            || (other is not null
+                && Layout == other.Layout
+                && Theme == other.Theme
+                && HeadingsEndWithColon == other.HeadingsEndWithColon
+                && HiddenSections.AsSpan().SequenceEqual(other.HiddenSections.AsSpan()));
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Layout);
+        hash.Add(Theme);
+        hash.Add(HeadingsEndWithColon);
+
+        foreach (var section in HiddenSections)
+        {
+            hash.Add(section);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>
@@ -194,7 +223,7 @@ public static class TextHelpRenderer
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
     public static string Render(HelpModel model)
-        => Render(model, TextHelpOptions.Default);
+        => RenderWithOptions(model, TextHelpOptions.Default);
 
     /// <summary>
     /// Renders a help model to text at a given width, without colour.
@@ -206,8 +235,8 @@ public static class TextHelpRenderer
     /// leading or trailing blank line, and exactly one trailing <c>\n</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
-    public static string Render(HelpModel model, HelpLayout? layout)
-        => Render(model, new TextHelpOptions { Layout = layout ?? HelpLayout.Default });
+    public static string Render(HelpModel model, HelpLayout? layout = null)
+        => RenderWithOptions(model, new TextHelpOptions { Layout = layout ?? HelpLayout.Default });
 
     /// <summary>
     /// Renders a help model to text.
@@ -222,7 +251,7 @@ public static class TextHelpRenderer
     /// leading or trailing blank line, and exactly one trailing <c>\n</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="model"/> is <see langword="null"/>.</exception>
-    public static string Render(HelpModel model, TextHelpOptions? options)
+    public static string RenderWithOptions(HelpModel model, TextHelpOptions? options)
     {
         ArgumentNullException.ThrowIfNull(model);
 

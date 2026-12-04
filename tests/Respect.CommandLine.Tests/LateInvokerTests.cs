@@ -69,6 +69,40 @@ public sealed class LateInvokerTests
         Assert.False(invoker.Called);
     }
 
+    [Fact]
+    public async Task DisposingTheRegistrationRemovesTheInvoker()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(
+        [
+            new CommandContribution
+            {
+                SourceId = "acme",
+                InvocationTarget = "outproc",
+                Descriptor = CommandBuilder.Create("acme.remote", "remote").Build(),
+            },
+        ]);
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            StandardOutput = stdout,
+            StandardError = stderr,
+            Terminal = TerminalCapabilities.Plain,
+        });
+        var invoker = new RecordingInvoker();
+        var registration = app.AddInvoker(invoker);
+
+        registration.Dispose();
+
+        var exit = await app.RunAsync(["remote"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.False(invoker.Called);
+        Assert.Contains(DiagnosticCodes.NoHandler, stderr.ToString());
+    }
+
     private sealed class RecordingInvoker : ICommandInvoker
     {
         public bool Called { get; private set; }

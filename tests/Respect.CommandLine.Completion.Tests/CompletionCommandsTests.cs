@@ -102,6 +102,17 @@ public sealed class CompletionCommandsTests
     }
 
     [Fact]
+    public async Task CompletionUsesTheEffectiveParserWithInjectedStandardOptions()
+    {
+        var (app, stdout, _) = Build();
+
+        await app.RunAsync(["completion", "complete", "--", "app --j"], Token);
+
+        var offered = CompletionProtocol.Read(stdout.ToString()).Items.Select(item => item.Value);
+        Assert.Contains("--json", offered);
+    }
+
+    [Fact]
     public async Task CompletingRespectsThePosition()
     {
         var (app, stdout, _) = Build();
@@ -158,6 +169,7 @@ public sealed class CompletionCommandsTests
 
         Assert.True(data.ContainsKey("filePattern"));
         Assert.Null(data["filePattern"]);
+        Assert.Equal(string.Empty, data["insertionPrefix"]!.GetValue<string>());
         Assert.Empty(data["command"]!.AsArray());
     }
 

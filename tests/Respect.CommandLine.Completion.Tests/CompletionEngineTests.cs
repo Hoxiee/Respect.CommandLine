@@ -367,6 +367,45 @@ public sealed class CompletionEngineTests
     }
 
     [Fact]
+    public async Task PosixlyCorrectStopsOfferingOptionsAfterAnOperand()
+    {
+        var request = await Request("app build wasm --");
+        var result = CompletionEngine.Complete(request with { Parser = new ParserOptions { PosixlyCorrect = true } });
+
+        Assert.DoesNotContain(result.Items, item => item.Value == "--output");
+    }
+
+    [Fact]
+    public async Task AnOptionLookingWordConsumedAsAValueIsNotTreatedAsPending()
+    {
+        // The parser consumes "--format" as the value of --output. Completion must not then ask
+        // for format's values as though the option were waiting for one.
+        var result = await Complete("app build --output --format ");
+
+        Assert.DoesNotContain(result.Items, item => item.Value == "json");
+    }
+
+    [Fact]
+    public async Task AShortOptionValueCarriesItsHeadForDirectiveCompletion()
+    {
+        var result = await Complete("app build -osr");
+
+        Assert.True(result.Directives.HasFlag(CompletionDirectives.Files));
+        Assert.Equal("-o", result.InsertionPrefix);
+    }
+
+    [Fact]
+    public async Task AnAbbreviatedAttachedValueKeepsTheTypedHeadForDirectiveCompletion()
+    {
+        var result = await Complete("app build --form=js");
+
+        // The candidate is respelled canonically for the user, but the shell still has to replace
+        // the literal word the user typed; those are two different prefixes.
+        Assert.Equal("--form=", result.InsertionPrefix);
+        Assert.Contains("--format=json", result.Items.Select(item => item.Value));
+    }
+
+    [Fact]
     public async Task AnAttachedValueAsksAboutTheValueAndSaysHowToSpellTheAnswer()
     {
         // `--branch=rel' completes `rel', but the token the shell replaces is all of it, so a

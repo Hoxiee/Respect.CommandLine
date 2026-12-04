@@ -99,6 +99,43 @@ public sealed class BashScriptTests
     }
 
     [Fact]
+    public async Task AnAbbreviatedOptionInsertsOnlyTheValueAfterTheEquals()
+    {
+        var result = await CompleteAsync("--format=json\n:8\t\t--form=\n", "stub build --form=js");
+
+        Assert.Equal(["json"], result.Candidates);
+    }
+
+    [Fact]
+    public async Task AShortOptionHeadIsPutBackInFrontOfTheCandidate()
+    {
+        var result = await CompleteAsync(":1\t\t-o\n", "stub build -os", directory =>
+            Directory.CreateDirectory(Path.Combine(directory, "src")));
+
+        Assert.Contains("-osrc", result.Candidates);
+    }
+
+    [Fact]
+    public async Task GlobMetacharactersInCandidatesAreNotExpandedByBash()
+    {
+        var result = await CompleteAsync("a[1].txt\n:8\n", "stub a", directory =>
+        {
+            File.WriteAllText(Path.Combine(directory, "a[1].txt"), "");
+            File.WriteAllText(Path.Combine(directory, "a1.txt"), "");
+        });
+
+        Assert.Contains("a[1].txt", result.Candidates);
+    }
+
+    [Fact]
+    public async Task AnOpeningQuoteIsClosedAroundTheCandidate()
+    {
+        var result = await CompleteAsync("build\tCompile.\n:8\n", "stub 'bu");
+
+        Assert.Equal(["'build'"], result.Candidates);
+    }
+
+    [Fact]
     public async Task AnErrorTrailerOffersNothingAndSaysSo()
     {
         // Nothing at all, rather than bash's habit of falling back to filenames.

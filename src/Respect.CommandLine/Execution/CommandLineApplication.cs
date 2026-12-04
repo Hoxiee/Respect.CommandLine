@@ -47,6 +47,7 @@ public sealed class CommandLineApplication
     };
 
     private readonly ParserOptions _parser;
+    private readonly object _invokerGate = new();
     private ImmutableArray<ICommandInvoker> _invokers;
 
     /// <summary>
@@ -80,6 +81,17 @@ public sealed class CommandLineApplication
     public ApplicationOptions Options { get; }
 
     /// <summary>
+    /// Gets the parser options actually used for this run: the host's options plus the framework's
+    /// injected globals and the resolved POSIX mode.
+    /// </summary>
+    /// <remarks>
+    /// Completion and other host-side helpers must use this rather than
+    /// <see cref="ApplicationOptions.Parser"/>; the two differ exactly where the framework adds a
+    /// standard option, and a completion that reads the raw declaration would not offer it.
+    /// </remarks>
+    public ParserOptions EffectiveParser => _parser;
+
+    /// <summary>
     /// Appends an invoker to this application's chain.
     /// </summary>
     /// <param name="invoker">The invoker to append.</param>
@@ -89,10 +101,20 @@ public sealed class CommandLineApplication
     /// their precedence: the in-process invoker installed by default stays first, and a transport
     /// answers only the invocation targets it declares.
     /// </remarks>
-    public void AddInvoker(ICommandInvoker invoker)
+    /// <returns>
+    /// A token that removes the invoker when disposed. Disposing more than once is harmless, and
+    /// the token must be held for as long as the plugin that supplied the invoker is loaded.
+    /// </returns>
+    public IDisposable AddInvoker(ICommandInvoker invoker)
     {
         ArgumentNullException.ThrowIfNull(invoker);
-        _invokers = _invokers.Add(invoker);
+
+        lock (_invokerGate)
+        {
+            _invokers = _invokers.Add(invoker);
+        }
+
+        return new InvokerRegistration(this, invoker);
     }
 
     /// <summary>Gets the handler registry the default in-process invoker resolves through.</summary>
@@ -149,9 +171,27 @@ public sealed class CommandLineApplication
         }
         catch (OperationCanceledException)
         {
-            output ??= new ConsoleOutput(
-                terminal, machineReadable: false, Options.StandardOutput, Options.StandardError);
-            output.WriteDiagnostic(Diagnostic.Error(
+            var reportInitial = output is null;
+
+            if (reportInitial)
+            {
+                // The run can be cancelled before routing has told us which command the line
+                // names. The root syntax is the most specific answer available then, and it is
+                // also the only one that matters for --json and --no-color: both are globals.
+                if (prescan.NoColor && OwnsGlobal(NoColorOption))
+                {
+                    terminal = terminal with { SupportsColor = false };
+                }
+
+                output = new ConsoleOutput(
+                    terminal,
+                    prescan.Json && OwnsGlobal(JsonOption),
+                    Options.StandardOutput,
+                    Options.StandardError);
+                Report(output, Options.InitialDiagnostics);
+            }
+
+            output!.WriteDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
 
             return Complete(output, [], null, ExitCodes.Cancelled);
@@ -177,6 +217,12 @@ public sealed class CommandLineApplication
         if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
         {
             var needsInitialReport = output is null;
+
+            if (needsInitialReport && prescan.NoColor && OwnsGlobal(NoColorOption))
+            {
+                terminal = terminal with { SupportsColor = false };
+            }
+
             var machineReadable = prescan.Json && OwnsGlobal(JsonOption);
             output ??= new ConsoleOutput(
                 terminal, machineReadable, Options.StandardOutput, Options.StandardError);
@@ -249,8 +295,18 @@ public sealed class CommandLineApplication
                     return Complete(output, [], null, ExitCodes.Success);
                 }
 
-                EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
-                return Complete(output, [], null, ExitCodes.UsageError);
+                // A line made only of valid global options names no command, but it is not a
+                // usage error: there is nothing the user got wrong and, until now, there was
+                // nothing to read either. An invalid option is still a usage error, and the
+                // route's own errors (an unknown command, for example) must not be swallowed.
+                if (route.HasErrors || rootParse.HasErrors)
+                {
+                    EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
+                    return Complete(output, [], null, ExitCodes.UsageError);
+                }
+
+                EmitHelp(output, rootRequest);
+                return Complete(output, [], null, ExitCodes.Success);
             }
 
             // A bare invocation is a request for help, not a mistake: full help, standard output,
@@ -486,6 +542,14 @@ public sealed class CommandLineApplication
     /// framework. A host alias, short name, generated negation, or command-local option therefore
     /// keeps its own meaning. The scan still lets help and machine-readable output affect failures
     /// that cannot be parsed successfully.
+    /// <para>
+    /// The scan is deliberately not value-aware: `--output --json` records a json candidate even
+    /// though the parser will consume the token as the output value. This is the documented
+    /// standard-token precedence that makes `--help` work on a command line that cannot be parsed;
+    /// a value that happens to be spelled like one of the four standard tokens therefore selects
+    /// the framework behaviour. Callers that need a literal value must use the attached form or
+    /// `--`.
+    /// </para>
     /// </remarks>
     private static StandardFlags Prescan(IReadOnlyList<string> arguments)
     {
@@ -648,7 +712,14 @@ public sealed class CommandLineApplication
 
     private ICommandInvoker? SelectInvoker(CatalogCommand command)
     {
-        foreach (var invoker in _invokers)
+        ImmutableArray<ICommandInvoker> invokers;
+
+        lock (_invokerGate)
+        {
+            invokers = _invokers;
+        }
+
+        foreach (var invoker in invokers)
         {
             if (invoker.CanInvoke(command.Id, command.InvocationTarget))
             {
@@ -694,7 +765,7 @@ public sealed class CommandLineApplication
             return;
         }
 
-        output.Write(TextHelpRenderer.Render(
+        output.Write(TextHelpRenderer.RenderWithOptions(
             HelpModel.For(request), Options.Help.Resolve(output.Width, output.SupportsColor)));
     }
 
@@ -797,5 +868,27 @@ public sealed class CommandLineApplication
         bool NoColor)
     {
         public bool Help => HelpLong || HelpShort;
+    }
+
+    /// <summary>
+    /// Removes a late invoker when the plugin that supplied it unloads.
+    /// </summary>
+    private sealed class InvokerRegistration(CommandLineApplication application, ICommandInvoker invoker)
+        : IDisposable
+    {
+        private int _released;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) != 0)
+            {
+                return;
+            }
+
+            lock (application._invokerGate)
+            {
+                application._invokers = application._invokers.Remove(invoker);
+            }
+        }
     }
 }

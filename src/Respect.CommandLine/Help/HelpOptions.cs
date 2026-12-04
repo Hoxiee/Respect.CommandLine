@@ -94,6 +94,36 @@ public sealed record HelpOptions
         HiddenSections = [HelpSectionId.ExitStatus, HelpSectionId.Environment, HelpSectionId.SeeAlso],
     };
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The generated record equality would compare the backing array of
+    /// <see cref="HiddenSections"/> by reference; two policies that hide the same sections are the
+    /// same policy, so the sequence is compared element by element.
+    /// </remarks>
+    public bool Equals(HelpOptions? other)
+        => ReferenceEquals(this, other)
+            || (other is not null
+                && ColorMode == other.ColorMode
+                && Theme == other.Theme
+                && HeadingsEndWithColon == other.HeadingsEndWithColon
+                && HiddenSections.AsSpan().SequenceEqual(other.HiddenSections.AsSpan()));
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(ColorMode);
+        hash.Add(Theme);
+        hash.Add(HeadingsEndWithColon);
+
+        foreach (var section in HiddenSections)
+        {
+            hash.Add(section);
+        }
+
+        return hash.ToHashCode();
+    }
+
     /// <summary>
     /// Resolves this policy against a run's actual width and colour capability into the options the
     /// renderer consumes.

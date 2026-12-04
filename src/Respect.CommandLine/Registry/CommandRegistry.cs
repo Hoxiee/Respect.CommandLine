@@ -217,10 +217,24 @@ public sealed class CommandRegistry
         }
         catch
         {
+            long rolledBack;
+
             lock (_gate)
             {
                 _providers.Remove(entry);
-                _ = Invalidated();
+                rolledBack = Invalidated();
+            }
+
+            // A listener earlier in the invocation list already saw the add. The rollback is a
+            // change too, so tell the listeners that remain; the original exception is the one
+            // the caller needs, and a listener that throws on the rollback must not replace it.
+            try
+            {
+                RaiseChanged(rolledBack);
+            }
+            catch
+            {
+                // Preserve the registration failure below.
             }
 
             throw;
@@ -336,7 +350,11 @@ public sealed class CommandRegistry
             // Discarded rather than cached if the registry moved on while providers were being
             // consulted. The caller still gets this catalog: it is internally consistent, which
             // is what it asked for, and it says which version it describes.
-            if (_version == version)
+            // A provider failure is deliberately not frozen into the snapshot cache: the provider
+            // promised the next catalog build would ask it again, and a cache hit would mean
+            // there is no next build until somebody calls Invalidate(). Successful providers in
+            // the same catalog are still cached by their own ProviderEntry.
+            if (_version == version && failures.Count == 0)
             {
                 _catalog = catalog;
             }
@@ -411,7 +429,9 @@ public sealed class CommandRegistry
     /// </summary>
     private sealed class ProviderEntry(ICommandProvider provider)
     {
+        private readonly object _gate = new();
         private ImmutableArray<CommandContribution> _materialized;
+        private long _generation;
 
         /// <summary>
         /// Materializes this provider's commands, or explains why there are none.
@@ -423,7 +443,14 @@ public sealed class CommandRegistry
             List<Diagnostic> failures,
             CancellationToken cancellationToken)
         {
-            var cached = _materialized;
+            ImmutableArray<CommandContribution> cached;
+            long generation;
+
+            lock (_gate)
+            {
+                cached = _materialized;
+                generation = _generation;
+            }
 
             if (!cached.IsDefault)
             {
@@ -449,7 +476,17 @@ public sealed class CommandRegistry
                 }
 
                 var result = attributed.ToImmutable();
-                _materialized = result;
+
+                // Invalidate() may have run while the provider was being awaited. Its generation
+                // is the promise that this result describes the state the next build wants; a
+                // result produced for the old state must not repopulate the cache after a reset.
+                lock (_gate)
+                {
+                    if (_generation == generation)
+                    {
+                        _materialized = result;
+                    }
+                }
 
                 return result;
             }
@@ -497,7 +534,14 @@ public sealed class CommandRegistry
             }
         }
 
-        public void Reset() => _materialized = default;
+        public void Reset()
+        {
+            lock (_gate)
+            {
+                _generation++;
+                _materialized = default;
+            }
+        }
     }
 
     /// <summary>

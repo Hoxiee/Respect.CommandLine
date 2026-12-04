@@ -434,15 +434,53 @@ public sealed class CommandRegistryTests
 
         Assert.True((await registry.GetCatalogAsync(TestContext.Current.CancellationToken)).HasErrors);
 
-        // The failure is not remembered, so a transient one — a half-written file, an unreachable
-        // manifest — does not amputate the plugin for the lifetime of the process. Only the
-        // version-based snapshot cache stands between here and a second attempt.
-        registry.Invalidate();
-
+        // A failed provider is not frozen into the snapshot cache. The registry version has not
+        // changed, but the next call must still ask the provider again so a transient failure —
+        // a half-written file, an unreachable manifest — does not amputate the plugin for the
+        // lifetime of the process. No Invalidate() is needed to make that happen.
         var catalog = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
 
         Assert.Equal("greet", Assert.Single(catalog.Roots).Name);
         Assert.Empty(catalog.Diagnostics);
+    }
+
+    [Fact]
+    public async Task InvalidateDuringAProviderCallIsNotOverwrittenByTheLateResult()
+    {
+        var calls = 0;
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new StubProvider("slow")
+        {
+            Behaviour = async _ =>
+            {
+                if (Interlocked.Increment(ref calls) == 1)
+                {
+                    started.SetResult();
+                    await release.Task;
+                    return [Command("slow.old", "old")];
+                }
+
+                return [Command("slow.fresh", "fresh")];
+            },
+        };
+        var registry = new CommandRegistry();
+        using var token = registry.RegisterSource(provider);
+
+        var first = registry.GetCatalogAsync(TestContext.Current.CancellationToken).AsTask();
+        await started.Task;
+
+        // The build that is in flight was started for the old state. Its completion must not
+        // repopulate the provider cache after the reset, or the next snapshot would silently keep
+        // the old command set and the provider would never be asked again.
+        registry.Invalidate();
+        release.SetResult();
+        await first;
+
+        var catalog = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, calls);
+        Assert.Equal("fresh", Assert.Single(catalog.Roots).Name);
     }
 
     [Fact]

@@ -438,9 +438,9 @@ public sealed record HelpModel
         AddIfAny(sections, Prose("DESCRIPTION", HelpSectionId.Description, Description(command)));
         AddIfAny(sections, Definitions("COMMANDS", HelpSectionId.Commands, Subcommands(request)));
         AddIfAny(sections, Definitions("ARGUMENTS", HelpSectionId.Arguments, Arguments(command)));
-        AddIfAny(sections, Definitions("OPTIONS", HelpSectionId.Options, Options(command.Options, request.IncludeHidden)));
+        AddIfAny(sections, Definitions("OPTIONS", HelpSectionId.Options, Options(command.Options, request.IncludeHidden, request.Syntax)));
         AddIfAny(sections, Definitions(
-            "GLOBAL OPTIONS", HelpSectionId.GlobalOptions, Options(request.Syntax.GlobalOptions, request.IncludeHidden)));
+            "GLOBAL OPTIONS", HelpSectionId.GlobalOptions, Options(request.Syntax.GlobalOptions, request.IncludeHidden, request.Syntax)));
         AddIfAny(sections, Definitions("ENVIRONMENT", HelpSectionId.Environment, Environment(request)));
         AddIfAny(sections, Definitions("EXAMPLES", HelpSectionId.Examples, Examples(command)));
         sections.Add(Definitions("EXIT STATUS", HelpSectionId.ExitStatus, ExitStatus()));
@@ -665,7 +665,8 @@ public sealed record HelpModel
 
     private static ImmutableArray<HelpEntry> Options(
         ImmutableArray<OptionDescriptor> options,
-        bool includeHidden)
+        bool includeHidden,
+        CommandSyntax syntax)
     {
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(options.Length);
 
@@ -716,8 +717,14 @@ public sealed record HelpModel
 
             entries.Add(new HelpEntry
             {
-                Term = OptionTerm(option),
+                Term = OptionTerm(option, syntax),
+
+                // A short form belongs in the table only if the parser actually resolves it to
+                // this declaration. A host's earlier `-h` or a command-local generated negation
+                // can own the spelling while the global that lost it is still in the effective
+                // set; printing it would teach the user a spelling that runs something else.
                 ShortForm = option.Short is { } shortName
+                    && ReferenceEquals(syntax.ResolveShort(shortName), option)
                     ? "-" + shortName.ToString(CultureInfo.InvariantCulture)
                     : null,
                 Summary = option.Summary,
@@ -793,9 +800,15 @@ public sealed record HelpModel
 
     // ---- Terms ---------------------------------------------------------------------------
 
-    private static string OptionTerm(OptionDescriptor option)
+    private static string OptionTerm(OptionDescriptor option, CommandSyntax syntax)
     {
-        var name = option.SupportsNegation ? "--[no-]" + option.Name : "--" + option.Name;
+        var negated = option.SupportsNegation
+            ? syntax.ResolveLong(option.GetNegatedName(), allowAbbreviation: false)
+            : default;
+        var hasNegation = option.SupportsNegation
+            && ReferenceEquals(negated.Option, option)
+            && negated.Negated;
+        var name = hasNegation ? "--[no-]" + option.Name : "--" + option.Name;
 
         return name + ValueSuffix(option, attached: true);
     }

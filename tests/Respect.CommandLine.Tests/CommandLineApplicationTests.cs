@@ -40,6 +40,46 @@ public sealed class CommandLineApplicationTests
     }
 
     [Fact]
+    public async Task ValidOptionsWithoutACommandShowRootHelp()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--no-color"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+        Assert.Contains("build", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task AValidSeparatorWithoutACommandShowsRootHelp()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+        Assert.Contains("build", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task JsonWithoutACommandProducesAHelpEnvelope()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+
+        var exit = await app.RunAsync(["--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal("", stderr.ToString());
+
+        var json = JsonNode.Parse(stdout.ToString().Trim())?.AsObject();
+        Assert.Equal("Success", (string?)json?["status"]);
+        Assert.Null(json?["commandId"]);
+        Assert.NotNull(json?["data"]);
+    }
+
+    [Fact]
     public async Task AnUnknownCommandReportsUsageOnStderrAndNothingOnStdout()
     {
         var (app, stdout, stderr, _) = BuildAcme();
@@ -397,6 +437,44 @@ public sealed class CommandLineApplicationTests
         Assert.Contains("RCL3003", stderr.ToString());
     }
 
+    [Fact]
+    public async Task CancellationDuringTheCatalogBuildStillWritesTheJsonEnvelope()
+    {
+        var registry = new CommandRegistry();
+        registry.RegisterSource(new StubProvider("slow")
+        {
+            Behaviour = async cancellationToken =>
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+                return [];
+            },
+        });
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            StandardOutput = stdout,
+            StandardError = stderr,
+            Terminal = TerminalCapabilities.Plain,
+            HandleConsoleCancellation = false,
+        });
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+
+        var exit = await app.RunAsync(["--json"], cts.Token);
+
+        Assert.Equal(ExitCodes.Cancelled, exit);
+        Assert.Equal("", stderr.ToString());
+
+        var json = JsonNode.Parse(stdout.ToString().Trim())?.AsObject();
+        Assert.Equal("Cancelled", (string?)json?["status"]);
+        Assert.Contains(
+            json?["diagnostics"]?.AsArray() ?? [],
+            diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.Cancelled);
+    }
+
     // ---- Catalog trouble -------------------------------------------------------------------
 
     [Fact]
@@ -474,6 +552,20 @@ public sealed class CommandLineApplicationTests
         Assert.Equal(0, exit);
         Assert.Contains("RCL2003", stderr.ToString());
         Assert.Contains("acme 1.2.3", stdout.ToString());
+    }
+
+    [Fact]
+    public async Task NoColorAppliesWhenCatalogErrorsStopTheRunBeforeRouting()
+    {
+        var (app, _, stderr, _) = BuildAcme(
+            failOnCatalogErrors: true,
+            initialDiagnostics: [Diagnostic.Error("ACME1001", "the plugin is broken")],
+            terminal: new TerminalCapabilities { SupportsColor = true, IsInteractive = true });
+
+        var exit = await app.RunAsync(["--no-color"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.ConfigurationError, exit);
+        Assert.DoesNotContain("\u001b", stderr.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -805,6 +897,25 @@ public sealed class CommandLineApplicationTests
     }
 
     [Fact]
+    public async Task HelpDoesNotAdvertiseAShortFormOwnedByAnotherOption()
+    {
+        var option = new OptionDescriptor
+        {
+            Name = "header",
+            Short = 'h',
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.String,
+        };
+        var (app, stdout, _, _) = BuildAcme(globalOptions: [option]);
+
+        var exit = await app.RunAsync(["--help"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Contains("-h, --header", stdout.ToString());
+        Assert.DoesNotContain("-h, --help", stdout.ToString());
+    }
+
+    [Fact]
     public async Task AHostGeneratedNegationOwnsNoColor()
     {
         var option = new OptionDescriptor { Name = "color", SupportsNegation = true };
@@ -880,7 +991,8 @@ public sealed class CommandLineApplicationTests
             IReadOnlyList<Diagnostic>? initialDiagnostics = null,
             bool injectStandardOptions = true,
             IReadOnlyList<OptionDescriptor>? globalOptions = null,
-            IReadOnlyList<OptionDescriptor>? buildOptions = null)
+            IReadOnlyList<OptionDescriptor>? buildOptions = null,
+            TerminalCapabilities? terminal = null)
     {
         var registry = new CommandRegistry(new CommandRegistryOptions { ConflictPolicy = conflicts });
 
@@ -910,7 +1022,7 @@ public sealed class CommandLineApplicationTests
         {
             Name = "acme",
             Version = "1.2.3",
-            Terminal = new TerminalCapabilities { Width = 80 },
+            Terminal = terminal ?? new TerminalCapabilities { Width = 80 },
             StandardOutput = stdout,
             StandardError = stderr,
             HandleConsoleCancellation = false,

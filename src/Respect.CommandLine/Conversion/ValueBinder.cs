@@ -245,7 +245,13 @@ public static class ValueBinder
                 return;
             }
 
-            if (parsed.Values.IsEmpty)
+            // A non-repeatable option's last occurrence wins, the same rule the flag path applies
+            // through IsNegated and the rule ParserOptions.StrictRepeats documents. Accumulating
+            // every occurrence here would make `--output a --output b` bind `a`, silently ignoring
+            // the override the user typed second.
+            var supplied = option.Repeatable ? parsed.Values : parsed.Last.Values;
+
+            if (supplied.IsEmpty)
             {
                 // An optional value, stated but left unstated: `--pager` with no WHEN. The declared
                 // default answers "what value does this option have when its value is not given",
@@ -259,9 +265,9 @@ public static class ValueBinder
                 return;
             }
 
-            var values = ImmutableArray.CreateBuilder<object?>(parsed.Values.Length);
+            var values = ImmutableArray.CreateBuilder<object?>(supplied.Length);
 
-            foreach (var value in parsed.Values)
+            foreach (var value in supplied)
             {
                 if (TryConvertOne(option.Name, option.ValueType, option.AllowedValues, value.Text,
                         ValueSource.CommandLine, origin: null, value.TokenIndex, out var converted))

@@ -63,10 +63,20 @@ public static class CompletionProtocol
         writer.Write(':');
         writer.Write(((int)result.Directives).ToString(CultureInfo.InvariantCulture));
 
-        if (result.FilePattern is { Length: > 0 } pattern)
+        if (result.FilePattern is { Length: > 0 } || result.InsertionPrefix is { Length: > 0 })
         {
             writer.Write('\t');
-            writer.Write(Flatten(pattern));
+
+            if (result.FilePattern is { Length: > 0 } filePattern)
+            {
+                writer.Write(Flatten(filePattern));
+            }
+
+            if (result.InsertionPrefix is { Length: > 0 } insertionPrefix)
+            {
+                writer.Write('\t');
+                writer.Write(Flatten(insertionPrefix));
+            }
         }
 
         writer.Write('\n');
@@ -107,6 +117,20 @@ public static class CompletionProtocol
         var items = ImmutableArray.CreateBuilder<CompletionItem>();
         var directives = CompletionDirectives.Error;
         string? pattern = null;
+        string? insertionPrefix = null;
+
+        // The trailer is the last non-empty line, not every line beginning with a colon: a
+        // candidate value may legitimately start with one, and treating it as a trailer would
+        // make the documented round-trip lossy.
+        var lastContent = -1;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].TrimEnd('\r').Length > 0)
+            {
+                lastContent = i;
+            }
+        }
 
         for (var i = 0; i < lines.Length; i++)
         {
@@ -117,7 +141,7 @@ public static class CompletionProtocol
                 continue;
             }
 
-            if (line[0] == ':')
+            if (i == lastContent && line[0] == ':')
             {
                 var trailer = line[1..].Split('\t');
 
@@ -125,6 +149,7 @@ public static class CompletionProtocol
                 {
                     directives = (CompletionDirectives)bits;
                     pattern = trailer.Length > 1 && trailer[1].Length > 0 ? trailer[1] : null;
+                    insertionPrefix = trailer.Length > 2 && trailer[2].Length > 0 ? trailer[2] : null;
                 }
 
                 continue;
@@ -142,6 +167,7 @@ public static class CompletionProtocol
             Items = items.ToImmutable(),
             Directives = directives,
             FilePattern = pattern,
+            InsertionPrefix = insertionPrefix ?? string.Empty,
         };
     }
 

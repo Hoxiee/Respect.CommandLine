@@ -9,7 +9,7 @@
 _respect_completion_%FUNCTION%()
 {
     local -a out values display args
-    local line trailer directive pattern item value
+    local line trailer directive pattern insertionPrefix item value
     local -i width=0
 
     # zsh hands over the buffer and the cursor, so the line arrives without having to be
@@ -25,10 +25,16 @@ _respect_completion_%FUNCTION%()
     out=($out[1,-2])
     directive=${trailer#:}
     pattern=
+    insertionPrefix=
 
     if [[ $directive == *$'\t'* ]]; then
         pattern=${directive#*$'\t'}
         directive=${directive%%$'\t'*}
+
+        if [[ $pattern == *$'\t'* ]]; then
+            insertionPrefix=${pattern#*$'\t'}
+            pattern=${pattern%%$'\t'*}
+        fi
     fi
 
     (( directive & 32 )) && return 1
@@ -41,11 +47,21 @@ _respect_completion_%FUNCTION%()
     # character in the values a provider can return.
     for item in $out; do
         value=${item%%$'\t'*}
+
+        if [[ -n $insertionPrefix && $insertionPrefix == *=* && $value == *=* ]]; then
+            value=${value#*=}
+        fi
+
         (( ${#value} > width )) && width=${#value}
     done
 
     for item in $out; do
         value=${item%%$'\t'*}
+
+        if [[ -n $insertionPrefix && $insertionPrefix == *=* && $value == *=* ]]; then
+            value=${value#*=}
+        fi
+
         values+=("$value")
 
         if [[ $item == *$'\t'* ]]; then
@@ -62,10 +78,17 @@ _respect_completion_%FUNCTION%()
 
     (( $#values )) && compadd $args -d display -- $values
 
-    # A path is completed against the value, not the whole word: without this, "--output=/ho"
-    # is matched against files whose names begin with "--output=". compset comes after the
-    # candidates above, which are spelled in full and matched against the untouched word.
-    (( directive & 3 )) && compset -P '*='
+    # A directive-produced candidate is matched against the value, not the whole word: without
+    # this, "--output=/ho" and "-o/ho" are matched against files whose names begin with the
+    # option head. The engine sends the literal head because it is the only layer that knows a
+    # short bundle's value-taking letter or an abbreviation's typed spelling.
+    if (( directive & 7 )); then
+        if [[ -n $insertionPrefix ]]; then
+            compset -P "${(b)insertionPrefix}"
+        else
+            compset -P '*='
+        fi
+    fi
 
     if (( directive & 1 )); then
         if [[ -n $pattern ]]; then

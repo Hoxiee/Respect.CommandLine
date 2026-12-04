@@ -110,6 +110,22 @@ public sealed class CompletionServiceTests
     }
 
     [Fact]
+    public async Task AProviderThatIgnoresTheDeadlineIsStillAbandoned()
+    {
+        // A provider can return a task that never observes the token. The shell cannot wait for a
+        // cancellation it cannot deliver, so the service needs its own deadline rather than only
+        // passing one through.
+        var service = new CompletionService([new StubbornProvider("branches")])
+        {
+            ProviderTimeout = TimeSpan.FromMilliseconds(20),
+        };
+
+        var result = await service.CompleteAsync(await Request("app build --branch "), Token);
+
+        Assert.True(result.Directives.HasFlag(CompletionDirectives.Error));
+    }
+
+    [Fact]
     public async Task AProviderAnswerLargerThanTheCapIsTruncatedAtTheCap()
     {
         // A provider is host code and can answer with a catalogue of anything. The shell has no
@@ -267,6 +283,19 @@ public sealed class CompletionServiceTests
             CompletionContext context, CancellationToken cancellationToken)
         {
             await Task.Delay(Timeout.Infinite, cancellationToken);
+
+            return [];
+        }
+    }
+
+    private sealed class StubbornProvider(string name) : ICompletionProvider
+    {
+        public string Name { get; } = name;
+
+        public async ValueTask<ImmutableArray<CompletionItem>> GetItemsAsync(
+            CompletionContext context, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, CancellationToken.None);
 
             return [];
         }

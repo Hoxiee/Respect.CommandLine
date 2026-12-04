@@ -162,6 +162,17 @@ public sealed record CompletionResult
     /// </remarks>
     public string PendingPrefix { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Gets the literal prefix a shell has to put in front of a directive-produced candidate,
+    /// such as the <c>-o</c> in <c>-osrc</c> or the <c>--output=</c> in <c>--output=src</c>.
+    /// </summary>
+    /// <remarks>
+    /// Directives such as <see cref="CompletionDirectives.Files"/> ask the shell for candidates
+    /// rather than receiving them from the engine, so the shell must know which part of the
+    /// current word is the option head. Empty when the current word is the whole value.
+    /// </remarks>
+    public string InsertionPrefix { get; init; } = string.Empty;
+
     /// <summary>Gets the command the word belongs to, as a path from the root.</summary>
     public ImmutableArray<string> CommandPath { get; init; } = [];
 

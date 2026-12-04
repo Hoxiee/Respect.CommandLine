@@ -100,9 +100,11 @@ $ acme build src/App.csproj -j 4
 Building src/App.csproj with 4 jobs.
 
 $ acme build --help
-Usage: acme build [options] PROJECT
+USAGE
+  acme build [OPTIONS] <PROJECT>
 
-Compile a project.
+DESCRIPTION
+  Compile a project.
 
 $ acme build src/App.csproj -j nope
 error RCL1006: Invalid value for 'jobs': 'nope' is not a whole number.
@@ -131,8 +133,9 @@ new ApplicationOptions
 
 `StandardOptions.All` is the default. `InjectStandardOptions = false` remains the legacy off switch
 and forces `StandardOptions.None`. A spelling that is not injected is not special: it is parsed as
-an ordinary unknown option, with the usual diagnostic and suggestions. A host that declares its own
-option under one of those names keeps it either way.
+an ordinary unknown option, with the usual diagnostic and suggestions. A host global option under
+one of those names keeps it either way. At the command level, `help` and `version` remain reserved;
+`json` and `no-color` can be declared locally and then shadow the global spelling.
 
 ## If you are coming from another CLI framework
 

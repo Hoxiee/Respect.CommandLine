@@ -81,7 +81,7 @@ public static class CompletionApplicationExtensions
 
         application.Handlers.Add(
             CompletionCommands.CompleteId,
-            new CompletionCommands.CompleteHandler(application.Registry, application.Options.Parser, service));
+            new CompletionCommands.CompleteHandler(application.Registry, application.EffectiveParser, service));
 
         return application;
     }

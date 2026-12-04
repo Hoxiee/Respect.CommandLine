@@ -128,6 +128,18 @@ public sealed class ValueBinderTests
     }
 
     [Fact]
+    public void ARepeatedNonRepeatableValueOptionBindsItsLastValue()
+    {
+        // The parser records every occurrence so a host can inspect them, but the value that
+        // reaches the command is the last one: that is what makes `--jobs 2` after an alias or a
+        // configuration preset an override rather than a silent no-op.
+        var values = Bind(PlainJobs(), "--jobs 1 --jobs 2").Values;
+
+        Assert.Equal(2, values.GetValue<int>("jobs"));
+        Assert.Equal(2, values.GetOccurrenceCount("jobs"));
+    }
+
+    [Fact]
     public void ARepeatedShortFlagCounts()
     {
         var values = Bind(Verbose(), "-vvv").Values;

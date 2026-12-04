@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -61,6 +62,37 @@ public sealed class DescriptorSerializationTests
             new CommandDescriptor { Id = new CommandId("acme.build"), Name = "build" });
 
         Assert.Contains("\"id\":\"acme.build\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void CommandIdRoundTripsAsADictionaryPropertyName()
+    {
+        var options = new JsonSerializerOptions();
+        options.Converters.Add(new CommandIdJsonConverter());
+
+        var json = JsonSerializer.Serialize(
+            new Dictionary<CommandId, string> { [new CommandId("acme.build")] = "build" },
+            options);
+        var restored = JsonSerializer.Deserialize<Dictionary<CommandId, string>>(json, options);
+
+        Assert.Equal("build", restored![new CommandId("acme.build")]);
+    }
+
+    [Fact]
+    public void ACommandContributionRoundTripsThroughTheDocumentedMetadata()
+    {
+        var original = new CommandContribution
+        {
+            Descriptor = new CommandDescriptor { Id = new CommandId("acme.build"), Name = "build" },
+            SourceId = "acme",
+            ParentPath = ["root"],
+            Priority = 42,
+        };
+
+        var json = JsonSerializer.Serialize(original, CommandModelJson.ContributionTypeInfo);
+        var restored = JsonSerializer.Deserialize(json, CommandModelJson.ContributionTypeInfo);
+
+        Assert.Equal(original, restored);
     }
 
     [Fact]

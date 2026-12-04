@@ -53,6 +53,34 @@ public sealed class TextHelpRendererTests
     }
 
     [Fact]
+    public void ANullLayoutMeansTheDefaultLayout()
+    {
+        var rendered = TextHelpRenderer.Render(ModelFor(Leaf()), null);
+
+        Assert.Equal(TextHelpRenderer.Render(ModelFor(Leaf())), rendered);
+    }
+
+    [Fact]
+    public void HelpPoliciesCompareTheirHiddenSectionSequences()
+    {
+        var first = new HelpOptions { HiddenSections = [HelpSectionId.ExitStatus, HelpSectionId.Environment] };
+        var second = new HelpOptions { HiddenSections = [HelpSectionId.ExitStatus, HelpSectionId.Environment] };
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+    }
+
+    [Fact]
+    public void TextHelpOptionsCompareTheirHiddenSectionSequences()
+    {
+        var first = new TextHelpOptions { HiddenSections = [HelpSectionId.ExitStatus] };
+        var second = new TextHelpOptions { HiddenSections = [HelpSectionId.ExitStatus] };
+
+        Assert.Equal(first, second);
+        Assert.Equal(first.GetHashCode(), second.GetHashCode());
+    }
+
+    [Fact]
     public void NoLineCarriesTrailingWhitespace()
     {
         NoTrailingWhitespace(TextHelpRenderer.Render(ModelFor(Leaf())));
@@ -138,8 +166,8 @@ public sealed class TextHelpRendererTests
         var model = ModelFor(Leaf(), globals: Json());
 
         var plain = TextHelpRenderer.Render(model);
-        var none = TextHelpRenderer.Render(model, new TextHelpOptions { Theme = HelpTheme.None });
-        var justLayout = TextHelpRenderer.Render(model, new TextHelpOptions());
+        var none = TextHelpRenderer.RenderWithOptions(model, new TextHelpOptions { Theme = HelpTheme.None });
+        var justLayout = TextHelpRenderer.RenderWithOptions(model, new TextHelpOptions());
 
         Assert.Equal(plain, none);
         Assert.Equal(plain, justLayout);
@@ -149,7 +177,7 @@ public sealed class TextHelpRendererTests
     [Fact]
     public void TheDefaultThemeWrapsHeadingsAndTermsInAnsi()
     {
-        var rendered = TextHelpRenderer.Render(
+        var rendered = TextHelpRenderer.RenderWithOptions(
             ModelFor(Leaf(), globals: Json()),
             new TextHelpOptions { Theme = HelpTheme.Default });
 
@@ -166,8 +194,8 @@ public sealed class TextHelpRendererTests
         foreach (var width in new[] { 20, 33, 40, 71, 80 })
         {
             var layout = new HelpLayout { Width = width };
-            var plain = TextHelpRenderer.Render(model, new TextHelpOptions { Layout = layout });
-            var coloured = TextHelpRenderer.Render(
+            var plain = TextHelpRenderer.RenderWithOptions(model, new TextHelpOptions { Layout = layout });
+            var coloured = TextHelpRenderer.RenderWithOptions(
                 model,
                 new TextHelpOptions { Layout = layout, Theme = HelpTheme.Default });
 
@@ -178,7 +206,7 @@ public sealed class TextHelpRendererTests
     [Fact]
     public void ColouredOutputKeepsTheWhitespaceAndNewlineInvariants()
     {
-        var coloured = TextHelpRenderer.Render(
+        var coloured = TextHelpRenderer.RenderWithOptions(
             ModelFor(Leaf(), globals: Json()),
             new TextHelpOptions { Theme = HelpTheme.Default });
 
@@ -191,7 +219,7 @@ public sealed class TextHelpRendererTests
     {
         var model = ModelFor(Leaf(), globals: Json());
 
-        var rendered = TextHelpRenderer.Render(
+        var rendered = TextHelpRenderer.RenderWithOptions(
             model,
             new TextHelpOptions { HiddenSections = [HelpSectionId.ExitStatus] });
 
@@ -208,7 +236,7 @@ public sealed class TextHelpRendererTests
     [Fact]
     public void HidingSeveralSectionsRemovesEachHeading()
     {
-        var rendered = TextHelpRenderer.Render(
+        var rendered = TextHelpRenderer.RenderWithOptions(
             ModelFor(Leaf(), globals: Json()),
             new TextHelpOptions
             {
@@ -228,7 +256,7 @@ public sealed class TextHelpRendererTests
         var model = ModelFor(Leaf(), globals: Json());
 
         var plain = TextHelpRenderer.Render(model);
-        var withColon = TextHelpRenderer.Render(model, new TextHelpOptions { HeadingsEndWithColon = true });
+        var withColon = TextHelpRenderer.RenderWithOptions(model, new TextHelpOptions { HeadingsEndWithColon = true });
 
         // The default leaves headings bare; the flag appends a colon to each, on the heading's own
         // line, so no column measurement shifts.
@@ -243,7 +271,7 @@ public sealed class TextHelpRendererTests
     [Fact]
     public void HeadingColonSurvivesUnderColourAsOneStyledToken()
     {
-        var withColon = TextHelpRenderer.Render(
+        var withColon = TextHelpRenderer.RenderWithOptions(
             ModelFor(Leaf(), globals: Json()),
             new TextHelpOptions { Theme = HelpTheme.Default, HeadingsEndWithColon = true });
 

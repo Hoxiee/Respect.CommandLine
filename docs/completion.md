@@ -105,8 +105,11 @@ clean	Delete build output.
 ```
 
 Each candidate is `value<TAB>description`. The final line is `:<directive-bits>`, optionally with a
-file pattern after another tab. A missing or invalid trailer means `Error`, and the shell does
-nothing rather than using a partial list.
+file pattern after a tab and, after a second tab, the literal option head the shell must put in
+front of a directive-produced candidate (`-o`, `--output=`). Empty middle fields are significant:
+a missing pattern with a present insertion prefix is written as two consecutive tabs. A missing or
+invalid trailer means `Error`, and the shell does nothing rather than using a partial list. Only the
+last non-empty line is a trailer, so a candidate value beginning with `:` remains a candidate.
 
 The completion command passes the user line after `--` so tokens such as `--json` remain input to
 the completion request. It exits zero when the line is unfinished or has no candidates; the trailer

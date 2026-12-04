@@ -56,7 +56,7 @@ reaches the envelope and a host inspecting the run, and goes nowhere else.
 | `RCL1005` | Error | An option that requires a value ended the line with nothing after it. | Write the value: `--out FILE`, `--out=FILE`, or `-oFILE`. An option whose value is *optional* never reports this, because it only ever takes an attached value. |
 | `RCL1006` | Error | A value would not convert to the declared type, or is not in the allowed set. | Fix the value; when the set is fixed the message lists it. When the value did not come from the line the message says where it did come from — an environment variable or a config file can be the thing at fault. |
 | `RCL1007` | Error | More operands than the command declares. | Check quoting first: an unquoted glob or a path with a space arrives as several operands. Otherwise the extra word belongs to an option that was not given. |
-| `RCL1008` | Error | A required operand was not supplied. | Read the `SYNOPSIS` line in `--help`; it gives position and count — `FILE...` versus `[FILE]`. |
+| `RCL1008` | Error | A required operand was not supplied. | Read the `USAGE` section in `--help`; it gives position and count — `<FILE>...` versus `[<FILE>]`. |
 | `RCL1009` | Error | Two options that declare a conflict were both supplied. | Drop one. Reported once per pair, not once per option, so one line means one decision. |
 | `RCL1010` | Error | An option was supplied without a companion it depends on. | Supply the option the message names. Any source satisfies it, so a value already in configuration counts. |
 | `RCL1011` | Error | A non-repeatable option was supplied more than once. | Give it once. Only hosts that set `StrictRepeats` see this; the default is last-wins and silent. |

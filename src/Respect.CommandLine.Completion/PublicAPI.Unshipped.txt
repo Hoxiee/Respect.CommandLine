@@ -6,3 +6,5 @@ Respect.CommandLine.CompletionService.MaxItems.get -> int
 Respect.CommandLine.CompletionService.MaxItems.init -> void
 *REMOVED*static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null) -> Respect.CommandLine.CommandLineApplication!
 static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null, int? maxItems = null) -> Respect.CommandLine.CommandLineApplication!
+Respect.CommandLine.CompletionResult.InsertionPrefix.get -> string!
+Respect.CommandLine.CompletionResult.InsertionPrefix.init -> void

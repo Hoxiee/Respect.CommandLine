@@ -8,14 +8,14 @@ _respect_completion_%FUNCTION%()
 {
     local IFS=$'\n'
     local line=${COMP_LINE:0:$COMP_POINT}
+    local trailer directive pattern insertionPrefix item
+    local word prefix value stem index char wordQuote valueQuote
     local -a lines paths
-    local trailer directive pattern item
-    local word prefix value stem index char
 
     # COMP_POINT counts bytes and the truncation above counts characters, so a cursor placed
     # after multibyte text is off by the difference. At the end of the line, which is where
     # nearly all completion happens, the truncation is a no-op and the two agree exactly.
-    lines=($(%COMMAND% completion complete -- "$line" 2>/dev/null))
+    mapfile -t lines < <(%COMMAND% completion complete -- "$line" 2>/dev/null)
 
     if (( ${#lines[@]} == 0 )); then
         return 1
@@ -31,10 +31,18 @@ _respect_completion_%FUNCTION%()
     unset 'lines[-1]'
     directive=${trailer#:}
     pattern=
+    insertionPrefix=
 
+    # Read with an IFS containing a tab collapses adjacent separators, so the empty pattern
+    # before a present insertion prefix would disappear. Split by expansion instead.
     if [[ $directive == *$'\t'* ]]; then
         pattern=${directive#*$'\t'}
         directive=${directive%%$'\t'*}
+
+        if [[ $pattern == *$'\t'* ]]; then
+            insertionPrefix=${pattern#*$'\t'}
+            pattern=${pattern%%$'\t'*}
+        fi
     fi
 
     if (( directive & 32 )); then
@@ -52,6 +60,11 @@ _respect_completion_%FUNCTION%()
     # A word quoted around a space is the one case this misreads. bash misreads it too.
     word=${line##*[[:space:]]}
     prefix=
+    wordQuote=
+
+    if [[ $word == [\"\']* ]]; then
+        wordQuote=${word:0:1}
+    fi
 
     for (( index = ${#word} - 1; index >= 0; index-- )); do
         char=${word:index:1}
@@ -67,7 +80,21 @@ _respect_completion_%FUNCTION%()
     for item in ${lines[@]+"${lines[@]}"}; do
         # bash has nowhere to show a description, so the tab and everything after it goes.
         item=${item%%$'\t'*}
-        COMPREPLY+=("${item#"$prefix"}")
+
+        # The engine respells an abbreviated option to its canonical name, but readline is
+        # keeping the literal head the user typed. For an attached value, insert only the value;
+        # for a bundle or a separate word, keep the whole candidate.
+        if [[ -n $insertionPrefix && $insertionPrefix == *=* && $word == *=* && $item == *=* ]]; then
+            item=${item#*=}
+        fi
+
+        item=${item#"$prefix"}
+
+        if [[ -n $wordQuote && $item != "$wordQuote"* ]]; then
+            item=$wordQuote$item$wordQuote
+        fi
+
+        COMPREPLY+=("$item")
     done
 
     # A path is completed against the value rather than the replaced fragment, because ':' is a
@@ -78,40 +105,60 @@ _respect_completion_%FUNCTION%()
     # is what guarantees each candidate is trimmed exactly once.
     value=$word
     stem=
+    valueQuote=
 
-    if [[ $word == --*=* ]]; then
+    # The engine reports the literal option head for directive completions. It knows about a
+    # short bundle such as "-osrc" and an abbreviated "--form=js"; this script cannot infer
+    # either from the word alone.
+    if [[ -n $insertionPrefix && $word == "$insertionPrefix"* ]]; then
+        value=${word#"$insertionPrefix"}
+        stem=$insertionPrefix
+    elif [[ $word == --*=* ]]; then
         value=${word#*=}
         stem=${word%"$value"}
+    fi
+
+    if [[ $value == [\"\']* ]]; then
+        valueQuote=${value:0:1}
+        value=${value:1}
+        stem=$stem$valueQuote
     fi
 
     paths=()
 
     if (( directive & 1 )); then
         if [[ -n $pattern ]]; then
-            paths+=($(compgen -f -X "!$pattern" -- "$value") $(compgen -d -- "$value"))
+            mapfile -t paths < <(compgen -f -X "!$pattern" -- "$value"; compgen -d -- "$value")
             compopt -o filenames
-        elif [[ -z $prefix ]]; then
+        elif [[ -z $prefix && -z $insertionPrefix ]]; then
             # readline's own filename completion, which quotes and marks directories better
             # than anything reimplemented here would. Usable only when nothing was trimmed:
             # it completes the fragment readline split off, not the word being typed.
             compopt -o default
         else
-            paths+=($(compgen -f -- "$value"))
+            # Directories are candidates too: completing `-osrc' has to descend into `src',
+            # and compgen -f alone only lists files.
+            mapfile -t paths < <(compgen -f -- "$value"; compgen -d -- "$value")
             compopt -o filenames
         fi
     fi
 
     if (( directive & 2 )); then
-        paths+=($(compgen -d -- "$value"))
+        mapfile -t -O "${#paths[@]}" paths < <(compgen -d -- "$value")
         compopt -o filenames
     fi
 
     if (( directive & 4 )); then
-        paths+=($(compgen -c -- "$value"))
+        mapfile -t -O "${#paths[@]}" paths < <(compgen -c -- "$value")
     fi
 
     for item in ${paths[@]+"${paths[@]}"}; do
         item=$stem$item
+
+        if [[ -n $valueQuote ]]; then
+            item=$item$valueQuote
+        fi
+
         COMPREPLY+=("${item#"$prefix"}")
     done
 

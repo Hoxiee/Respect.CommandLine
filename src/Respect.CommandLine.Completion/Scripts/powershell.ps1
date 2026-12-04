@@ -25,13 +25,14 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
 
     if (-not $trailer.StartsWith(':')) { return }
 
-    $fields = $trailer.Substring(1) -split "`t", 2
+    $fields = $trailer.Substring(1) -split "`t", 3
     $directive = 0
 
     if (-not [int]::TryParse($fields[0], [ref] $directive)) { return }
     if ($directive -band 32) { return }
 
     $pattern = if ($fields.Count -gt 1 -and $fields[1]) { $fields[1] } else { $null }
+    $insertionPrefix = if ($fields.Count -gt 2 -and $fields[2]) { $fields[2] } else { '' }
 
     # A range of 0..-1 is the whole array in PowerShell, not an empty one, so an answer that is
     # nothing but a trailer would otherwise offer the trailer itself as a candidate.
@@ -45,38 +46,59 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
         $tooltip = if ($parts.Count -gt 1) { $parts[1] } else { $value }
 
         # PowerShell inserts the completion text verbatim, so anything the shell would
-        # resplit has to arrive already quoted.
-        $insert = if ($value -match '[\s'']') { "'" + $value.Replace("'", "''") + "'" } else { $value }
+        # resplit has to arrive already quoted. The metacharacters are broader than whitespace:
+        # an unquoted semicolon or dollar sign is executable syntax.
+        $insert = if ($value -match '[\s'';&|$`(){}<>]') {
+            "'" + $value.Replace("'", "''") + "'"
+        } else {
+            $value
+        }
 
         [System.Management.Automation.CompletionResult]::new(
             $insert, $value, 'ParameterValue', $tooltip)
+    }
+
+    # A directive-produced candidate is completed against the value, not the whole word. The
+    # engine sends the literal head because it knows about short bundles and shortened options;
+    # the fallback keeps the old "--name=value" shape for a client that did not send one.
+    $word = if ($wordToComplete) { $wordToComplete } else { '' }
+    $stem = ''
+    $value = $word
+
+    if ($insertionPrefix -and $word.StartsWith($insertionPrefix)) {
+        $stem = $insertionPrefix
+        $value = $word.Substring($insertionPrefix.Length)
+    } elseif ($word -match '^(--[^=]+=)(.*)$') {
+        $stem = $Matches[1]
+        $value = $Matches[2]
     }
 
     if ($directive -band 3) {
         # PowerShell falls back to path completion of its own accord when a native
         # completer returns nothing, and that fallback cannot be switched off from here.
         # What can be done is to make the wanted case explicit rather than incidental.
-        #
-        # A path is completed against the value, not the whole word: "--output=/ho" is one
-        # word here, and globbing it whole would look for a file called "--output=...". The
-        # word is put back in front of each result, because a completion replaces the word.
-        $word = if ($wordToComplete) { $wordToComplete } else { '' }
-        $stem = ''
-        $value = $word
-
-        if ($word -match '^(--[^=]+=)(.*)$') {
-            $stem = $Matches[1]
-            $value = $Matches[2]
-        }
-
-        $glob = if ($directive -band 1 -and $pattern) { "$value*$pattern" } else { "$value*" }
+        $directory = Split-Path -Parent $value
+        $leaf = Split-Path -Leaf $value
+        $glob = if ($directory) { Join-Path $directory "$leaf*" } else { "$leaf*" }
         $found = Get-ChildItem -Path $glob -ErrorAction SilentlyContinue
+
+        if ($directive -band 1 -and $pattern) {
+            $found = $found | Where-Object { $_.Name -like $pattern }
+        }
 
         if ($directive -band 2) { $found = $found | Where-Object { $_.PSIsContainer } }
 
         foreach ($item in $found) {
-            $path = $stem + $item.Name
-            $insert = if ($path -match '[\s'']') { "'" + $path.Replace("'", "''") + "'" } else { $path }
+            # FileInfo.Name drops the directory the user already typed. Completing "src/fo"
+            # with "foo.cs" would silently move the output to the working directory.
+            $relative = if ($directory) { Join-Path $directory $item.Name } else { $item.Name }
+
+            if ($item.PSIsContainer) {
+                $relative += [System.IO.Path]::DirectorySeparatorChar
+            }
+
+            $path = $stem + $relative
+            $insert = "'" + $path.Replace("'", "''") + "'"
 
             [System.Management.Automation.CompletionResult]::new(
                 $insert, $path, 'ProviderItem', $item.FullName)
@@ -84,9 +106,10 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
     }
 
     if ($directive -band 4) {
-        foreach ($command in Get-Command -Name "$wordToComplete*" -ErrorAction SilentlyContinue) {
+        foreach ($command in Get-Command -Name "$value*" -ErrorAction SilentlyContinue) {
+            $path = $stem + $command.Name
             [System.Management.Automation.CompletionResult]::new(
-                $command.Name, $command.Name, 'Command', $command.Name)
+                $path, $path, 'Command', $command.Name)
         }
     }
 }

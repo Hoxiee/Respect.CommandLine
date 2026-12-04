@@ -56,6 +56,10 @@ public static class CommandModelJson
     /// <summary>Gets the metadata for a single command descriptor.</summary>
     public static JsonTypeInfo<CommandDescriptor> DescriptorTypeInfo { get; } = TypeInfo<CommandDescriptor>(Options);
 
+    /// <summary>Gets the metadata for a command contribution, as a plugin host hands one over.</summary>
+    public static JsonTypeInfo<CommandContribution> ContributionTypeInfo { get; }
+        = TypeInfo<CommandContribution>(Options);
+
     /// <summary>Gets the metadata for a list of command descriptors, as a catalog is rendered.</summary>
     public static JsonTypeInfo<ImmutableArray<CommandDescriptor>> DescriptorListTypeInfo { get; }
         = TypeInfo<ImmutableArray<CommandDescriptor>>(Options);
@@ -178,6 +182,7 @@ public static class CommandModelJson
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UseStringEnumConverter = true)]
 [JsonSerializable(typeof(CommandDescriptor))]
+[JsonSerializable(typeof(CommandContribution))]
 [JsonSerializable(typeof(ImmutableArray<CommandDescriptor>))]
 [JsonSerializable(typeof(OptionDescriptor))]
 [JsonSerializable(typeof(ImmutableArray<OptionDescriptor>))]

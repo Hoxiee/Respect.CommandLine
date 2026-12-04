@@ -70,6 +70,18 @@ public sealed class ArgumentParserTests
     }
 
     [Fact]
+    public void AnAstralShortOptionIsReportedAsAWholeScalar()
+    {
+        var result = Parse("-😀");
+
+        var diagnostic = Only(result);
+
+        Assert.Equal("😀", diagnostic.Target);
+        Assert.Contains("😀", diagnostic.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\uFFFD', diagnostic.Message);
+    }
+
+    [Fact]
     public void ShortFlagsBundle()
     {
         var result = Parse("-vq");
@@ -304,6 +316,27 @@ public sealed class ArgumentParserTests
 
         // The third is not the option's, so it belongs to the operands.
         Assert.Equal("c", Value(result, "target"));
+    }
+
+    [Fact]
+    public void AMultiValueOptionBelowItsMinimumIsAUsageError()
+    {
+        var result = Parse("--pair", "a");
+
+        var diagnostic = Only(result);
+
+        Assert.Equal(DiagnosticCodes.MissingOptionValue, diagnostic.Code);
+        Assert.Contains("at least 2 values", diagnostic.Message, StringComparison.Ordinal);
+        Assert.True(result.TryGetOption("pair", out var pair));
+        Assert.Equal("a", Join(pair.Values));
+    }
+
+    [Fact]
+    public void AnAttachedValueBelowItsMinimumIsAUsageError()
+    {
+        var result = Parse("--pair=a");
+
+        Assert.Equal(DiagnosticCodes.MissingOptionValue, Only(result).Code);
     }
 
     [Fact]

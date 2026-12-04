@@ -143,6 +143,19 @@ internal sealed class CatalogBuilder
                 continue;
             }
 
+            // A provider is untrusted input, and `required` is a compile-time promise only. A
+            // malformed contribution must cost its source its commands, not abort the whole
+            // catalog build with an ArgumentNullException from the validator.
+            if (contribution.Descriptor is null)
+            {
+                _diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.InvalidDescriptor,
+                    $"A contribution from '{contribution.SourceId}' has no descriptor and was dropped.",
+                    contribution.SourceId));
+
+                continue;
+            }
+
             var validation = DescriptorValidator.Validate(contribution.Descriptor);
 
             // Warnings travel with the catalog rather than being dropped: a host that wants to
@@ -203,9 +216,16 @@ internal sealed class CatalogBuilder
     {
         scope = _root;
 
+        if (parentPath.IsDefaultOrEmpty)
+        {
+            return true;
+        }
+
         foreach (var segment in parentPath)
         {
-            if (!scope.Keys.TryGetValue(segment, out var parent))
+            // A null segment is malformed provider data. Reporting it as an unknown parent is
+            // better than letting Dictionary.TryGetValue throw and take down every command.
+            if (segment is null || !scope.Keys.TryGetValue(segment, out var parent))
             {
                 scope = null;
                 return false;

@@ -78,7 +78,8 @@ public static class CompletionEngine
         // syntax, which is the same table the parser reads, so a completion cannot promise
         // something the parse will not honour.
         if (typed.Length > 0 &&
-            syntax.PendingValueOption(typed[^1], parserOptions.AllowAbbreviations) is { } pending)
+            syntax.PendingValueOption(typed[^1], parserOptions.AllowAbbreviations) is { } pending &&
+            scope.Parse.TryGetOption(pending.Name, out _))
         {
             return scope.Result(ValueItems(scope, Spec.For(pending), current), Spec.For(pending));
         }
@@ -97,13 +98,25 @@ public static class CompletionEngine
             var valuePrefix = current[(split + 1)..];
             var spec = Spec.For(option);
             var items = ValueItems(scope, spec, valuePrefix);
-            var head = "--" + option.Name + "=";
+            var canonicalHead = "--" + option.Name + "=";
+            var typedHead = current[..(split + 1)];
 
             // Respelled with the canonical name, so that completing a value also finishes an
             // abbreviation: `--outp=de` becomes `--output=debug` in one keystroke. A provider is
             // asked about the value alone, and its answer is respelled the same way — see
-            // CompletionResult.PendingPrefix.
-            return scope.Result(Requalify(items, head), spec, valuePrefix, head);
+            // CompletionResult.PendingPrefix. A directive instead tells the shell the literal
+            // typed head, because the shell, not the engine, produces its candidates.
+            return scope.Result(Requalify(items, canonicalHead), spec, valuePrefix, canonicalHead, typedHead);
+        }
+
+        // POSIX mode stops option parsing at the first operand. The parser has already read the
+        // typed words, so its bound operands are the authority; offering an option here would
+        // teach the user a line the parser reads as an operand.
+        if (parserOptions.PosixlyCorrect
+            && current.Length > 0 && current[0] == '-'
+            && scope.Parse.Arguments.Any(argument => !argument.Values.IsEmpty))
+        {
+            return scope.Result(OperandItems(scope), OperandSpec(scope));
         }
 
         // Rule 3. A long option is being typed.
@@ -484,9 +497,18 @@ public static class CompletionEngine
         /// The part of the current token that is the value, when the token carries more than the
         /// value — <c>--branch=ma</c> completes <c>ma</c>. Defaults to the whole token.
         /// </param>
-        /// <param name="prefix">What such a token carries before the value, for the same reason.</param>
+        /// <param name="prefix">What such a token carries before the value, for a provider's answer.</param>
+        /// <param name="insertionPrefix">
+        /// What the user actually typed before the value, for a shell-directed completion. It can
+        /// differ from <paramref name="prefix"/> when an abbreviated option is respelled to its
+        /// canonical name for the provider but the shell still has to replace the literal word.
+        /// </param>
         internal CompletionResult Result(
-            ImmutableArray<CompletionItem> items, Spec? spec, string? word = null, string prefix = "")
+            ImmutableArray<CompletionItem> items,
+            Spec? spec,
+            string? word = null,
+            string prefix = "",
+            string insertionPrefix = "")
         {
             var directives = CompletionDirectives.KeepOrder;
             string? pattern = null;
@@ -543,6 +565,11 @@ public static class CompletionEngine
                 // Empty unless a provider is pending: it exists to respell that provider's answer,
                 // and the engine's own candidates were respelled before they got here.
                 PendingPrefix = provider is null ? string.Empty : prefix,
+
+                // A directive has no candidate values of its own, so the shell needs the head of
+                // the current token to put in front of whatever it finds. For provider answers
+                // the prefix is applied here; for directives it travels to the script.
+                InsertionPrefix = provider is null ? (insertionPrefix.Length > 0 ? insertionPrefix : prefix) : string.Empty,
                 CommandPath = Route.Path,
             };
         }

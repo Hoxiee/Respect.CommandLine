@@ -89,9 +89,11 @@ public sealed record ApplicationOptions
     /// option or to the parser's unknown-option diagnostic.
     /// </para>
     /// <para>
-    /// A host that declares its own option under one of those names keeps it: the injection fills
-    /// gaps rather than overriding, because a host that has thought about <c>--json</c> has
-    /// thought about it more than this framework has.
+    /// A host that declares its own global option under one of those names keeps it: the
+    /// injection fills gaps rather than overriding, because a host that has thought about
+    /// <c>--json</c> has thought about it more than this framework has. At the command level,
+    /// <c>help</c> and <c>version</c> remain reserved; <c>json</c> and <c>no-color</c> may be
+    /// declared locally and then shadow the global spelling.
     /// </para>
     /// </remarks>
     public StandardOptions StandardOptions { get; init; } = StandardOptions.All;

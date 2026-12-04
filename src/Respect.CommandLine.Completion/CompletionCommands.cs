@@ -299,6 +299,9 @@ public static class CompletionCommands
                 ["filePattern"] = result.FilePattern is { Length: > 0 } pattern
                     ? JsonValue.Create(pattern)
                     : null,
+                ["insertionPrefix"] = result.InsertionPrefix is { Length: > 0 } insertion
+                    ? JsonValue.Create(insertion)
+                    : string.Empty,
                 ["command"] = path,
             };
         }

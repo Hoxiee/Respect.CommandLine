@@ -10,6 +10,34 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **A command line made only of valid global options is help, not an empty usage error.** `app
+  --json` used to exit 2 with an envelope carrying no diagnostic; `app --` printed a usage block
+  with no explanation. Both now follow the bare-invocation rule, while an unknown command or an
+  invalid option still produces a usage error with its diagnostic.
+- **Cancellation during catalog construction keeps the `--json` envelope.** A provider that
+  honoured its token before the application had created its output left stdout empty and wrote
+  prose to stderr; the fallback now resolves machine mode and `--no-color`, reports the host's
+  initial diagnostics, and emits the cancelled envelope.
+- **A non-repeatable value option binds its last occurrence, and an occurrence below its declared
+  minimum is rejected.** `--output a --output b` used to bind `a`; `TakesMany(..., minimum: 2)`
+  accepted one value in every spelling. Both rules now match the descriptor and `ParsedOption.Last`.
+- **A late invoker can be removed, and the invoker chain is synchronized.** `AddInvoker` returns a
+  registration token and takes the same lock its reader uses, so a plugin transport can be unloaded
+  and concurrent loads cannot lose an append.
+- **Provider invalidation and retry are real.** A provider result that completes after `Invalidate`
+  no longer repopulates the cache; a transient provider failure is not frozen into the catalog
+  snapshot, and a malformed contribution with a null descriptor or parent segment is reported as
+  data instead of throwing out of the catalog.
+- **Completion keeps the literal option head for directive-produced candidates.** Short bundles such
+  as `-osrc` and abbreviated `--form=js` no longer complete against the whole token; bash also stops
+  expanding glob metacharacters in candidates and handles an opening quote. PowerShell path
+  completion keeps the directory component and quotes metacharacters.
+- **The standard-option and help spellings agree with the parser.** A shadowed `-h` and generated
+  `--no-*` no longer appear in help as though they reached the framework option; the documented
+  ownership boundary now matches the validator's command-level reservation.
+- **`CommandId` reads its property-name form, `CommandContribution` has documented AOT metadata,
+  and the help option overloads no longer make `Render(model, null)` ambiguous.**
+
 - **A mistyped root command is reported once, not twice.** The router saw `buld` and reported
   `RCL1001` with the catalog's suggestions; the parser then saw the same token and reported the
   same mistake again with its own wording. The application now keeps the router's diagnostic —
@@ -23,9 +51,10 @@ written the framework. Each entry replaces something that host had to hand-roll.
   set by the same case-insensitive membership.
 - **Framework standard options now have explicit ownership.** Turning off
   `InjectStandardOptions` fully disables the hidden `--help`, `--version`, `--json`, and
-  `--no-color` behavior, and a host option owning one of those spellings — by canonical name,
-  alias, short form, generated negation, or a command-local declaration — keeps its own meaning
-  instead of also triggering framework output.
+  `--no-color` behavior, and a host global option owning one of those spellings — by canonical
+  name, alias, short form, generated negation, or a command-local declaration for `json` and
+  `no-color` — keeps its own meaning instead of also triggering framework output. `help` and
+  `version` remain reserved at the command level.
 - **The sample plugin loader now really unloads collectible contexts.** It retains and disposes
   the handler-resolver registration, loads the requested file even when it was renamed, and
   reports provider-constructor failures as diagnostics while rolling back partial registrations.

@@ -11,8 +11,10 @@ namespace Respect.CommandLine;
 /// </para>
 /// <para>
 /// The value is a set: <see cref="Help"/> | <see cref="Version"/> is the usual pair. An option that
-/// is not selected is not injected, so its spelling is an ordinary unknown option — and a host
-/// declaration under that name keeps its own meaning either way.
+/// is not selected is not injected, so its spelling is an ordinary unknown option. A host global
+/// declaration under any of those names keeps its own meaning either way. `help` and `version`
+/// remain reserved at the command level by <see cref="DescriptorValidator"/>; `json` and
+/// `no-color` may also be declared by an individual command.
 /// </para>
 /// </remarks>
 [Flags]

@@ -104,10 +104,8 @@ static Respect.CommandLine.HelpTheme.operator ==(Respect.CommandLine.HelpTheme? 
 static Respect.CommandLine.TextHelpOptions.Default.get -> Respect.CommandLine.TextHelpOptions!
 static Respect.CommandLine.TextHelpOptions.operator !=(Respect.CommandLine.TextHelpOptions? left, Respect.CommandLine.TextHelpOptions? right) -> bool
 static Respect.CommandLine.TextHelpOptions.operator ==(Respect.CommandLine.TextHelpOptions? left, Respect.CommandLine.TextHelpOptions? right) -> bool
-static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.TextHelpOptions? options) -> string!
-*REMOVED*static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout = null) -> string!
 static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model) -> string!
-static Respect.CommandLine.TextHelpRenderer.Render(Respect.CommandLine.HelpModel! model, Respect.CommandLine.HelpLayout? layout) -> string!
+static Respect.CommandLine.TextHelpRenderer.RenderWithOptions(Respect.CommandLine.HelpModel! model, Respect.CommandLine.TextHelpOptions? options) -> string!
 Respect.CommandLine.ApplicationOptions.StandardOptions.get -> Respect.CommandLine.StandardOptions
 Respect.CommandLine.ApplicationOptions.StandardOptions.init -> void
 Respect.CommandLine.StandardOptions
@@ -117,4 +115,6 @@ Respect.CommandLine.StandardOptions.Json = 4 -> Respect.CommandLine.StandardOpti
 Respect.CommandLine.StandardOptions.NoColor = 8 -> Respect.CommandLine.StandardOptions
 Respect.CommandLine.StandardOptions.None = 0 -> Respect.CommandLine.StandardOptions
 Respect.CommandLine.StandardOptions.Version = 2 -> Respect.CommandLine.StandardOptions
-Respect.CommandLine.CommandLineApplication.AddInvoker(Respect.CommandLine.ICommandInvoker! invoker) -> void
+Respect.CommandLine.CommandLineApplication.AddInvoker(Respect.CommandLine.ICommandInvoker! invoker) -> System.IDisposable!
+
+Respect.CommandLine.CommandLineApplication.EffectiveParser.get -> Respect.CommandLine.ParserOptions!

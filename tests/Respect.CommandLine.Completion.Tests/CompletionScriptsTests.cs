@@ -163,6 +163,16 @@ public sealed class CompletionScriptsTests
             StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void TheInstallNoteQuotesPathsThatContainShellSyntax()
+    {
+        var zsh = CompletionScripts.PostInstallNote("zsh", "/home/My Dir/O'Brien/zsh/_app");
+        var powershell = CompletionScripts.PostInstallNote("powershell", "/home/My Dir/O'Brien/app.ps1");
+
+        Assert.Contains("fpath=('/home/My Dir/O'\\''Brien/zsh' $fpath)", zsh, StringComparison.Ordinal);
+        Assert.Contains(". '/home/My Dir/O''Brien/app.ps1'", powershell, StringComparison.Ordinal);
+    }
+
     private static string Path(string shell, Func<string, string?> environment)
         => CompletionScripts.InstallPath(shell, "app", environment)
             .Replace('\\', '/');

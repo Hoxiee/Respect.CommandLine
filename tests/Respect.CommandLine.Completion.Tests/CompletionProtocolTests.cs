@@ -47,6 +47,42 @@ public sealed class CompletionProtocolTests
     }
 
     [Fact]
+    public void TheTrailerCarriesTheInsertionPrefix()
+    {
+        var text = CompletionProtocol.Write(new CompletionResult
+        {
+            Directives = CompletionDirectives.Files,
+            InsertionPrefix = "-o",
+        });
+
+        Assert.Equal(":1\t\t-o\n", text);
+    }
+
+    [Fact]
+    public void TheInsertionPrefixRoundTrips()
+    {
+        var original = new CompletionResult
+        {
+            Directives = CompletionDirectives.Files,
+            FilePattern = "*.cs",
+            InsertionPrefix = "--output=",
+        };
+
+        var round = CompletionProtocol.Read(CompletionProtocol.Write(original));
+
+        Assert.Equal(original.InsertionPrefix, round.InsertionPrefix);
+        Assert.Equal(original.FilePattern, round.FilePattern);
+    }
+
+    [Fact]
+    public void ACandidateBeginningWithAColonIsNotATrailer()
+    {
+        var result = CompletionProtocol.Read(":branch\n:8\n");
+
+        Assert.Equal(":branch", Assert.Single(result.Items).Value);
+    }
+
+    [Fact]
     public void TabsAndNewlinesInProseAreFoldedToSpaces()
     {
         // A summary is prose written by whoever declared the command, and prose occasionally

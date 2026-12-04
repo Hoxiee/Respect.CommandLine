@@ -156,11 +156,15 @@ public static partial class CompletionScripts
 
         return shell switch
         {
-            "zsh" => $"Add to ~/.zshrc, before compinit: fpath=({directory} $fpath)",
-            "powershell" => $"Add to your PowerShell profile: . '{path}'",
+            "zsh" => $"Add to ~/.zshrc, before compinit: fpath=({QuoteZsh(directory)} $fpath)",
+            "powershell" => $"Add to your PowerShell profile: . {QuotePowerShell(path)}",
             _ => null,
         };
     }
+
+    private static string QuoteZsh(string text) => "'" + text.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
+
+    private static string QuotePowerShell(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
 
     /// <summary>Turns a program name into something all four shells accept as an identifier.</summary>
     private static string Identifier(string program)

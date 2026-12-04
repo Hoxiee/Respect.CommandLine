@@ -441,6 +441,25 @@ public sealed class CommandCatalogTests
     }
 
     [Fact]
+    public async Task ANullDescriptorFromAProviderIsDroppedWithoutCrashingTheCatalog()
+    {
+        // `required` is a compile-time promise; a provider is untrusted runtime input. A malformed
+        // element must cost its own source its commands, not abort the build for every other
+        // provider with an ArgumentNullException from the validator.
+        var provider = new StubProvider(
+            "bad",
+            new CommandContribution { SourceId = "bad", Descriptor = null! },
+            CommandBuilder.Create("acme.fine", "fine").ToContribution("bad"));
+
+        var registry = new CommandRegistry();
+        using var token = registry.RegisterSource(provider);
+        var catalog = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("fine", Assert.Single(catalog.Roots).Name);
+        Assert.Equal(DiagnosticCodes.InvalidDescriptor, Only(catalog, DiagnosticCodes.InvalidDescriptor).Code);
+    }
+
+    [Fact]
     public async Task ValidationWarningsTravelWithTheCatalog()
     {
         // A warning does not stop registration, so if the catalog did not carry it there would be

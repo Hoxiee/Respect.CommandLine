@@ -43,7 +43,22 @@ public sealed class CommandIdJsonConverter : JsonConverter<CommandId>
         ref Utf8JsonReader reader,
         Type typeToConvert,
         JsonSerializerOptions options)
-        => Read(ref reader, typeToConvert, options);
+    {
+        if (reader.TokenType != JsonTokenType.PropertyName)
+        {
+            throw new JsonException(
+                $"Expected a command id property name but found {reader.TokenType}.");
+        }
+
+        var value = reader.GetString();
+
+        if (!CommandId.TryCreate(value, out var id, out var error))
+        {
+            throw new JsonException(error);
+        }
+
+        return id;
+    }
 
     /// <inheritdoc/>
     public override void WriteAsPropertyName(Utf8JsonWriter writer, CommandId value, JsonSerializerOptions options)
