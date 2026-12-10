@@ -23,6 +23,9 @@ namespace Respect.CommandLine;
 public sealed class CatalogCommand
 {
     private readonly ImmutableDictionary<string, CatalogCommand> _childrenByName;
+    private readonly ImmutableArray<CatalogCommand> _children;
+    private readonly Lazy<(ImmutableArray<CatalogCommand> Children, ImmutableDictionary<string, CatalogCommand> ByName)>? _lazyChildren;
+    private readonly Lazy<CommandDescriptor>? _lazyDescriptor;
 
     internal CatalogCommand(
         CommandDescriptor descriptor,
@@ -40,8 +43,42 @@ public sealed class CatalogCommand
         Priority = priority;
         InvocationTarget = invocationTarget;
         IsShadowed = isShadowed;
-        Children = children;
+        _children = children;
         _childrenByName = childrenByName;
+    }
+
+    /// <summary>
+    /// Creates a node whose children and full descriptor are read from a snapshot on first use.
+    /// </summary>
+    /// <remarks>
+    /// Completion only needs the full options of the command on the route; every other node in a
+    /// large root listing needs its name and summary. This keeps a cached hit proportional to the
+    /// line rather than to the whole catalog.
+    /// </remarks>
+    internal CatalogCommand(
+        CommandDescriptor descriptor,
+        ImmutableArray<string> path,
+        string sourceId,
+        bool isShadowed,
+        Func<(ImmutableArray<CatalogCommand> Children, ImmutableDictionary<string, CatalogCommand> ByName)>? children,
+        Func<CommandDescriptor> fullDescriptor)
+        : this(
+            descriptor,
+            path,
+            sourceId,
+            priority: 0,
+            invocationTarget: string.Empty,
+            isShadowed,
+            children: [],
+            childrenByName: ImmutableDictionary<string, CatalogCommand>.Empty.WithComparers(StringComparer.Ordinal))
+    {
+        _lazyChildren = children is null
+            ? null
+            : new Lazy<(ImmutableArray<CatalogCommand>, ImmutableDictionary<string, CatalogCommand>)>(
+                children, LazyThreadSafetyMode.ExecutionAndPublication);
+
+        _lazyDescriptor = new Lazy<CommandDescriptor>(
+            fullDescriptor, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>Gets the declaration, exactly as it was contributed.</summary>
@@ -100,7 +137,17 @@ public sealed class CatalogCommand
     public string AdvertisedName => IsShadowed ? QualifiedName : Descriptor.Name;
 
     /// <summary>Gets the commands mounted under this one, in the order they were contributed.</summary>
-    public ImmutableArray<CatalogCommand> Children { get; }
+    public ImmutableArray<CatalogCommand> Children => _lazyChildren?.Value.Children ?? _children;
+
+    internal ImmutableDictionary<string, CatalogCommand> ChildrenByName
+        => _lazyChildren?.Value.ByName ?? _childrenByName;
+
+    /// <summary>Gets the complete declaration, materialising a snapshot node on first use.</summary>
+    /// <remarks>
+    /// For an ordinary catalog this is <see cref="Descriptor"/>. A snapshot node starts with the
+    /// fields a listing needs; the options and arguments are read only when the node is routed.
+    /// </remarks>
+    internal CommandDescriptor FullDescriptor => _lazyDescriptor?.Value ?? Descriptor;
 
     /// <summary>Gets a value indicating whether this command dispatches to subcommands.</summary>
     public bool HasChildren => !Children.IsEmpty;
@@ -119,7 +166,7 @@ public sealed class CatalogCommand
             return false;
         }
 
-        return _childrenByName.TryGetValue(name, out child);
+        return ChildrenByName.TryGetValue(name, out child);
     }
 
     /// <summary>
@@ -240,6 +287,8 @@ public sealed class CommandCatalog
 
     /// <summary>Gets the top-level commands, in the order they were contributed.</summary>
     public ImmutableArray<CatalogCommand> Roots { get; }
+
+    internal ImmutableDictionary<string, CatalogCommand> RootsByName => _rootsByName;
 
     /// <summary>
     /// Gets everything that went wrong while resolving the tree, in the order discovered.

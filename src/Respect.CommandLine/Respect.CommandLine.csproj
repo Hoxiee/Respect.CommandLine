@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <InternalsVisibleTo Include="Respect.CommandLine.Completion" />
   </ItemGroup>
 
 </Project>

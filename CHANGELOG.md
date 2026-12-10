@@ -3,13 +3,21 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## Unreleased
+## 0.1.0 - 2026-12-10
 
-Everything here came out of the first host built against 0.1.0-preview.1 by somebody who had not
-written the framework. Each entry replaces something that host had to hand-roll.
+The first non-preview release. Everything here came out of the first host built against
+0.1.0-preview.1 by somebody who had not written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **The cached-completion writer cannot publish an old catalog under a new header.** `TryWriteAsync`
+  resets the registry and providers after capturing the inputs, so an edit made after the host's
+  first catalog build is visible instead of being masked by the registry cache. The same release
+  makes a snapshot inside a declared directory stop invalidating itself, handles negative
+  `maxItems` as unlimited, rejects corrupt descriptors anywhere in the body, and cannot block on a
+  FIFO at the snapshot path. Generated `--cache` paths survive `%COMMAND%`/`%FUNCTION%` literally;
+  zsh builtins are refused as frontends; a dangling symlink in a declared directory no longer
+  disables writes. The preview.1 `AddCompletion` overload is retained for binary compatibility.
 - **A command line made only of valid global options is help, not an empty usage error.** `app
   --json` used to exit 2 with an envelope carrying no diagnostic; `app --` printed a usage block
   with no explanation. Both now follow the bare-invocation rule, while an unknown command or an
@@ -122,6 +130,16 @@ written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Added
 
+- **Cached completion frontend.** `CompletionSnapshot` writes a completion-only projection plus
+  the host inputs it depends on; a small executable can answer a static line without starting the
+  host, and `completion bash|zsh --frontend NAME [--cache PATH]` installs a script that tries it
+  first. The frontend re-checks the recorded inputs — host binary, entry assembly, declared files,
+  directories and environment variables — before reading the catalog, so a changed module or
+  profile is a miss rather than a stale suggestion. Any provider request, app mismatch, corrupt
+  file or invalid trailer falls back to the live host, and `TryWriteAsync` reads the candidate
+  limit from `AddCompletion` and clears a snapshot it can no longer trust. The preview.1
+  three-argument `AddCompletion` overload remains and forwards, so an already-compiled host keeps
+  loading; the `maxItems` overload is additive. See `docs/completion-cache.md`.
 - **`ApplicationOptions.StandardOptions`** selects which of `--help`, `--version`, `--json`, and
   `--no-color` are injected. `All` is the default, so existing hosts are unchanged. A host that
   already owns one of the spellings sets, for example, `Help | Version`; the unselected spelling is

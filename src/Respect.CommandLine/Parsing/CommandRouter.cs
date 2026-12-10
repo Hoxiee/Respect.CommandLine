@@ -179,7 +179,7 @@ public static class CommandRouter
 
                 // Resolved lazily and once per level: a line with no options never builds a
                 // table, and one with ten options at the same level builds it once.
-                syntax ??= CommandSyntax.Create(current?.Descriptor ?? Unrouted, effective);
+                syntax ??= CommandSyntax.Create(current?.FullDescriptor ?? Unrouted, effective);
 
                 if (syntax.PendingValueOption(text, effective.AllowAbbreviations) is not null &&
                     index < input.Length)
@@ -211,7 +211,7 @@ public static class CommandRouter
                         Suggestions = Near(text, RootNames(catalog), effective),
                     });
                 }
-                else if (current.Descriptor.Arguments.IsEmpty)
+                else if (current.FullDescriptor.Arguments.IsEmpty)
                 {
                     diagnostics.Add(new Diagnostic
                     {
@@ -236,15 +236,16 @@ public static class CommandRouter
             // command whose Visibility says so and for one that merely carries a message, as the
             // documentation promises. The router is the single source — it walks the whole route,
             // so it sees intermediate commands too, which the application cannot.
-            if (current.Descriptor.Visibility == CommandVisibility.Deprecated ||
-                current.Descriptor.DeprecationMessage is { Length: > 0 })
+            var full = current.FullDescriptor;
+            if (full.Visibility == CommandVisibility.Deprecated ||
+                full.DeprecationMessage is { Length: > 0 })
             {
                 diagnostics.Add(Diagnostic.Warning(
                     DiagnosticCodes.Deprecated,
-                    current.Descriptor.DeprecationMessage is { Length: > 0 } message
+                    full.DeprecationMessage is { Length: > 0 } message
                         ? $"'{string.Join(' ', path)}' is deprecated. {message}"
                         : $"'{string.Join(' ', path)}' is deprecated.",
-                    current.Descriptor.Name));
+                    full.Name));
             }
 
             // A leaf ends the walk: everything after it is that command's business, including

@@ -91,6 +91,10 @@ public sealed class CommandLineApplication
     /// </remarks>
     public ParserOptions EffectiveParser => _parser;
 
+    /// <summary>Gets or sets the candidate limit registered by the completion package.</summary>
+    /// <remarks>Used by a snapshot writer so a cached answer is truncated exactly like a live one.</remarks>
+    internal int? CompletionMaxItems { get; set; }
+
     /// <summary>
     /// Appends an invoker to this application's chain.
     /// </summary>

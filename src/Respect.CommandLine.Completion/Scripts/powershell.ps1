@@ -17,7 +17,7 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
         $text = $text.Substring(0, $offset)
     }
 
-    $lines = @(& %COMMAND% completion complete -- $text 2>$null)
+    $lines = @(& %COMPLETE%)
 
     if ($lines.Count -eq 0) { return }
 

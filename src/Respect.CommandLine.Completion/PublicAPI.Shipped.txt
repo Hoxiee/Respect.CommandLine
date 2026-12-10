@@ -39,18 +39,37 @@ Respect.CommandLine.CompletionResult.Directives.init -> void
 Respect.CommandLine.CompletionResult.Equals(Respect.CommandLine.CompletionResult? other) -> bool
 Respect.CommandLine.CompletionResult.FilePattern.get -> string?
 Respect.CommandLine.CompletionResult.FilePattern.init -> void
+Respect.CommandLine.CompletionResult.InsertionPrefix.get -> string!
+Respect.CommandLine.CompletionResult.InsertionPrefix.init -> void
 Respect.CommandLine.CompletionResult.Items.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>
 Respect.CommandLine.CompletionResult.Items.init -> void
+Respect.CommandLine.CompletionResult.PendingPrefix.get -> string!
+Respect.CommandLine.CompletionResult.PendingPrefix.init -> void
 Respect.CommandLine.CompletionResult.PendingProvider.get -> Respect.CommandLine.CompletionContext?
 Respect.CommandLine.CompletionResult.PendingProvider.init -> void
 Respect.CommandLine.CompletionScripts
 Respect.CommandLine.CompletionService
 Respect.CommandLine.CompletionService.CompleteAsync(Respect.CommandLine.CompletionRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CompletionResult!>
 Respect.CommandLine.CompletionService.CompletionService(System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null) -> void
+Respect.CommandLine.CompletionService.MaxItems.get -> int
+Respect.CommandLine.CompletionService.MaxItems.init -> void
 Respect.CommandLine.CompletionService.ProviderNames.get -> System.Collections.Immutable.ImmutableArray<string!>
 Respect.CommandLine.CompletionService.ProviderTimeout.get -> System.TimeSpan
 Respect.CommandLine.CompletionService.ProviderTimeout.init -> void
+Respect.CommandLine.CompletionSnapshot
+Respect.CommandLine.CompletionSnapshotDirectory
+Respect.CommandLine.CompletionSnapshotDirectory.CompletionSnapshotDirectory(string! path) -> void
+Respect.CommandLine.CompletionSnapshotDirectory.Path.get -> string!
+Respect.CommandLine.CompletionSnapshotInputs
+Respect.CommandLine.CompletionSnapshotInputs.CompletionSnapshotInputs() -> void
+Respect.CommandLine.CompletionSnapshotInputs.Directories.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionSnapshotDirectory!>
+Respect.CommandLine.CompletionSnapshotInputs.Directories.init -> void
+Respect.CommandLine.CompletionSnapshotInputs.EnvironmentVariables.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionSnapshotInputs.EnvironmentVariables.init -> void
+Respect.CommandLine.CompletionSnapshotInputs.Files.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionSnapshotInputs.Files.init -> void
 const Respect.CommandLine.CompletionCommands.SourceId = "respect.completion" -> string!
+const Respect.CommandLine.CompletionService.DefaultMaxItems = 1000 -> int
 override Respect.CommandLine.CompletionLine.Equals(object? obj) -> bool
 override Respect.CommandLine.CompletionLine.GetHashCode() -> int
 override Respect.CommandLine.CompletionLine.ToString() -> string!
@@ -60,7 +79,8 @@ override Respect.CommandLine.CompletionRequest.ToString() -> string!
 override Respect.CommandLine.CompletionResult.Equals(object? obj) -> bool
 override Respect.CommandLine.CompletionResult.GetHashCode() -> int
 override Respect.CommandLine.CompletionResult.ToString() -> string!
-static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null) -> Respect.CommandLine.CommandLineApplication!
+static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null, int? maxItems = null) -> Respect.CommandLine.CommandLineApplication!
+static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers, System.TimeSpan? providerTimeout) -> Respect.CommandLine.CommandLineApplication!
 static Respect.CommandLine.CompletionCommands.CompleteId.get -> Respect.CommandLine.CommandId
 static Respect.CommandLine.CompletionCommands.Describe(string! program) -> Respect.CommandLine.CommandDescriptor!
 static Respect.CommandLine.CompletionCommands.GroupId.get -> Respect.CommandLine.CommandId
@@ -80,10 +100,15 @@ static Respect.CommandLine.CompletionResult.Failed.get -> Respect.CommandLine.Co
 static Respect.CommandLine.CompletionResult.operator !=(Respect.CommandLine.CompletionResult? left, Respect.CommandLine.CompletionResult? right) -> bool
 static Respect.CommandLine.CompletionResult.operator ==(Respect.CommandLine.CompletionResult? left, Respect.CommandLine.CompletionResult? right) -> bool
 static Respect.CommandLine.CompletionScripts.InstallPath(string! shell, string! program, System.Func<string!, string?>? environment = null) -> string!
+static Respect.CommandLine.CompletionScripts.IsExecutableOnPath(string! name) -> bool
 static Respect.CommandLine.CompletionScripts.IsPreview(string? shell) -> bool
 static Respect.CommandLine.CompletionScripts.IsValidProgramName(string? program) -> bool
 static Respect.CommandLine.CompletionScripts.PostInstallNote(string! shell, string! path) -> string?
 static Respect.CommandLine.CompletionScripts.PreviewShells.get -> System.Collections.Immutable.ImmutableArray<string!>
 static Respect.CommandLine.CompletionScripts.Render(string! shell, string! program) -> string!
+static Respect.CommandLine.CompletionScripts.Render(string! shell, string! program, string? frontend, string? cachePath = null) -> string!
 static Respect.CommandLine.CompletionScripts.ShellNames.get -> System.Collections.Immutable.ImmutableArray<string!>
+static Respect.CommandLine.CompletionSnapshot.Invalidate(string! path) -> bool
+static Respect.CommandLine.CompletionSnapshot.TryComplete(string! path, string? application, string! line, out string? response) -> bool
+static Respect.CommandLine.CompletionSnapshot.TryWriteAsync(Respect.CommandLine.CommandLineApplication! application, string! path, Respect.CommandLine.CompletionSnapshotInputs? inputs = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
 static readonly Respect.CommandLine.CompletionService.DefaultProviderTimeout -> System.TimeSpan

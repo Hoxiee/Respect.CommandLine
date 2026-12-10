@@ -32,6 +32,100 @@ public sealed class CompletionScriptsTests
     }
 
     [Fact]
+    public void AFrontendCallCarriesTheApplicationAndCachePath()
+    {
+        var cache = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "My Dir", "cache.json");
+        var script = CompletionScripts.Render("bash", "app", "app-complete", cache);
+
+        Assert.Contains($"command app-complete --snapshot '{cache}' --app app -- \"$line\"", script, StringComparison.Ordinal);
+        Assert.Contains("[[ $directive == [0-9]* && $directive != *[^0-9]* ]]", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACachePathIsQuotedForTheShell()
+    {
+        var cache = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "O'Brien", "cache.json");
+        var script = CompletionScripts.Render("zsh", "app", "app-complete", cache);
+
+        Assert.Contains($"--snapshot '{cache.Replace("'", "'\\''", StringComparison.Ordinal)}'", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APercentPlaceholderInTheCachePathIsNotRewritten()
+    {
+        var cache = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "%FUNCTION%", "cache.json");
+        var script = CompletionScripts.Render("zsh", "app", "app-complete", cache);
+
+        Assert.Contains($"--snapshot '{cache}'", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("_respect_completion_%FUNCTION%", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheDefaultScriptDoesNotTryAFrontend()
+    {
+        var script = CompletionScripts.Render("bash", "app");
+
+        Assert.DoesNotContain("--app app --", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("--snapshot", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACachePathMustBeAbsoluteAndControlFree()
+    {
+        var root = System.IO.Path.GetTempPath();
+
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", "relative/cache.json"));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", string.Empty));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\n.json")));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\r.json")));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\t.json")));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\0.json")));
+    }
+
+    [Fact]
+    public void ACachePathNeedsAFrontend()
+    {
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render(
+            "bash", "app", frontend: null, cachePath: System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cache.json")));
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("zsh")]
+    [InlineData("fish")]
+    [InlineData("powershell")]
+    public void EveryShellCanTryAFrontend(string shell)
+    {
+        var script = CompletionScripts.Render(shell, "app", "app-complete");
+
+        Assert.Contains("app-complete --app app --", script, StringComparison.Ordinal);
+        Assert.Contains("app completion complete --", script, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("app")]
+    [InlineData("printf")]
+    [InlineData("test")]
+    [InlineData("command")]
+    [InlineData("eval")]
+    [InlineData("print")]
+    [InlineData("zstyle")]
+    public void AFrontendMustBeADistinctExternalName(string frontend)
+    {
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", frontend));
+    }
+
+    [Fact]
+    public void AnExecutableOnPathIsRecognised()
+    {
+        var name = OperatingSystem.IsWindows() ? "cmd" : "sh";
+
+        Assert.True(CompletionScripts.IsExecutableOnPath(name));
+        Assert.False(CompletionScripts.IsExecutableOnPath("respect-no-such-frontend-" + Guid.NewGuid().ToString("N")));
+        Assert.False(CompletionScripts.IsExecutableOnPath("../app"));
+    }
+
+    [Fact]
     public void AnUnknownShellIsRefused()
     {
         Assert.Throws<ArgumentException>(() => CompletionScripts.Render("csh", "app"));

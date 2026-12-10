@@ -58,7 +58,7 @@ public static class CompletionEngine
             return CompletionResult.Failed;
         }
 
-        var descriptor = route.Command?.Descriptor ?? Root;
+        var descriptor = route.Command?.FullDescriptor ?? Root;
         var syntax = CommandSyntax.Create(descriptor, parserOptions);
         var parse = ArgumentParser.Parse(syntax, route.Remaining, parserOptions);
         var scope = new Scope(request, route, syntax, parse, current);

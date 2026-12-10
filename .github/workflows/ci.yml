@@ -47,7 +47,7 @@ jobs:
           zsh --version
           zsh -n src/Respect.CommandLine.Completion/Scripts/zsh.zsh
           script="$(mktemp -d)/acme.zsh"
-          dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion zsh > "$script"
+          dotnet run --project samples/Sample.Cli --configuration Release --no-build -- completion zsh --frontend acme-complete > "$script"
           test -s "$script"
           zsh -n "$script"
 
@@ -120,6 +120,7 @@ jobs:
       # Trim and AOT warnings are errors in this sample, so a reflective call added to the
       # engine breaks here instead of in somebody's published binary.
       - run: dotnet publish samples/Sample.Aot --configuration Release --output aot
+      - run: dotnet publish samples/Sample.CompletionFrontend --configuration Release --output aot-completion
 
       # The plugin is a library, so PublishTrimmed cannot run it through the linker (IL1034: no
       # entry point). The trim analyzer is the gate a library can hold: it raises the same
@@ -143,6 +144,18 @@ jobs:
           fi
           test "$("$binary" echo --upper hello)" = "HELLO"
           "$binary" echo hello --json | grep -q '"status":"Success"'
+          frontend=aot-completion/aot-complete
+          if [[ ! -x $frontend ]]; then frontend+=.exe; fi
+          directory=$(mktemp -d)
+          trap 'rm -rf "$directory"' EXIT
+          export RESPECT_SAMPLE_COMPLETION_CACHE="$directory/completion.json"
+          if command -v cygpath >/dev/null; then
+            RESPECT_SAMPLE_COMPLETION_CACHE=$(cygpath -wa "$RESPECT_SAMPLE_COMPLETION_CACHE")
+          fi
+          "$binary" --write-completion-snapshot
+          expected=$("$binary" completion complete -- 'aot ')
+          test -n "$expected"
+          test "$("$frontend" --app aot -- 'aot ')" = "$expected"
 
   pack:
     name: Pack

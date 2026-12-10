@@ -16,14 +16,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- The SDK 10.0.100 toolchain ships Microsoft.DotNet.ILCompiler 10.0.13, which NuGetAudit
-         flags (GHSA-p3jp-9v83-76w9). The patched 10.0.15 package cannot be referenced explicitly
-         (PrivateSdkAssemblies breaks), so this sample suppresses that one advisory until the SDK
-         rolls to the fixed servicing build. It is a build tool, not a shipped runtime dependency. -->
-    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
-  </ItemGroup>
-
-  <ItemGroup>
     <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
     <ProjectReference Include="../../src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
   </ItemGroup>

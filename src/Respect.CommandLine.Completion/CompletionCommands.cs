@@ -22,6 +22,8 @@ public static class CompletionCommands
     public const string SourceId = "respect.completion";
 
     private const string InstallOption = "install";
+    private const string FrontendOption = "frontend";
+    private const string CacheOption = "cache";
 
     private const string PositionOption = "position";
 
@@ -70,9 +72,9 @@ public static class CompletionCommands
             Summary = "Set up tab completion for a shell.",
             Description =
                 "Prints the script a shell needs to complete this program's commands, options, " +
-                "and values. The script holds no command names of its own: it asks this program " +
-                "on every keypress, so commands added by a plugin at run time complete without " +
-                "the script being regenerated.",
+                "and values. The script holds no command names of its own, so commands added " +
+                "by a plugin at run time complete without regenerating it. By default every " +
+                "request goes to this program; a shell can try a frontend first.",
             Subcommands = shells.ToImmutable(),
         };
     }
@@ -80,6 +82,31 @@ public static class CompletionCommands
     private static CommandDescriptor Script(string program, string shell)
     {
         var preview = CompletionScripts.IsPreview(shell);
+        var options = ImmutableArray.Create(new OptionDescriptor
+        {
+            Name = InstallOption,
+            Summary = $"Write the script where {Display(shell)} will find it.",
+        });
+        if (CompletionScripts.SupportsFrontend(shell))
+        {
+            options = options.Add(new OptionDescriptor
+            {
+                Name = FrontendOption,
+                Summary = "Try this completion executable before starting the application.",
+                ValueType = new ValueTypeRef(ValueTypeNames.String),
+                Arity = Arity.ExactlyOne,
+                ValueName = "NAME",
+            });
+
+            options = options.Add(new OptionDescriptor
+            {
+                Name = CacheOption,
+                Summary = "Pass this snapshot path to the frontend.",
+                ValueType = new ValueTypeRef(ValueTypeNames.String),
+                Arity = Arity.ExactlyOne,
+                ValueName = "PATH",
+            });
+        }
 
         return new CommandDescriptor
         {
@@ -102,14 +129,7 @@ public static class CompletionCommands
             Metadata = preview
                 ? ImmutableDictionary<string, string>.Empty.Add("stability", "preview")
                 : ImmutableDictionary<string, string>.Empty,
-            Options =
-            [
-                new OptionDescriptor
-                {
-                    Name = InstallOption,
-                    Summary = $"Write the script where {Display(shell)} will find it.",
-                },
-            ],
+            Options = options,
             Examples =
             [
                 new ExampleDescriptor
@@ -178,7 +198,50 @@ public static class CompletionCommands
             ArgumentNullException.ThrowIfNull(context);
             cancellationToken.ThrowIfCancellationRequested();
 
-            var script = CompletionScripts.Render(shell, program);
+            var frontend = context.Values.GetValueOrDefault<string>(FrontendOption);
+            var cache = context.Values.GetValueOrDefault<string>(CacheOption);
+
+            if (frontend is not null && !CompletionScripts.IsValidFrontend(program, frontend))
+            {
+                context.Output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.InvalidValue,
+                    "--frontend needs a distinct executable name on PATH that is not a shell builtin, " +
+                    "made of letters, digits, dots, dashes, or underscores, starting with a letter or digit.",
+                    "--frontend"));
+                return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.UsageError));
+            }
+
+            if (cache is not null && frontend is null)
+            {
+                context.Output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.InvalidValue,
+                    "--cache needs --frontend: the path is passed to the completion executable.",
+                    "--cache"));
+                return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.UsageError));
+            }
+
+            if (cache is not null && !CompletionScripts.IsValidCachePath(cache))
+            {
+                context.Output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.InvalidValue,
+                    "--cache needs an absolute path without control characters; the installed script runs " +
+                    "from any directory.",
+                    "--cache"));
+                return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.UsageError));
+            }
+
+            var install = context.Values.HasFlag(InstallOption);
+
+            if (install && frontend is not null && !CompletionScripts.IsExecutableOnPath(frontend))
+            {
+                context.Output.WriteDiagnostic(Diagnostic.Warning(
+                    DiagnosticCodes.InvalidValue,
+                    $"'{frontend}' is not an executable on PATH; every completion will start the application " +
+                    "until it is installed.",
+                    "--frontend"));
+            }
+
+            var script = CompletionScripts.Render(shell, program, frontend, cache);
 
             if (CompletionScripts.IsPreview(shell))
             {
@@ -192,12 +255,22 @@ public static class CompletionCommands
                     shell));
             }
 
-            if (!context.Values.HasFlag(InstallOption))
+            if (!install)
             {
                 context.Output.Write(script);
                 context.Output.AddData("shell", shell);
                 context.Output.AddData("script", script);
                 context.Output.AddData("preview", CompletionScripts.IsPreview(shell));
+
+                if (frontend is not null)
+                {
+                    context.Output.AddData("frontend", frontend);
+                }
+
+                if (cache is not null)
+                {
+                    context.Output.AddData("cache", cache);
+                }
 
                 return ValueTask.FromResult(CommandResult.Success);
             }
@@ -222,6 +295,16 @@ public static class CompletionCommands
             context.Output.WriteLine($"Wrote {path}");
             context.Output.AddData("shell", shell);
             context.Output.AddData("path", path);
+
+            if (frontend is not null)
+            {
+                context.Output.AddData("frontend", frontend);
+            }
+
+            if (cache is not null)
+            {
+                context.Output.AddData("cache", cache);
+            }
 
             if (CompletionScripts.PostInstallNote(shell, path) is { } note)
             {

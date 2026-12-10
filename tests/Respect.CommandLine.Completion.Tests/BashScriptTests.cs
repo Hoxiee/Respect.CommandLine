@@ -155,8 +155,94 @@ public sealed class BashScriptTests
         Assert.Equal(1, result.Status);
     }
 
+    [Theory]
+    [InlineData(null, "live")]
+    [InlineData("printf 'cached\\n:8\\n'", "cached")]
+    [InlineData("printf 'cached\\r\\n:8\\r\\n'", "cached")]
+    [InlineData("printf 'cached\\n:8\\n'; exit 1", "live")]
+    [InlineData("printf 'partial\\n'", "live")]
+    [InlineData("printf 'cached\\n:foo\\n'", "live")]
+    [InlineData("printf 'cached\\n:8x\\n'", "live")]
+    [InlineData("printf ':debug\\n:8\\n'", ":debug")]
+    public async Task AFrontendHitWinsAndAFailedOrPartialReplyFallsBack(string? stub, string expected)
+    {
+        var result = await CompleteAsync("live\n:8\n", "stub ", directory =>
+        {
+            if (stub is not null)
+            {
+                var path = Path.Combine(directory, "stub-complete");
+                File.WriteAllText(path, "#!/bin/sh\n" + stub + "\n");
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            }
+        }, frontend: "stub-complete");
+
+        Assert.Equal([expected], result.Candidates);
+    }
+
+    [Fact]
+    public async Task ACachePathReachesTheFrontendVerbatim()
+    {
+        const string line = "stub ";
+        var cache = Path.Combine(
+            Path.GetTempPath(), "respect-cache-" + Guid.NewGuid().ToString("N"), "O'Brien dir", "cache.json");
+        string? argsPath = null;
+
+        var result = await CompleteAsync(
+            "live\n:8\n",
+            line,
+            directory =>
+            {
+                argsPath = Path.Combine(directory, "frontend-args");
+                var frontend = Path.Combine(directory, "stub-complete");
+                File.WriteAllText(
+                    frontend,
+                    "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$(dirname \"$0\")/frontend-args\"\nprintf 'cached\\n:8\\n'\n");
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(frontend, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                }
+            },
+            frontend: "stub-complete",
+            cachePath: cache,
+            inspect: _ =>
+            {
+                var args = File.ReadAllLines(argsPath!);
+                Assert.Equal(["--snapshot", cache, "--app", "stub", "--", line], args);
+            });
+
+        Assert.Equal(0, result.Status);
+        Assert.Equal(["cached"], result.Candidates);
+    }
+
+    [Fact]
+    public async Task AMalformedTrailerFromTheLiveProgramIsRefused()
+    {
+        var result = await CompleteAsync("build\n:foo\n", "stub bu");
+
+        Assert.Empty(result.Candidates);
+        Assert.Equal(1, result.Status);
+    }
+
+    [Theory]
+    [InlineData("build\r\n:8\r\n", "build")]
+    [InlineData("build\n:8\r\n", "build")]
+    public async Task CarriageReturnsAreStrippedFromTheLiveAnswer(string answer, string expected)
+    {
+        var result = await CompleteAsync(answer, "stub bu");
+
+        Assert.Equal([expected], result.Candidates);
+    }
+
     private static async Task<(int Status, string[] Candidates)> CompleteAsync(
-        string answer, string line, Action<string>? populate = null)
+        string answer,
+        string line,
+        Action<string>? populate = null,
+        string? frontend = null,
+        string? cachePath = null,
+        Action<string>? inspect = null)
     {
         Assert.SkipUnless(BashPath is not null, "bash is not installed.");
 
@@ -182,9 +268,12 @@ public sealed class BashScriptTests
 
             await File.WriteAllTextAsync(
                 Path.Combine(directory, "answer"), answer, TestContext.Current.CancellationToken);
+
+            populate?.Invoke(directory);
+
             await File.WriteAllTextAsync(
                 Path.Combine(directory, "completion.bash"),
-                CompletionScripts.Render("bash", "stub"),
+                CompletionScripts.Render("bash", "stub", frontend, cachePath),
                 TestContext.Current.CancellationToken);
 
             // COMP_WORDS is set the way readline would split this line, even though the script
@@ -207,8 +296,6 @@ public sealed class BashScriptTests
                 """,
                 TestContext.Current.CancellationToken);
 
-            populate?.Invoke(directory);
-
             var start = new ProcessStartInfo(BashPath!)
             {
                 WorkingDirectory = directory,
@@ -225,6 +312,7 @@ public sealed class BashScriptTests
             using var process = Process.Start(start)!;
             var stdout = await process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
             await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+            inspect?.Invoke(directory);
 
             var status = 0;
             var candidates = new List<string>();
@@ -250,5 +338,27 @@ public sealed class BashScriptTests
     }
 
     private static string? FindBash()
-        => new[] { "/usr/bin/bash", "/bin/bash" }.FirstOrDefault(File.Exists);
+    {
+        if (Environment.GetEnvironmentVariable("BASH_PATH") is { Length: > 0 } configured
+            && File.Exists(configured))
+        {
+            return configured;
+        }
+
+        var path = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrEmpty(path))
+        {
+            var name = OperatingSystem.IsWindows() ? "bash.exe" : "bash";
+            foreach (var directory in path.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var candidate = Path.Combine(directory, name);
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return new[] { "/usr/bin/bash", "/bin/bash" }.FirstOrDefault(File.Exists);
+    }
 }

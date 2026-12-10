@@ -1,5 +1,7 @@
 using System.Collections.Immutable;
 
+#pragma warning disable RS0026 // A binary-compatible overload next to the limit-taking one.
+
 namespace Respect.CommandLine;
 
 /// <summary>
@@ -7,6 +9,19 @@ namespace Respect.CommandLine;
 /// </summary>
 public static class CompletionApplicationExtensions
 {
+    /// <summary>
+    /// Registers the <c>completion</c> command and its subcommands with the released surface.
+    /// </summary>
+    /// <param name="application">The application to add completion to.</param>
+    /// <param name="providers">The providers that <see cref="CompletionHint.Provider"/> may name.</param>
+    /// <param name="providerTimeout">How long a provider is given.</param>
+    /// <returns>The application, for chaining.</returns>
+    public static CommandLineApplication AddCompletion(
+        this CommandLineApplication application,
+        IEnumerable<ICompletionProvider>? providers,
+        TimeSpan? providerTimeout)
+        => AddCompletion(application, providers, providerTimeout, maxItems: null);
+
     /// <summary>
     /// Registers the <c>completion</c> command and its subcommands.
     /// </summary>
@@ -65,6 +80,8 @@ public static class CompletionApplicationExtensions
             ProviderTimeout = providerTimeout ?? CompletionService.DefaultProviderTimeout,
             MaxItems = maxItems ?? CompletionService.DefaultMaxItems,
         };
+
+        application.CompletionMaxItems = service.MaxItems;
 
         application.Registry.Register(new CommandContribution
         {

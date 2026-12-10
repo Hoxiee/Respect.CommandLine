@@ -18,23 +18,27 @@ The application then exposes:
 
 ```text
 acme completion bash|zsh|fish|powershell [--install]
+acme completion bash|zsh|fish|powershell [--frontend NAME [--cache PATH]] [--install]
 acme completion complete [--position N] -- "<line>"
 ```
 
-`--install` writes a per-user completion file. It never writes to a system directory. Bash and
-fish load the documented locations automatically; zsh and PowerShell may need the profile/fpath
-line printed by the command.
+`--install` writes a per-user completion file. It never writes to a system directory unless
+`XDG_DATA_HOME`, `XDG_CONFIG_HOME`, or `HOME` already points there. Bash and fish load the
+documented locations automatically; zsh and PowerShell may need the profile/fpath line printed by
+the command.
 
 | Shell | User path |
 |---|---|
 | bash | `$XDG_DATA_HOME/bash-completion/completions/acme` |
 | zsh | `$XDG_DATA_HOME/zsh/site-functions/_acme` |
 | fish | `$XDG_CONFIG_HOME/fish/completions/acme.fish` |
-| PowerShell | `$XDG_CONFIG_HOME/powershell/completions/acme.ps1` (or the Windows profile location) |
+| PowerShell | `$XDG_CONFIG_HOME/powershell/completions/acme.ps1`; on Windows `%USERPROFILE%\Documents\PowerShell\Completions\acme.ps1`, which needs a dot-source line in the profile |
 
-The generated script contains no command names. On each completion request it asks the running
-program for the current catalog, so statically registered commands and opt-in runtime commands are
-handled identically and never require regenerating the script.
+The generated script contains no command names. By default it asks the program for the current
+catalog on every completion request, so static and runtime commands never require regenerating the
+script. An application whose catalog is fixed by its build and declared inputs can install a
+[cached completion frontend](completion-cache.md) for every shell; `--cache PATH` bakes the
+snapshot path into the script and `--install` reports a frontend that is not on `PATH`.
 
 ## What is completed
 
@@ -120,8 +124,8 @@ normal output envelope.
 
 | Shell | Status |
 |---|---|
-| bash | Tested by executing the generated script in real bash. |
-| zsh | Script reviewed and exercised manually. |
+| bash | Tested by executing the generated script in real bash 4.3+. macOS system bash 3.2 is not supported; install a current bash. |
+| zsh | Tested by executing the generated function in zsh; interactive ZLE behavior is reviewed manually. |
 | fish, PowerShell | Preview in 0.1; using one reports `RCL3005`. |
 
 See [completion-internals.md](completion-internals.md) for shell-specific implementation notes.

@@ -18,12 +18,18 @@
     <VersionPrefix>0.1.0</VersionPrefix>
 
     <!--
-      Pre-release, and honestly so: 0.1.0 without a suffix would claim a public surface that has
-      not been used by anybody yet. Drop the suffix for the first stable release; a build that
-      needs a different one passes -p:VersionSuffix=preview.2 rather than editing this.
+      0.1.0 is the first non-preview release. A build that needs a pre-release label passes
+      -p:VersionSuffix=preview.2 rather than editing this.
     -->
-    <VersionSuffix Condition="'$(VersionSuffix)' == ''">preview.1</VersionSuffix>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The SDK 10.0.100 AOT toolchain ships Microsoft.DotNet.ILCompiler 10.0.13, which now trips
+         NuGetAudit (GHSA-p3jp-9v83-76w9) while restoring any project graph that contains an AOT
+         sample. The patched package cannot be referenced explicitly because its PrivateSdkAssemblies
+         break the toolchain; suppress this one build-tool advisory until the SDK rolls forward. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
+  </ItemGroup>
 
   <PropertyGroup>
     <Authors>Respect</Authors>

@@ -12,7 +12,7 @@ function __respect_completion_%FUNCTION%
     # The quotes matter: an empty command substitution is an empty list, and an empty list
     # would vanish from the argument list instead of arriving as an empty line.
     set -l line (commandline -cp)
-    set -l out (%COMMAND% completion complete -- "$line" 2>/dev/null)
+    set -l out (%COMPLETE%)
 
     test (count $out) -gt 0; or return 1
 

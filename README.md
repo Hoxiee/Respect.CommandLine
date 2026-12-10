@@ -237,13 +237,15 @@ packs the solution into a temporary directory and refuses a release with a missi
 package without its README, or a dependency on a project that was not packed.
 
 Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a
-shell menu. Pass `maxItems` to `AddCompletion` or set `CompletionService.MaxItems`; `0` means no
-limit.
+shell menu. Pass `maxItems` to `AddCompletion`; `0` means no limit. A cached snapshot records the
+same limit.
 
 ## Project status
 
-The current version is `0.1.0-preview.1`. The engine is covered by unit, conformance, completion,
-integration, and Native AOT build tests. It is not yet recommended for production use.
+The current version is `0.1.0`, the first non-preview release. The engine is covered by unit,
+conformance, completion, integration, and Native AOT build tests. The public API follows the
+versioning policy below: it may still change before 1.0, but a breaking change requires a minor
+release and a changelog entry.
 
 Current limitations:
 
@@ -264,6 +266,7 @@ Current limitations:
 | [Machine-readable output](docs/json-output.md) | The versioned `--json` envelope. |
 | [JSON Schema](docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Shell completion](docs/completion.md) | Installation, completion sources, and custom providers. |
+| [Cached completion](docs/completion-cache.md) | A static frontend, its input manifest, and freshness rules. |
 | [Plugins](docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
 | [Diagnostics](docs/diagnostics.md) | Stable diagnostic codes and their remedies. |
 | [Versioning](docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |

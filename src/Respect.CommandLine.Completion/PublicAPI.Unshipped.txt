@@ -1,10 +1,2 @@
 #nullable enable
-Respect.CommandLine.CompletionResult.PendingPrefix.get -> string!
-Respect.CommandLine.CompletionResult.PendingPrefix.init -> void
-const Respect.CommandLine.CompletionService.DefaultMaxItems = 1000 -> int
-Respect.CommandLine.CompletionService.MaxItems.get -> int
-Respect.CommandLine.CompletionService.MaxItems.init -> void
-*REMOVED*static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null) -> Respect.CommandLine.CommandLineApplication!
-static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null, int? maxItems = null) -> Respect.CommandLine.CommandLineApplication!
-Respect.CommandLine.CompletionResult.InsertionPrefix.get -> string!
-Respect.CommandLine.CompletionResult.InsertionPrefix.init -> void
+static Respect.CommandLine.CompletionSnapshot.TryWriteCatalogAsync(Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.CommandCatalog! catalog, string! path, Respect.CommandLine.CompletionSnapshotInputs? inputs, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>

@@ -43,6 +43,88 @@ public sealed class CompletionCommandsTests
         }
     }
 
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("zsh")]
+    [InlineData("fish")]
+    [InlineData("powershell")]
+    public async Task AFrontendIsWiredIntoEveryShell(string shell)
+    {
+        var (app, stdout, stderr) = Build();
+        Assert.Equal(0, await app.RunAsync(["completion", shell, "--frontend", "app-complete"], Token));
+        Assert.Contains("app-complete --app app --", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Contains("app completion complete --", stdout.ToString(), StringComparison.Ordinal);
+        if (CompletionScripts.IsPreview(shell))
+        {
+            Assert.Contains(DiagnosticCodes.Preview, stderr.ToString(), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(stderr.ToString());
+        }
+    }
+
+    [Theory]
+    [InlineData("bash")]
+    [InlineData("zsh")]
+    [InlineData("fish")]
+    [InlineData("powershell")]
+    public async Task ACachePathIsPassedToTheFrontend(string shell)
+    {
+        var cache = Path.Combine(Path.GetTempPath(), "respect cache.json");
+        var (app, stdout, stderr) = Build();
+
+        Assert.Equal(0, await app.RunAsync(
+            ["completion", shell, "--frontend", "app-complete", "--cache", cache], Token));
+
+        Assert.Contains($"--snapshot '{cache}'", stdout.ToString(), StringComparison.Ordinal);
+        if (CompletionScripts.IsPreview(shell))
+        {
+            Assert.Contains(DiagnosticCodes.Preview, stderr.ToString(), StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Empty(stderr.ToString());
+        }
+    }
+
+    [Fact]
+    public async Task ACachePathNeedsAFrontend()
+    {
+        var (app, stdout, stderr) = Build();
+
+        Assert.Equal(ExitCodes.UsageError, await app.RunAsync(
+            ["completion", "bash", "--cache", Path.Combine(Path.GetTempPath(), "cache.json")], Token));
+
+        Assert.Empty(stdout.ToString());
+        Assert.Contains(DiagnosticCodes.InvalidValue, stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACachePathMustBeAbsolute()
+    {
+        var (app, stdout, stderr) = Build();
+
+        Assert.Equal(ExitCodes.UsageError, await app.RunAsync(
+            ["completion", "bash", "--frontend", "app-complete", "--cache", "relative/cache.json"], Token));
+
+        Assert.Empty(stdout.ToString());
+        Assert.Contains(DiagnosticCodes.InvalidValue, stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("app")]
+    [InlineData("app; other")]
+    [InlineData("printf")]
+    [InlineData("command")]
+    public async Task AFrontendMustBeADistinctExecutableName(string frontend)
+    {
+        var (app, stdout, stderr) = Build();
+        Assert.Equal(ExitCodes.UsageError, await app.RunAsync(["completion", "bash", "--frontend", frontend], Token));
+        Assert.Empty(stdout.ToString());
+        Assert.Contains(DiagnosticCodes.InvalidValue, stderr.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task APreviewShellIsMarkedInHelpAndInTheDescriptorTree()
     {
@@ -272,6 +354,36 @@ public sealed class CompletionCommandsTests
 
         var offered = CompletionProtocol.Read(stdout.ToString()).Items;
         Assert.Equal(2, offered.Length);
+    }
+
+    [Fact]
+    public async Task InstallWarnsWhenTheFrontendIsNotOnPath()
+    {
+        var root = Directory.CreateTempSubdirectory("respect-install-").FullName;
+        var previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", root);
+
+        try
+        {
+            var (app, stdout, stderr) = Build();
+            var frontend = "respect-missing-frontend-" + Guid.NewGuid().ToString("N");
+
+            Assert.Equal(0, await app.RunAsync(
+                ["completion", "bash", "--frontend", frontend, "--install"], Token));
+
+            Assert.Contains("Wrote", stdout.ToString(), StringComparison.Ordinal);
+            Assert.Contains(frontend, stderr.ToString(), StringComparison.Ordinal);
+            Assert.Contains(DiagnosticCodes.InvalidValue, stderr.ToString(), StringComparison.Ordinal);
+
+            var path = CompletionScripts.InstallPath("bash", "app");
+            Assert.True(File.Exists(path));
+            Assert.Contains(frontend, await File.ReadAllTextAsync(path, Token), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous);
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

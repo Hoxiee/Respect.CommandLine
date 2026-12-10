@@ -27,6 +27,23 @@ var application = new CommandLineApplication(registry, new ApplicationOptions
 application.Handlers.Add(echo.Id, new EchoHandler());
 application.AddCompletion();
 
+if (args is ["--write-completion-snapshot"])
+{
+    if (Environment.GetEnvironmentVariable("RESPECT_SAMPLE_COMPLETION_CACHE") is not { } path)
+    {
+        Console.Error.WriteLine("Set RESPECT_SAMPLE_COMPLETION_CACHE to an absolute snapshot path.");
+        return ExitCodes.Failure;
+    }
+
+    if (!await CompletionSnapshot.TryWriteAsync(application, path).ConfigureAwait(false))
+    {
+        Console.Error.WriteLine("The completion snapshot was not written; see docs/completion-cache.md.");
+        return ExitCodes.Failure;
+    }
+
+    return ExitCodes.Success;
+}
+
 return await application.RunAsync(args).ConfigureAwait(false);
 
 internal sealed class EchoHandler : ICommandHandler
