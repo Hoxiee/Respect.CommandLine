@@ -346,7 +346,11 @@ public static partial class CompletionScripts
     {
         ArgumentNullException.ThrowIfNull(path);
 
-        var directory = Path.GetDirectoryName(path) ?? path;
+        // The note is read by a POSIX-oriented shell even when the launcher runs on Windows, so
+        // the directory keeps forward slashes instead of taking the host's separator.
+        var normalized = path.Replace('\\', '/');
+        var slash = normalized.LastIndexOf('/');
+        var directory = slash > 0 ? normalized[..slash] : normalized;
 
         return shell switch
         {

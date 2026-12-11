@@ -77,7 +77,12 @@ public sealed class CompletionCommandsTests
         Assert.Equal(0, await app.RunAsync(
             ["completion", shell, "--frontend", "app-complete", "--cache", cache], Token));
 
-        Assert.Contains($"--snapshot '{cache}'", stdout.ToString(), StringComparison.Ordinal);
+        // Fish single quotes only unescape a backslash and an escaped quote, so the path doubles it.
+        var quoted = shell == "fish"
+            ? cache.Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("'", "\\'", StringComparison.Ordinal)
+            : cache;
+        Assert.Contains($"--snapshot '{quoted}'", stdout.ToString(), StringComparison.Ordinal);
         if (CompletionScripts.IsPreview(shell))
         {
             Assert.Contains(DiagnosticCodes.Preview, stderr.ToString(), StringComparison.Ordinal);
