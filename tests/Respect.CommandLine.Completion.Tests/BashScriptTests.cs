@@ -339,6 +339,14 @@ public sealed class BashScriptTests
 
     private static string? FindBash()
     {
+        // The fixture drives bash with POSIX process and file-mode assumptions; a Windows bash
+        // (for example Git Bash) cannot execute the stub the way the script expects, so the
+        // shell suite stays a Unix-host contract and reports skipped here.
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
         if (Environment.GetEnvironmentVariable("BASH_PATH") is { Length: > 0 } configured
             && File.Exists(configured))
         {
