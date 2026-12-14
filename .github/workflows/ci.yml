@@ -30,9 +30,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # bash is present on both runners and is the only shell the tests execute. zsh and fish are
-      # installed below on Linux so the generated scripts can be parsed by the interpreters that
-      # will run them; PowerShell remains preview and is not exercised here — see docs/completion.md.
+      # bash is present on both runners. zsh and fish are installed below on Linux so the generated
+      # scripts are parsed and executed by the real shells in tests; PowerShell remains preview and
+      # is only syntax-checked on Windows — see docs/completion.md.
 
       - run: dotnet restore Respect.CommandLine.slnx
       - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
@@ -124,6 +124,7 @@ jobs:
       # engine breaks here instead of in somebody's published binary.
       - run: dotnet publish samples/Sample.Aot --configuration Release --output aot
       - run: dotnet publish samples/Sample.CompletionFrontend --configuration Release --output aot-completion
+      - run: dotnet publish samples/Sample.Worker --configuration Release --output aot-worker
 
       # The plugin is a library, so PublishTrimmed cannot run it through the linker (IL1034: no
       # entry point). The trim analyzer is the gate a library can hold: it raises the same
@@ -159,6 +160,9 @@ jobs:
           expected=$("$binary" completion complete -- 'aot ')
           test -n "$expected"
           test "$("$frontend" --app aot -- 'aot ')" = "$expected"
+          worker=aot-worker/Sample.Worker
+          if [[ ! -x $worker ]]; then worker+=.exe; fi
+          printf '%s\n' '{"protocol":1,"type":"describe"}' | "$worker" | grep -q '"type":"descriptors"'
 
   pack:
     name: Pack

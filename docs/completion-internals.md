@@ -47,5 +47,7 @@ candidate, for the same reason bash does. In PowerShell, `$lines[0..-1]` is the 
 array rather than an empty one, so dropping the trailer needs an explicit `Count` guard —
 without it an answer that is nothing but a trailer offers the trailer as a candidate.
 
-The verification status of each script, and what "preview" means for two of them, is in
+fish rejects a frontend response whose trailer is not a numeric directive, just as bash and zsh
+do; accepting `:foo` would let an unrelated colon-prefixed line become a trailer. The verification
+status of each script, and what "preview" means for PowerShell, is in
 [completion.md](completion.md).

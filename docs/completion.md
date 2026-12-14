@@ -132,6 +132,7 @@ normal output envelope.
 |---|---|
 | bash | Tested by executing the generated script in real bash 4.3+. macOS system bash 3.2 is not supported; install a current bash. |
 | zsh | Tested by executing the generated function in zsh; interactive ZLE behavior is reviewed manually. |
-| fish, PowerShell | Preview in 0.1; using one reports `RCL3005`. |
+| fish | Tested by executing the generated function in real fish 4.9+ through `complete -C`; interactive behavior is reviewed manually. |
+| PowerShell | Preview: syntax-checked in CI on Windows, not yet exercised against a live PowerShell completion session. Using it reports `RCL3005`. |
 
 See [completion-internals.md](completion-internals.md) for shell-specific implementation notes.

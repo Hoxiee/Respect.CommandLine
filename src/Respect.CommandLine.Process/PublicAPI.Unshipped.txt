@@ -1,0 +1,19 @@
+#nullable enable
+Respect.CommandLine.CommandWorker
+Respect.CommandLine.CommandWorker.CommandWorker(System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandDescriptor!>! commands, Respect.CommandLine.ICommandHandlerResolver! handlers, System.IServiceProvider? services = null) -> void
+Respect.CommandLine.CommandWorker.RunAsync() -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.CommandWorker.RunAsync(System.IO.Stream! input, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.ProcessCommandProvider
+Respect.CommandLine.ProcessCommandProvider.GetCommandsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandContribution!>!>
+Respect.CommandLine.ProcessCommandProvider.ProcessCommandProvider(string! sourceId, string! targetName, System.Diagnostics.ProcessStartInfo! startInfo) -> void
+Respect.CommandLine.ProcessCommandProvider.SourceId.get -> string!
+Respect.CommandLine.ProcessCommandProvider.Target.get -> string!
+Respect.CommandLine.ProcessInvocationTargets
+static Respect.CommandLine.ProcessInvocationTargets.For(string! name) -> string!
+static Respect.CommandLine.ProcessInvocationTargets.IsProcessTarget(string? invocationTarget) -> bool
+const Respect.CommandLine.ProcessInvocationTargets.Prefix = "process:" -> string!
+Respect.CommandLine.ProcessInvoker
+Respect.CommandLine.ProcessInvoker.CanInvoke(Respect.CommandLine.CommandId commandId, string! invocationTarget) -> bool
+Respect.CommandLine.ProcessInvoker.InvokeAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.ProcessInvoker.ProcessInvoker(string! targetName, System.Diagnostics.ProcessStartInfo! startInfo) -> void
+Respect.CommandLine.ProcessInvoker.Target.get -> string!

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Sample.Worker</RootNamespace>
+
+    <!--
+      A worker pays process-start cost on every invocation, so Native AOT is the natural publish
+      mode. CI publishes this sample with trim and AOT warnings as errors, proving the process
+      package's protocol JSON context is reflection-free.
+    -->
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj" />
+  </ItemGroup>
+
+</Project>

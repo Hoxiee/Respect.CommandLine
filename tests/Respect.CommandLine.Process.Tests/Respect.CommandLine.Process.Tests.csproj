@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Process.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj" />
+    <ProjectReference Include="../../samples/Sample.Worker/Sample.Worker.csproj"
+                      ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+</Project>

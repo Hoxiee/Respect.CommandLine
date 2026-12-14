@@ -1,0 +1,229 @@
+# Out-of-process commands
+
+Out-of-process execution is optional. Reference `Respect.CommandLine.Process` and install its
+invoker; an application that runs every handler in process does not need the package.
+
+The split is the same one the engine already uses: the **host** owns routing, parsing, binding,
+help, and the output envelope, while a **worker process** owns handlers and the descriptors they
+implement. A process target is declared on the contribution, so the parser, registry, and help
+renderer do not change.
+
+```csharp
+using System.Diagnostics;
+using Respect.CommandLine;
+
+var workerStart = new ProcessStartInfo { FileName = "acme-worker" };
+
+var registry = new CommandRegistry();
+registry.RegisterSource(new ProcessCommandProvider("acme-worker", "acme-worker", workerStart));
+
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = "acme",
+    Version = "1.0.0",
+});
+
+application.AddInvoker(new ProcessInvoker("acme-worker", workerStart));
+```
+
+The worker declares the same descriptors and registers its handlers by `CommandId`:
+
+```csharp
+using Respect.CommandLine;
+
+var greet = CommandBuilder.Create("worker.greet", "greet")
+    .Summary("Greet someone from a worker process.")
+    .Argument("name", argument => argument.Required())
+    .Build();
+
+var handlers = new CommandHandlerRegistry();
+handlers.Add(greet.Id, context =>
+{
+    var name = context.Values.GetValueOrDefault<string>("name");
+    context.Output.WriteLine($"Hello {name}.");
+    context.Output.AddData("message", $"Hello {name}.");
+    return 0;
+});
+
+return await new CommandWorker([greet], handlers).RunAsync();
+```
+
+The full runnable pair is [`samples/Sample.Worker`](../samples/Sample.Worker/Program.cs) invoked from
+the process transport tests.
+
+## Invocation targets
+
+A contribution reaches a worker through `CommandContribution.InvocationTarget`:
+
+```csharp
+new CommandContribution
+{
+    Descriptor = greetDescriptor,
+    SourceId = "acme-worker",
+    InvocationTarget = ProcessInvocationTargets.For("acme-worker"), // "process:acme-worker"
+}
+```
+
+`ProcessCommandProvider` does this for every descriptor it discovers from the worker. A host that
+owns its descriptors can contribute them itself and install only `ProcessInvoker`.
+
+`ProcessInvoker` answers exactly one target string. The in-process invoker stays first in the chain,
+so commands with `InvocationTargets.InProcess` are unaffected and a command with an unregistered
+process target fails with [`RCL3001`](diagnostics.md).
+
+## Execution semantics
+
+- **One worker process per invocation.** The host starts the worker, writes one `invoke` frame,
+  closes the worker's standard input, and reads frames until the result. A worker serves requests
+  sequentially until its input closes, so it exits after the one request. Pooling and multiplexing
+  are not implemented yet; the `id` field is already carried on requests and results.
+- **The host parses and binds.** The worker receives the command id, the resolved command path, the
+  raw arguments, the bound values with their sources and occurrence counts, and the host's output
+  settings. It does not re-parse the command line.
+- **Output streams into the host's `IOutput`.** `Write`, `WriteLine`, `WriteError`,
+  `WriteErrorLine`, `WriteDiagnostic`, and structured data become protocol events. The host applies
+  them to the same `ConsoleOutput` it uses in process, so `--json` keeps prose on standard error and
+  puts data in the envelope, and diagnostics keep their normal rendering and envelope positions.
+- **Exit codes and diagnostics return unchanged.** A handler that throws becomes `RCL3002`, a
+  handler that reports failure keeps its exit code, and cancellation becomes exit `130` with
+  `RCL3003`. The worker catches handler exceptions; a worker that crashes or violates the protocol
+  is a transport failure.
+- **Cancellation kills the worker's process tree.** The host does not wait for a cooperative
+  handler when the invocation token is cancelled.
+- **The worker supplies its own services.** `CommandContext.Services` is the worker's
+  `IServiceProvider` passed to `CommandWorker`, not the host's. `CommandContext.Descriptor` is the
+  worker's descriptor for the command id.
+
+## Discovery
+
+`ProcessCommandProvider.GetCommandsAsync` asks the worker with a `describe` frame and receives its
+top-level descriptor trees. Each descriptor becomes a root `CommandContribution` with the
+provider's `SourceId` and `process:NAME` target. Inline subcommands travel inside their tree, and
+the registry validates the descriptors as it does any provider's.
+
+The provider is asked again whenever the registry materializes it. A worker that cannot be started,
+exits before describing, or answers with an error makes the provider throw; the registry reports
+[`RCL2007`](diagnostics.md) and keeps the host's other commands. A running host fails an invocation
+with [`RCL3006`](diagnostics.md) when a worker cannot be started, crashes, sends an invalid frame, or
+reports a protocol error.
+
+## Protocol version 1
+
+The transport is stdio: UTF-8 JSON, one object per line, terminated by `\n`. Every frame carries
+`"protocol": 1`; a peer with a different version is rejected. A frame, including its newline, may
+not exceed **1 MiB**. Both sides ignore unknown members, so additive optional fields stay
+compatible.
+
+### Requests
+
+Describe the worker's commands:
+
+```json
+{"protocol":1,"type":"describe"}
+```
+
+Invoke a command:
+
+```json
+{
+  "protocol": 1,
+  "type": "invoke",
+  "id": "1",
+  "commandId": "worker.greet",
+  "commandPath": ["greet"],
+  "rawArguments": ["greet", "--count", "2", "Ada"],
+  "output": {"isMachineReadable": false, "supportsColor": false, "width": 80},
+  "values": {
+    "entries": [
+      {
+        "name": "name",
+        "source": "CommandLine",
+        "occurrences": 1,
+        "values": [{"kind": "string", "text": "Ada"}]
+      },
+      {
+        "name": "count",
+        "source": "Default",
+        "occurrences": 0,
+        "values": [{"kind": "int", "text": "2"}]
+      }
+    ],
+    "unparsedTokens": []
+  }
+}
+```
+
+`commandId` is required. `commandPath`, `rawArguments`, `values`, and `output` may be omitted; an
+absent `values` object means no bound values and an absent `output` uses plain, non-machine output.
+`source` is the `ValueSource` name (`CommandLine`, `EnvironmentVariable`, `Configuration`, `Default`,
+or `None`).
+
+Bound values carry an explicit `kind` so typed reads on the worker side (`GetValueOrDefault<int>`
+and friends) return the same type the host bound:
+
+| `kind` | Value in `text` |
+|---|---|
+| `null` | absent |
+| `string` | text; the built-in `path` converter also produces strings |
+| `bool` | `true` or `false` |
+| `int`, `long` | invariant integer |
+| `double`, `decimal` | invariant number, round-trip spelling |
+| `guid` | hyphenated GUID |
+| `uri` | original URI text, absolute or relative |
+| `timespan` | invariant constant (`c`) format |
+| `datetime` | round-trip (`O`) format |
+| `dateonly` | `yyyy-MM-dd` |
+
+A custom `IValueConverter` that returns a type outside this table cannot cross the boundary. The
+host refuses the invocation with `RCL3006` rather than silently turning the value into a string.
+
+### Responses and events
+
+Describe succeeds with the same descriptor shape as
+[`command-descriptor.schema.json`](schema/command-descriptor.schema.json):
+
+```json
+{"protocol":1,"type":"descriptors","commands":[{"id":"worker.greet","name":"greet"}]}
+```
+
+While a handler runs, the worker streams output events:
+
+```json
+{"protocol":1,"type":"writeLine","text":"Hello Ada."}
+{"protocol":1,"type":"diagnostic","diagnostic":{"code":"RCL3004","severity":"Warning","message":"..."}}
+{"protocol":1,"type":"setData","data":{"message":"Hello Ada.","count":2}}
+```
+
+The event types are `write`, `writeLine`, `writeError`, `writeErrorLine`, `diagnostic`, and
+`setData`. `setData` carries the whole structured payload, replacing any previous payload, which is
+how `SetData` and `AddData` reach the host with the same object-or-null rules as in process.
+
+The invocation ends with exactly one result:
+
+```json
+{"protocol":1,"type":"result","id":"1","exitCode":0,"diagnostics":[]}
+```
+
+`diagnostics` is omitted when empty. A protocol or request error ends the exchange with:
+
+```json
+{"protocol":1,"type":"error","id":"1","message":"The worker does not declare command 'worker.missing'."}
+```
+
+The host treats an `error` frame, an unexpected frame, a frame over the limit, or EOF before a
+result as `RCL3006`. Standard error from the worker is drained concurrently and up to 4,096
+characters are attached to a transport failure diagnosis.
+
+## Trust and limits
+
+The worker is trusted code running with the host user's permissions, like an in-process plugin. The
+transport isolates process lifetime and failures; it is not a security sandbox. Use operating-system
+restrictions if a worker is not trusted.
+
+Current limits, kept deliberately small for version 1:
+
+- one worker process per invocation; no pool or multiplexing;
+- built-in converter value types only across the boundary;
+- a worker serves requests sequentially;
+- descriptors are discovered at catalog materialization time, not hot-reloaded from a running
+  worker.

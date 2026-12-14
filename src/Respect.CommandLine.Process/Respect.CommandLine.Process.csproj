@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine.Process</PackageId>
+    <Description>Optional out-of-process command transport for Respect.CommandLine. Runs command handlers in a worker process over a versioned line-delimited JSON protocol on standard streams.</Description>
+    <PackageTags>cli;command-line;process;worker;stdio;ipc;jsonl</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+
+    <!--
+      Directly, as well as through the engine: this package's public API exposes CommandWorker and
+      the model types it serves, so a host that references only this package has to restore the
+      assembly that defines them.
+    -->
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Respect.CommandLine.Process.Tests" />
+  </ItemGroup>
+
+</Project>

@@ -24,6 +24,7 @@ projects=(
     Respect.CommandLine.Completion.Tests
     Respect.CommandLine.Conformance.Tests
     Respect.CommandLine.Integration.Tests
+    Respect.CommandLine.Process.Tests
 )
 
 total=0

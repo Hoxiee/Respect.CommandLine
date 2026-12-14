@@ -16,8 +16,11 @@ function __respect_completion_%FUNCTION%
 
     test (count $out) -gt 0; or return 1
 
-    set -l trailer $out[-1]
-    string match -q -- ':*' $trailer; or return 1
+    # A trailer is a directive plus optional tab-separated fields. A carriage return is
+    # stripped first so a CRLF reply is treated like an LF one, and the directive has to be
+    # numeric: a malformed trailer must not reach bitand and produce a half-parsed answer.
+    set -l trailer (string replace -r '\r$' '' -- $out[-1])
+    string match -q -r '^:[0-9]+(\t.*)?$' -- $trailer; or return 1
 
     set -l fields (string split -m 2 \t -- (string sub -s 2 -- $trailer))
     set -l directive $fields[1]
@@ -63,21 +66,14 @@ function __respect_completion_%FUNCTION%
     end
 
     if test (math "bitand $directive, 1") -ne 0
-        if test -n "$pattern"; and test -z "$stem"
-            # fish filters paths by suffix rather than by glob, so a leading star is dropped
-            # and the rest is used as one. `*.csproj' is what patterns look like in practice;
-            # anything more elaborate degrades to matching the tail, which is still narrower
-            # than offering every file.
-            __fish_complete_suffix (string replace -r '^\*' '' -- $pattern)
-        else
-            # __fish_complete_suffix reads the token itself and cannot be pointed at a value,
-            # so the general case filters the paths here instead.
-            for candidate in (__fish_complete_path $value)
-                set -l path (string split -m 1 \t -- $candidate)[1]
+        # __fish_complete_suffix lists every file after the matching ones, so it cannot honor a
+        # declared pattern strictly. __fish_complete_path works for both an empty token and a
+        # value after --option=, and the pattern filter stays the same in both cases.
+        for candidate in (__fish_complete_path $value)
+            set -l path (string split -m 1 \t -- $candidate)[1]
 
-                if test -z "$pattern"; or string match -q -- "$pattern" $path; or test -d "$path"
-                    printf '%s%s\n' $stem $candidate
-                end
+            if test -z "$pattern"; or string match -q -- "$pattern" $path; or test -d "$path"
+                printf '%s%s\n' $stem $candidate
             end
         end
     end

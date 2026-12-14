@@ -36,3 +36,4 @@ static Respect.CommandLine.CompletionValue.operator !=(Respect.CommandLine.Compl
 static Respect.CommandLine.CompletionValue.operator ==(Respect.CommandLine.CompletionValue? left, Respect.CommandLine.CompletionValue? right) -> bool
 
 static Respect.CommandLine.CommandModelJson.ContributionTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CommandContribution!>!
+const Respect.CommandLine.DiagnosticCodes.TransportFailed = "RCL3006" -> string!

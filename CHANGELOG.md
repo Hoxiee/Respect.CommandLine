@@ -3,6 +3,35 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
+## Unreleased
+
+### Added
+
+- **Out-of-process command transport (`Respect.CommandLine.Process`).** `ProcessCommandProvider`
+  discovers a worker's descriptors over a versioned line-delimited JSON protocol on stdio,
+  `ProcessInvoker` executes `process:<name>` targets, and `CommandWorker` serves descriptors and
+  handlers from the worker. Output events stream into the host's `IOutput`, preserving `--json`,
+  prose redirection, diagnostics, structured data, and exit codes; built-in bound values cross with
+  their types, sources, and occurrence counts. Cancellation kills the worker's process tree; start
+  failures, crashes, malformed frames, and unsupported custom converter values report `RCL3006`.
+  The transport runs one worker per invocation and does not pool or multiplex yet. See
+  `docs/out-of-process.md` and `samples/Sample.Worker`.
+
+### Changed
+
+- **Fish completion is no longer a preview.** The generated script is now tested by executing it in
+  real fish through `complete -C`, covering candidate insertion, `--name=value` splitting, option
+  abbreviation, file and directory completion, error trailers, frontend fallback, and cache-path
+  quoting. Fish also validates that a frontend trailer starts with a numeric directive and strips
+  carriage returns from frontend replies, matching bash and zsh; `completion fish` no longer emits
+  `RCL3005`. PowerShell completion remains a preview.
+
+### Documentation
+
+- **Cold-start deployment guidance covers ReadyToRun and Native AOT.** The benchmark docs and README
+  now report paired framework-dependent and ReadyToRun startup measurements and explain when to use
+  ReadyToRun versus Native AOT for latency-sensitive CLIs.
+
 ## 0.1.0 - 2026-12-14
 
 The first non-preview release. Everything here came out of the first host built against

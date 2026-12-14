@@ -172,11 +172,28 @@ Command, option, `AllowedValues`, file, and directory completion comes from the 
 known only at runtime can use a host-registered `ICompletionProvider`; see
 [Shell completion](completion.md).
 
+## Run commands out of process
+
+For handlers that live in a worker process, reference `Respect.CommandLine.Process`, install a
+`ProcessInvoker` for the worker's target, and contribute its descriptors with
+`ProcessCommandProvider`. The host still parses, binds, renders help, and owns the output envelope;
+see [Out-of-process commands](out-of-process.md).
+
 ## Keep the application static
 
 Nothing else is required. Do not implement a plugin loader and do not call `RegisterSource`; the
 application will expose only the descriptors registered by its own code. `CommandRegistry` being
 mutable does not create an external loading mechanism.
+
+For fast process startup, publish with ReadyToRun:
+
+```sh
+dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishReadyToRun=true
+```
+
+Replace `linux-x64` with the deployment target's runtime identifier. ReadyToRun stays
+framework-dependent and precompiles the IL so the runtime does not JIT the startup path on every
+launch; see [Benchmarks](benchmarks.md#readytorun-and-native-aot) for measurements.
 
 For Native AOT publishing, see the complete [Sample.Aot](../samples/Sample.Aot/Program.cs). Dynamic
 assembly loading is incompatible with Native AOT, but ordinary command registration is supported

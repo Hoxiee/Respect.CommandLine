@@ -213,6 +213,12 @@ public static class DiagnosticCodes
 
     /// <summary>A preview feature was used, whose behaviour may change before it is stable.</summary>
     public const string Preview = "RCL3005";
+
+    /// <summary>
+    /// An out-of-process transport failed: the worker could not be started, exited before
+    /// answering, sent a malformed or incompatible frame, or could not carry a value.
+    /// </summary>
+    public const string TransportFailed = "RCL3006";
 }
 
 /// <summary>

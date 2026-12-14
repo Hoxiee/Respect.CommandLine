@@ -191,7 +191,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Diagnostics | Stable `RCL` codes, did-you-mean suggestions, one diagnostic per mistake, and the command's usage block on errors. |
 | Output | A versioned `--json` envelope that keeps prose on standard error and data on standard output; exit codes follow GNU conventions. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
-| Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, and an optional plugin contract. |
+| Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, and an optional out-of-process transport. |
 | Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
@@ -206,12 +206,13 @@ the ownership rules.
 |---|---|---|
 | `Respect.CommandLine` | `dotnet add package Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, diagnostics, output, and execution. |
 | `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
+| `Respect.CommandLine.Process` | `dotnet add package Respect.CommandLine.Process` | Optional out-of-process command transport over stdio. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All three packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
+All four packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
 no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
-`Respect.CommandLine.Completion` only when you want shell completion. There is no plugin loader
-or assembly discovery involved.
+`Respect.CommandLine.Completion` when you want shell completion, or `Respect.CommandLine.Process`
+when commands run in a worker process. There is no plugin loader or assembly discovery involved.
 
 ## Runtime-extensible hosts
 
@@ -232,9 +233,12 @@ commands can keep their names with `BuiltInPriority`, and losing contributions r
 `source:name` unless the host chooses another `ConflictPolicy`.
 
 A loaded in-process plugin runs with the host process's permissions; `AssemblyLoadContext` isolates
-versions and enables unloading, but it is not a security sandbox. See
+versions and enables unloading, but it is not a security sandbox. A worker process has the same
+trust requirement and is not a sandbox either. See
 [Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) for the loading
-contract, unload rules, and trust boundary, and
+contract, unload rules, and trust boundary,
+[Out-of-process commands](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/out-of-process.md)
+for the stdio transport, and
 [SECURITY.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md) for the
 security policy. Runtime assembly loading requires a JIT runtime; static command registration
 remains Native AOT compatible.
@@ -268,8 +272,15 @@ invocation and help are faster with far fewer allocations. Process startup is do
 .NET host and runtime/JIT: plain invocation is about 1.6x System.CommandLine in this
 framework-dependent deployment, while 1000-command root help is at parity or slightly faster.
 
+For a latency-sensitive CLI, publish with ReadyToRun (`-p:PublishReadyToRun=true`, optionally with
+`--self-contained false` and a target RID). On the single-command scenario it cuts Respect's process
+startup from 55.5 ms to 32.8 ms, System.CommandLine's from 34.4 ms to 22.6 ms, and
+Spectre.Console.Cli's from 78.3 ms to 45.7 ms. Native AOT removes host/JIT startup almost entirely
+(the `Sample.Aot` binary starts in about 2–3 ms), with the restriction that dynamic plugin loading
+requires a JIT runtime.
+
 See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) for
-the full methodology, caveats, and reproduction commands.
+the full methodology, deployment guidance, caveats, and reproduction commands.
 
 ## Documentation
 
@@ -284,6 +295,7 @@ the full methodology, caveats, and reproduction commands.
 | [Cached completion](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-cache.md) | A static frontend, its input manifest, and freshness rules. |
 | [Completion internals](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-internals.md) | Shell-specific notes for script authors and maintainers. |
 | [Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
+| [Out-of-process commands](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/out-of-process.md) | Process workers, descriptor discovery, the stdio protocol, and limits. |
 | [JSON Schema](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
 | [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) | Methodology, full tables, caveats, and reproduction commands. |
@@ -296,10 +308,11 @@ changes require a minor release and a changelog entry.
 
 Current previews and limits:
 
-- fish and PowerShell completion scripts are preview: their generated scripts are parsed in CI
-  (fish on Linux, PowerShell on Windows), but they are not exercised interactively;
-- `ICommandInvoker` is the extension point for out-of-process execution, but no transport ships
-  yet;
+- PowerShell completion is preview: its generated script is syntax-checked in CI on Windows, but
+  it is not exercised against a live completion session; bash, zsh, and fish are tested against
+  the real shells;
+- the process transport runs one worker per invocation over stdio; it does not pool or multiplex
+  workers, and custom converter value types do not cross the boundary;
 - the JSON Schema describes the descriptor wire shape, not the runtime validation rules;
 - runtime plugin loading requires a JIT runtime; Native AOT supports static command registration.
 

@@ -69,8 +69,8 @@ plain invocation is about 22 ms slower than System.CommandLine in this framework
 deployment, but root help is at parity or slightly faster because System.CommandLine spends more
 on that path.
 
-These numbers are ordinary Release apphosts, not ReadyToRun or Native AOT; the latter are a
-different deployment and deserve their own measurement.
+These numbers are ordinary framework-dependent Release apphosts, so the JIT compiles the
+framework's startup path in every process.
 
 Reproduce from the repository root:
 
@@ -79,3 +79,40 @@ dotnet run --project benchmarks/Respect.CommandLine.ProcessBenchmarks/Runner -c 
 ```
 
 The runner accepts `--iterations N` and `--warmup N` when a narrower sample is useful.
+
+## ReadyToRun and Native AOT
+
+ReadyToRun precompiles the IL at publish time and keeps the ordinary framework-dependent
+deployment model; it removes most of the per-process JIT cost. A paired run on the same machine as
+the single-command scenario above, interleaved between deployments, 15 processes after 3 warmups,
+pinned to one core:
+
+| Deployment | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
+|---|---:|---:|---:|
+| Framework-dependent Release | 55.5 ms | 34.4 ms | 78.3 ms |
+| ReadyToRun | 32.8 ms | 22.6 ms | 45.7 ms |
+
+ReadyToRun saves Respect about 23 ms (41%) on this path, and narrows the gap with System.CommandLine
+from about 21 ms to about 10 ms. The saving is fixed startup work, so it carries over to the
+1000-command scenarios; the relative ordering of the frameworks does not change.
+
+Native AOT removes host and JIT startup almost entirely. The [`Sample.Aot`](../samples/Sample.Aot)
+binary, which has a smaller command shape (`echo hello`, not the benchmark CLI), starts in about
+2–3 ms median on the same machine. Native AOT supports static command registration only: runtime
+assembly loading and plugins require a JIT runtime.
+
+Publish a framework-dependent app with ReadyToRun for a concrete runtime:
+
+```sh
+dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishReadyToRun=true
+```
+
+Use the RID of the deployment target (`win-x64`, `osx-arm64`, and so on). For the AOT sample:
+
+```sh
+dotnet publish samples/Sample.Aot -c Release -o aot
+```
+
+To repeat the paired table, publish each `Cli.*` benchmark project with the ReadyToRun options
+above and time the published executable with the same `cmd-0 --kind=fast target` invocation as its
+`bin/Release/net10.0` executable, interleaving the two.

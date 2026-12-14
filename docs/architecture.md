@@ -12,9 +12,10 @@ holding a name, options, arguments, help text, and metadata. It holds no delegat
 Respect.CommandLine.Abstractions   shared model, contracts, builders, and diagnostics.
 Respect.CommandLine                the engine. Registry, parser, binder, help, output, execution.
 Respect.CommandLine.Completion     the completion engine and the shell scripts.
+Respect.CommandLine.Process        the optional stdio transport and worker host.
 ```
 
-Three packages keep the optional contract surface separate from the engine. An ordinary application
+Four packages keep the optional contract surface separate from the engine. An ordinary application
 references `Respect.CommandLine` (which brings in the model transitively); a plugin or shared
 contract project can reference only `Respect.CommandLine.Abstractions`.
 
@@ -44,8 +45,8 @@ args ─► catalog snapshot ─► route ─► parse ─► bind ─► valida
   `IConfigurationSource`, then the declared default — and records which one won, so a handler can
   tell an explicit `--jobs 1` from a default of `1`.
 - **Invoke** goes through `ICommandInvoker`. `InProcessInvoker` looks the handler up by
-  `CommandId`. This is the seam for out-of-process commands: a future stdio invoker implements the
-  same interface, and nothing above it changes.
+  `CommandId`; the optional `Respect.CommandLine.Process` package supplies a stdio invoker that
+  speaks the same interface, and nothing above it changes.
 
 Handlers live in `CommandHandlerRegistry`, keyed by `CommandId`, entirely beside the descriptors.
 That separation is what lets a descriptor stay serializable — and it means a declared command with
@@ -74,5 +75,6 @@ travels are host policy. That keeps a descriptor serializable and lets a termina
 share the same command surface while implementing prompting differently.
 
 See [json-output.md](json-output.md) for the envelope, [plugins.md](plugins.md) for the optional
-loading boundary, [completion.md](completion.md) for the completion protocol, and
+loading boundary, [out-of-process.md](out-of-process.md) for the worker transport,
+[completion.md](completion.md) for the completion protocol, and
 [versioning.md](versioning.md) for compatibility promises.

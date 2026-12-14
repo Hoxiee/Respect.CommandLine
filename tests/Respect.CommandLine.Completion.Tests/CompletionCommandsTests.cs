@@ -144,8 +144,9 @@ public sealed class CompletionCommandsTests
         }
 
         // Stability is data, not just prose: a GUI palette badges the entry without reading English.
-        Assert.Equal("preview", await Metadata("fish"));
+        Assert.Equal("preview", await Metadata("powershell"));
         Assert.Null(await Metadata("bash"));
+        Assert.Null(await Metadata("fish"));
 
         static async Task<string?> Metadata(string shell)
         {

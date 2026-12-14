@@ -1,0 +1,200 @@
+using System.Globalization;
+
+namespace Respect.CommandLine;
+
+/// <summary>
+/// Translates the host's bound values into the wire form and back.
+/// </summary>
+/// <remarks>
+/// Every value carries its CLR kind explicitly. JSON numbers and strings alone cannot say whether
+/// a bound value was an <see cref="int"/> or a <see cref="long"/>, and a handler reads through the
+/// typed helper on <see cref="IParsedValues"/>; guessing from the JSON token would turn a readable
+/// value into an <see cref="InvalidOperationException"/> on the worker side. Built-in converter
+/// types round-trip in their invariant spellings; a custom converter result cannot cross the
+/// boundary and is refused with a diagnostic instead of arriving as a string.
+/// </remarks>
+internal static class ProcessValueCodec
+{
+    internal static ProcessBoundValues Encode(IParsedValues values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+
+        var names = values.Names;
+        var entries = new ProcessBoundValue[names.Count];
+
+        for (var index = 0; index < entries.Length; index++)
+        {
+            var name = names[index];
+            var raw = values.GetRawValues(name);
+            var scalars = new ProcessScalar[raw.Count];
+
+            for (var valueIndex = 0; valueIndex < scalars.Length; valueIndex++)
+            {
+                try
+                {
+                    scalars[valueIndex] = EncodeScalar(raw[valueIndex]);
+                }
+                catch (NotSupportedException exception)
+                {
+                    throw new NotSupportedException(
+                        $"value '{name}' cannot cross a process boundary: {exception.Message}",
+                        exception);
+                }
+            }
+
+            entries[index] = new ProcessBoundValue
+            {
+                Name = name,
+                Source = values.GetSource(name),
+                Occurrences = values.GetOccurrenceCount(name),
+                Values = scalars,
+            };
+        }
+
+        return new ProcessBoundValues
+        {
+            Entries = entries,
+            UnparsedTokens = [.. values.UnparsedTokens],
+        };
+    }
+
+    internal static IParsedValues Decode(ProcessBoundValues? payload)
+        => new ProcessValues(payload ?? new ProcessBoundValues());
+
+    private static ProcessScalar EncodeScalar(object? value) => value switch
+    {
+        null => new ProcessScalar { Kind = "null" },
+        string text => new ProcessScalar { Kind = "string", Text = text },
+        bool flag => new ProcessScalar { Kind = "bool", Text = flag ? "true" : "false" },
+        int number => new ProcessScalar { Kind = "int", Text = number.ToString(CultureInfo.InvariantCulture) },
+        long number => new ProcessScalar { Kind = "long", Text = number.ToString(CultureInfo.InvariantCulture) },
+        double number => new ProcessScalar { Kind = "double", Text = number.ToString("R", CultureInfo.InvariantCulture) },
+        decimal number => new ProcessScalar { Kind = "decimal", Text = number.ToString(CultureInfo.InvariantCulture) },
+        Guid guid => new ProcessScalar { Kind = "guid", Text = guid.ToString("D", CultureInfo.InvariantCulture) },
+        Uri uri => new ProcessScalar { Kind = "uri", Text = uri.OriginalString },
+        TimeSpan span => new ProcessScalar { Kind = "timespan", Text = span.ToString("c", CultureInfo.InvariantCulture) },
+        DateTimeOffset timestamp => new ProcessScalar { Kind = "datetime", Text = timestamp.ToString("O", CultureInfo.InvariantCulture) },
+        DateOnly date => new ProcessScalar { Kind = "dateonly", Text = date.ToString("O", CultureInfo.InvariantCulture) },
+        _ => throw new NotSupportedException(
+            $"values of type '{value.GetType().Name}' are not supported; only the built-in converter types cross the process boundary."),
+    };
+
+    private static object? DecodeScalar(ProcessScalar scalar)
+    {
+        var text = scalar.Text;
+
+        return scalar.Kind switch
+        {
+            "null" => null,
+            "string" => text ?? throw Malformed(scalar),
+            "bool" => bool.TryParse(text, out var flag) ? flag : throw Malformed(scalar),
+            "int" => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var int32)
+                ? int32
+                : throw Malformed(scalar),
+            "long" => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var int64)
+                ? int64
+                : throw Malformed(scalar),
+            "double" => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+                ? real
+                : throw Malformed(scalar),
+            "decimal" => decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var money)
+                ? money
+                : throw Malformed(scalar),
+            "guid" => Guid.TryParse(text, CultureInfo.InvariantCulture, out var guid) ? guid : throw Malformed(scalar),
+            "uri" => Uri.TryCreate(text, UriKind.RelativeOrAbsolute, out var uri) ? uri : throw Malformed(scalar),
+            "timespan" => TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var span)
+                ? span
+                : throw Malformed(scalar),
+            "datetime" => DateTimeOffset.TryParseExact(
+                text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var timestamp)
+                ? timestamp
+                : throw Malformed(scalar),
+            "dateonly" => DateOnly.TryParseExact(
+                text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? date
+                : throw Malformed(scalar),
+            _ => throw new ProcessProtocolException($"Unknown bound value kind '{scalar.Kind}'."),
+        };
+    }
+
+    private static ProcessProtocolException Malformed(ProcessScalar scalar)
+        => new($"Bound value '{scalar.Text}' is not a valid '{scalar.Kind}'.");
+
+    private sealed class ProcessValues : IParsedValues
+    {
+        private readonly Entry[] _entries;
+        private readonly string[] _names;
+
+        internal ProcessValues(ProcessBoundValues payload)
+        {
+            var entries = payload.Entries ?? [];
+            var names = entries.Select(entry => entry.Name).ToArray();
+            var values = new Entry[entries.Length];
+
+            for (var index = 0; index < entries.Length; index++)
+            {
+                var entry = entries[index];
+                var scalars = entry.Values ?? [];
+                var decoded = new object?[scalars.Length];
+
+                for (var valueIndex = 0; valueIndex < decoded.Length; valueIndex++)
+                {
+                    decoded[valueIndex] = DecodeScalar(scalars[valueIndex]);
+                }
+
+                values[index] = new Entry(entry.Name, entry.Source, entry.Occurrences, decoded);
+            }
+
+            _entries = values;
+            _names = names;
+            UnparsedTokens = payload.UnparsedTokens ?? [];
+        }
+
+        public IReadOnlyList<string> Names => _names;
+
+        public IReadOnlyList<string> UnparsedTokens { get; }
+
+        public bool WasSpecified(string name) => GetSource(name) == ValueSource.CommandLine;
+
+        public ValueSource GetSource(string name)
+            => TryGet(name, out var entry) ? entry.Source : ValueSource.None;
+
+        public int GetOccurrenceCount(string name)
+            => TryGet(name, out var entry) ? entry.Occurrences : 0;
+
+        public bool TryGetRawValue(string name, out object? value)
+        {
+            if (TryGet(name, out var entry) && entry.Values.Length > 0)
+            {
+                value = entry.Values[0];
+                return true;
+            }
+
+            value = null;
+            return false;
+        }
+
+        public IReadOnlyList<object?> GetRawValues(string name)
+            => TryGet(name, out var entry) ? entry.Values : [];
+
+        private bool TryGet(string name, out Entry entry)
+        {
+            if (name is not null)
+            {
+                for (var index = 0; index < _entries.Length; index++)
+                {
+                    if (string.Equals(_entries[index].Name, name, StringComparison.Ordinal))
+                    {
+                        entry = _entries[index];
+                        return true;
+                    }
+                }
+            }
+
+            entry = default!;
+            return false;
+        }
+
+        private sealed record Entry(string Name, ValueSource Source, int Occurrences, object?[] Values);
+    }
+}

@@ -45,7 +45,7 @@ public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
 
 `ICommandProvider` declares commands as data. `ICommandHandlerResolver` supplies the executable
 handlers for their `CommandId` values. Keeping them separate lets the same descriptors be executed
-in process today or by another `ICommandInvoker` later.
+in process or by another `ICommandInvoker`, such as the process transport.
 
 The registry calls `GetCommandsAsync` lazily when it needs a catalog. If the provider throws, its
 commands are omitted and `RCL2007` is reported; other application and plugin commands remain
@@ -91,6 +91,8 @@ added to the existing invoker chain with `app.AddInvoker(invoker)`. The default 
 stays first, so the late invoker receives only the `InvocationTarget` values its `CanInvoke`
 accepts. This is the runtime seam for an out-of-process command: the descriptor and handler
 registry stay in the host, while `InvokeAsync` owns the child process and returns its exit code.
+The optional `Respect.CommandLine.Process` package implements this over stdio; see
+[out-of-process.md](out-of-process.md).
 
 The sample [PluginLoader](../samples/Sample.Cli/PluginLoader.cs) demonstrates assembly discovery,
 contract checks, collectible load contexts, diagnostics, and unloading. It is host code rather
@@ -162,8 +164,10 @@ network, call framework APIs, and ignore the abstractions offered through `Comma
 
 Before loading third-party code, the host should enforce its trust policy using controls such as a
 fixed allowlist, signatures, manifests, or a directory writable only by an administrator. Code that
-must be isolated belongs in another process with operating-system restrictions. Respect.CommandLine
-exposes `ICommandInvoker` as the execution seam, but does not yet ship an out-of-process transport.
+must be isolated belongs in another process with operating-system restrictions. The
+`Respect.CommandLine.Process` package runs commands in a child process, but that isolates process
+lifetime and failures rather than restricting filesystem, network, or privileges: a worker is not a
+sandbox either.
 
 See [SECURITY.md](../SECURITY.md) for the security policy.
 

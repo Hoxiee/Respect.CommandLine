@@ -35,13 +35,14 @@ echo "verify-pack: packing into $output"
 for project in \
     src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj \
     src/Respect.CommandLine/Respect.CommandLine.csproj \
-    src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj; do
+    src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj \
+    src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj; do
     dotnet restore "$project" --nologo "$@"
 done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -116,10 +117,12 @@ require_dependency() {
 require_dependency Respect.CommandLine Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Completion Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Completion Respect.CommandLine
+require_dependency Respect.CommandLine.Process Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Process Respect.CommandLine
 
 if ((failures)); then
     echo "verify-pack: FAILED" >&2
     exit 1
 fi
 
-echo "verify-pack: 3 packages and 3 symbol packages verified."
+echo "verify-pack: 4 packages and 4 symbol packages verified."
