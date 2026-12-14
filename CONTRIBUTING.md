@@ -7,7 +7,7 @@ dotnet format --verify-no-changes
 ```
 
 `global.json` pins the SDK. Warnings are errors everywhere under `src/`, and CI runs all three of
-the above plus a native-AOT publish.
+the above plus a native-AOT publish and the package gate below.
 
 ## What this project is opinionated about
 
@@ -50,6 +50,20 @@ ABI, the `--json` envelope and the diagnostic codes as well as the .NET API.
   reason a line is surprising is the most valuable thing in the file. There are a lot of the second
   kind here.
 - **Diagnostics are for a person mid-task.** Say what was wrong and what to do. Never blame.
+
+## Release checks
+
+Every package carries the root README and a `.snupkg` symbol package. Before tagging a release:
+
+```sh
+scripts/verify-pack.sh
+dotnet publish samples/Sample.Aot -c Release
+```
+
+`scripts/verify-pack.sh` packs into a temporary directory and fails if a package is missing, lacks
+its README, or depends on a project that was not packed. CI repeats these checks, verifies that the
+tag matches the packed version, and publishes the packages for `v*` tags when the release secret is
+configured.
 
 ## Reporting a bug
 

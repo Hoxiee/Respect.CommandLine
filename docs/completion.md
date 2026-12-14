@@ -98,6 +98,12 @@ exception yields no candidates rather than hanging the shell.
 Provider names are resolved against the host's table. A descriptor that names a provider the host
 did not register completes to nothing; it cannot spawn an arbitrary command named by a descriptor.
 
+## Candidate limit
+
+Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a
+shell menu. Pass `maxItems` to `AddCompletion`; `0` means no limit. A cached snapshot records the
+same limit.
+
 ## Protocol
 
 The shell-facing format is deliberately line-oriented:

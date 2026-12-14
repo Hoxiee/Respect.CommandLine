@@ -1,52 +1,77 @@
 # Respect.CommandLine
 
-> [!WARNING]
-> Respect.CommandLine is an early preview. The API may change before 1.0.
+**A declarative command-line framework for .NET where commands are data.**
 
 [![CI](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![.NET](https://img.shields.io/badge/net-10.0-512BD4.svg)](Directory.Build.props)
+[![NuGet](https://img.shields.io/nuget/v/Respect.CommandLine?label=nuget)](https://www.nuget.org/packages/Respect.CommandLine)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE)
+[![.NET 10](https://img.shields.io/badge/net-10.0-512BD4.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/Directory.Build.props)
+[![Native AOT ready](https://img.shields.io/badge/Native%20AOT-ready-brightgreen.svg)](https://github.com/Hoxiee/Respect.CommandLine/tree/master/samples/Sample.Aot)
 
-A declarative command-line framework for .NET. Build a conventional CLI, a runtime-extensible
-host, or both from the same command model.
+Respect.CommandLine is a small, dependency-free CLI framework for .NET 10. Describe each command
+once with `CommandBuilder`; that immutable declaration drives routing, POSIX/GNU parsing, typed
+binding, generated help, diagnostics, shell completion, and `--json` output.
 
-Respect.CommandLine gives an ordinary application the pieces expected from an alternative to
-`System.CommandLine` or `Spectre.Console.Cli`:
+Start with a conventional static CLI. If the host later needs runtime modules or plugins, the same
+model extends to them without rewriting command declarations or changing how handlers execute.
 
-- POSIX/GNU parsing, including short-option bundles, `--name=value`, `--`, and
-  `POSIXLY_CORRECT`;
-- typed options and arguments with command-line, environment, configuration, and default-value
-  precedence;
-- generated help, diagnostics with stable codes, shell completion, and version handling, with one
-  diagnostic per mistake and did-you-mean suggestions;
-- a versioned `--json` result envelope that keeps machine output separate from prose;
-- BCL-only packages that are trimming-safe and Native AOT compatible.
+> **One model, every surface.** Parsing, help, completion, JSON introspection, and GUI command
+> palettes all read the same command tree. Handlers stay separate, keyed by stable `CommandId`.
 
-Commands are immutable data rather than classes or delegates. That also lets applications add
-commands at runtime, serialize the command tree, or execute a command through another invoker.
-Those capabilities are available when needed; they do not require an application to support
-third-party plugins.
+## Contents
 
-## Install
+- [Why Respect?](#why-respect)
+- [Quick start](#quick-start)
+- [What you get](#what-you-get)
+- [Packages](#packages)
+- [Runtime-extensible hosts](#runtime-extensible-hosts)
+- [Performance](#performance)
+- [Documentation](#documentation)
+- [Project status](#project-status)
+- [Contributing and security](#contributing-and-security)
+- [License](#license)
 
-For a normal CLI:
+## Why Respect?
+
+Most CLI frameworks make the command declaration and its execution one object. Respect keeps them
+apart:
+
+- **Commands are data.** `CommandDescriptor` is immutable and contains no delegates and no
+  `System.Type`. It can be serialized, inspected, diffed, and passed across a process boundary.
+- **Handlers live beside the model.** They are registered by `CommandId`, so renaming a command or
+  resolving a name collision never changes which code runs.
+- **Every surface shares one tree.** Routing, parsing, validation, help, completion, and `--json`
+  all read the same catalog.
+- **Runtime extensibility is a seam, not the default.** A static CLI registers commands at startup
+  and stops there. A host that needs modules or plugins opts in to providers, immutable snapshots,
+  and deterministic conflict policies.
+- **Deployment stays boring.** The packages target .NET 10, depend only on the BCL, and are
+  trimming-safe and Native AOT compatible. There is no reflection on the command path.
+
+**A good fit when you want:**
+
+- a polished CLI with conventional POSIX/GNU behavior, useful diagnostics, and readable help;
+- typed values with clear precedence across command line, environment, configuration, and defaults;
+- structured `--json` output and shell completion from the same declaration;
+- a host that can add or remove commands at runtime without changing in-flight invocations;
+- a trimmed or Native AOT deployment with no third-party runtime dependencies.
+
+**Different by design:** Respect.CommandLine owns the command contract, not full-screen terminal
+rendering. If you need tables, layouts, live progress, or rich widgets, pair it with a console UI
+library. If you prefer attribute/reflection-first discovery, System.CommandLine or
+Spectre.Console.Cli may fit your style more directly.
+
+## Quick start
+
+Create a .NET 10 console app and add the package:
 
 ```sh
+dotnet new console -n acme
+cd acme
 dotnet add package Respect.CommandLine
 ```
 
-Add completion only when you want it:
-
-```sh
-dotnet add package Respect.CommandLine.Completion
-```
-
-For a normal CLI, there is no plugin package or loader involved. Plugin authors reference
-`Respect.CommandLine.Abstractions` instead of the engine.
-
-## A regular CLI
-
-Define a command, register its handler, and run the application:
+Replace `Program.cs` with:
 
 ```csharp
 using Respect.CommandLine;
@@ -62,6 +87,7 @@ var build = CommandBuilder.Create("acme.build", "build")
     .Argument("project", argument => argument
         .Required()
         .OfType(ValueTypeRef.Path)
+        .Summary("Project to compile.")
         .CompletesFiles("*.csproj"))
     .Build();
 
@@ -76,6 +102,7 @@ var application = new CommandLineApplication(registry, new ApplicationOptions
 {
     Name = "acme",
     Version = "1.0.0",
+    Summary = "Acme developer tools.",
 });
 
 application.Handlers.Add(build.Id, context =>
@@ -93,7 +120,9 @@ application.Handlers.Add(build.Id, context =>
 return await application.RunAsync(args);
 ```
 
-The same declaration drives parsing, help, and JSON. The optional completion package reads it too:
+The examples below use `acme` as the installed executable name; while trying it locally,
+`dotnet run --` works in its place. That is the whole program: parsing, help, validation,
+structured output, and completion all come from the declaration above.
 
 ```console
 $ acme build src/App.csproj -j 4
@@ -106,152 +135,118 @@ USAGE
 DESCRIPTION
   Compile a project.
 
+ARGUMENTS
+  PROJECT    Project to compile.
+
+OPTIONS
+  -j, --jobs=N    Number of parallel jobs. [default: 1]
+
+GLOBAL OPTIONS
+  -h, --help        Show help and exit.
+      --version     Show the version and exit.
+      --json        Write a machine-readable result envelope on standard output.
+      --no-color    Disable ANSI styling.
+
+EXIT STATUS
+  0      The command succeeded.
+  1      The command ran and reported a failure.
+  2      The command line was not understood; nothing ran.
+  130    Interrupted before finishing.
+
 $ acme build src/App.csproj -j nope
 error RCL1006: Invalid value for 'jobs': 'nope' is not a whole number.
+
+USAGE
+  acme build [OPTIONS] <PROJECT>
+
+Try 'acme build --help' for more information.
+
 $ echo $?
 2
 
-$ acme build src/App.csproj -j 4 --json | jq '.data.jobs'
-4
-```
-
-This application performs no assembly scanning or plugin discovery. Only the command registered
-by its own code is available. See [Getting started](docs/getting-started.md) for subcommands,
-validation, configuration, and optional completion.
-
-### Standard options
-
-`--help`, `--version`, `--json`, and `--no-color` are injected as global options by default. A host
-that owns one of those spellings, or has no version to report, selects the rest:
-
-```csharp
-new ApplicationOptions
+$ acme build src/App.csproj -j 4 --json | jq '.data'
 {
-    StandardOptions = StandardOptions.Help | StandardOptions.Version,
+  "project": "src/App.csproj",
+  "jobs": 4
 }
 ```
 
-`StandardOptions.All` is the default. `InjectStandardOptions = false` remains the legacy off switch
-and forces `StandardOptions.None`. A spelling that is not injected is not special: it is parsed as
-an ordinary unknown option, with the usual diagnostic and suggestions. A host global option under
-one of those names keeps it either way. At the command level, `help` and `version` remain reserved;
-`json` and `no-color` can be declared locally and then shadow the global spelling.
-
-## If you are coming from another CLI framework
-
-The day-to-day workflow stays familiar:
-
-| Need | Respect.CommandLine |
-|---|---|
-| Declare a command | `CommandBuilder` → immutable `CommandDescriptor` |
-| Attach behavior | `application.Handlers.Add(commandId, handler)` |
-| Parse and validate | `ValueTypeRef`, `AllowedValues`, arity, conflicts, dependencies |
-| Render help | `--help` or `--help --json` from the same declaration |
-| Add completion | Reference `Respect.CommandLine.Completion`, then call `AddCompletion()` |
-| Add plugins | Optional: implement your own loader and call `RegisterSource()` |
-
-You can start with the static path above and adopt runtime registration later without rewriting
-the command declarations.
-
-## Optional: runtime-extensible hosts
-
-A host may accept commands after startup through the same registry. A plugin references only
-`Respect.CommandLine.Abstractions` and contributes descriptors through `ICommandProvider`:
+The same declaration also drives shell completion once you reference the optional completion
+package:
 
 ```csharp
-[assembly: PluginContract(ContractVersion.Current)]
-
-public sealed class WasmPlugin : ICommandProvider, ICommandHandlerResolver
-{
-    public string SourceId => "wasm";
-
-    public ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(
-        CancellationToken cancellationToken)
-        => ValueTask.FromResult<IReadOnlyList<CommandContribution>>
-        ([
-            new CommandContribution
-            {
-                SourceId = SourceId,
-                ParentPath = ["build"],
-                Descriptor = CommandBuilder.Create("wasm.build", "wasm")
-                    .Summary("Build for WebAssembly.")
-                    .Build(),
-            },
-        ]);
-
-    public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
-    {
-        handler = commandId.Value == "wasm.build" ? new WasmHandler() : null;
-        return handler is not null;
-    }
-}
+application.AddCompletion();
 ```
 
-The host chooses whether and how to discover that assembly, then opts in explicitly:
+Continue with [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md)
+for subcommands, environment and configuration fallbacks, custom validations, and completion.
 
-```csharp
-var commandRegistration = registry.RegisterSource(provider);
-var handlerRegistration = application.Handlers.AddResolver(resolver);
-```
+## What you get
 
-Respect.CommandLine never scans a directory or loads an assembly on its own. The host owns its
-allowlist, signatures, manifests, and load locations. A loaded in-process plugin has the process's
-permissions; `AssemblyLoadContext` is not a security sandbox. See [Plugins](docs/plugins.md) and
-the [security policy](SECURITY.md) before accepting third-party code.
-
-Name conflicts are deterministic. Built-in commands can receive `BuiltInPriority`; losing plugin
-commands remain available as `source:name` under the default policy. Curated hosts can instead
-select `ConflictPolicy.Fail` and reject catalogs with errors. `Priority` and `Replace` are catalog
-inputs, not permissions: a host accepting third-party contributions should normalize priorities
-and reject replacements unless its own policy explicitly allows them.
-
-## Why commands are data
-
-`CommandDescriptor` contains names, options, arguments, help text, and metadata. It contains no
-delegate and no `System.Type`. Execution is registered separately by stable `CommandId`.
-
-That separation provides three useful properties without changing the basic CLI workflow:
-
-| Property | What it enables |
+| Area | Included |
 |---|---|
-| One immutable command model | Parsing, help, completion, JSON introspection, and GUI command palettes use the same tree. |
-| Handlers resolved by ID | Commands can be renamed or qualified after a collision without changing which code runs. |
-| Runtime registration | Trusted application modules or optional plugins can add and remove commands without rebuilding the host. |
+| Parsing | POSIX/GNU conventions: short-option bundles, `--name=value`, `--`, GNU prefix matching, operands after options, and `POSIXLY_CORRECT`. |
+| Binding | Typed options and arguments with `command line > environment > configuration > default` precedence; handlers can inspect which source won. |
+| Help | Deterministic text help, optional colour, compact policies, and machine-readable `--help --json`. |
+| Diagnostics | Stable `RCL` codes, did-you-mean suggestions, one diagnostic per mistake, and the command's usage block on errors. |
+| Output | A versioned `--json` envelope that keeps prose on standard error and data on standard output; exit codes follow GNU conventions. |
+| Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
+| Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, and an optional plugin contract. |
+| Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
-Every invocation uses an immutable catalog snapshot. Loading or unloading a command while another
-command is running cannot change that invocation's route or syntax.
+By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
+has no version to report, or owns one of those spellings itself, selects the subset it wants with
+`ApplicationOptions.StandardOptions`. See
+[Help output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/help-output.md) for
+the ownership rules.
 
 ## Packages
 
-| Package | Use it for |
-|---|---|
-| `Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, output, and execution. |
-| `Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
-| `Respect.CommandLine.Abstractions` | Plugin or shared-contract projects that must not depend on the engine. Applications receive it transitively. |
+| Package | Install | Use it for |
+|---|---|---|
+| `Respect.CommandLine` | `dotnet add package Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, diagnostics, output, and execution. |
+| `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
+| `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All packages target .NET 10 and have no runtime dependencies outside the BCL.
+All three packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
+no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
+`Respect.CommandLine.Completion` only when you want shell completion. There is no plugin loader
+or assembly discovery involved.
 
-Every package includes its README and a `.snupkg` symbol package, so a debugger can step into the
-framework rather than guess from a stack trace. `scripts/verify-pack.sh` is the release gate: it
-packs the solution into a temporary directory and refuses a release with a missing package, a
-package without its README, or a dependency on a project that was not packed.
+## Runtime-extensible hosts
 
-Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a
-shell menu. Pass `maxItems` to `AddCompletion`; `0` means no limit. A cached snapshot records the
-same limit.
+Runtime registration is optional. A normal static CLI registers its commands and never uses these
+APIs. A host that accepts modules or plugins references the same model through
+`Respect.CommandLine.Abstractions` in each plugin, receives descriptors from an
+`ICommandProvider`, and resolves handlers separately through `ICommandHandlerResolver`:
 
-## Benchmarks
+```csharp
+var commands = registry.RegisterSource(provider);
+var handlers = application.Handlers.AddResolver(resolver);
+```
 
-The in-process microbenchmark lives in `benchmarks/Respect.CommandLine.Benchmarks`; the separate
-process-startup benchmark lives in `benchmarks/Respect.CommandLine.ProcessBenchmarks`. All three
-libraries build the same command shape: `cmd-0` … `cmd-999`, each with `--kind` (`fast`/`safe`),
-`--verbose`, and an optional `target` argument, with handlers reading the bound values and output
-discarded. `cold` constructs the command model and invokes one leaf; `warm` reuses an already
-constructed app; `--help` renders root help for 1000 commands. This measures framework work, not
-process startup.
+The host decides what to load and from where; Respect.CommandLine never scans a directory or loads
+an assembly on its own. Every invocation runs against an immutable catalog snapshot, so registering
+or removing a command cannot change an in-flight route. Name conflicts are deterministic: built-in
+commands can keep their names with `BuiltInPriority`, and losing contributions remain available as
+`source:name` unless the host chooses another `ConflictPolicy`.
 
-Measured on .NET 10.0.13, 12 logical cores, Release, median of three runs pinned to one core
-(`taskset -c 11`), against System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2:
+A loaded in-process plugin runs with the host process's permissions; `AssemblyLoadContext` isolates
+versions and enables unloading, but it is not a security sandbox. See
+[Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) for the loading
+contract, unload rules, and trust boundary, and
+[SECURITY.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md) for the
+security policy. Runtime assembly loading requires a JIT runtime; static command registration
+remains Native AOT compatible.
+
+## Performance
+
+Representative results from the repository's benchmarks on .NET 10.0.13, against
+System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2. Each comparison builds the same command
+shape for every framework, including 1-command and 1000-command cases, and discards handler
+output.
+
+**In-process** (time / allocations, median of three runs pinned to one core):
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
@@ -260,32 +255,7 @@ Measured on .NET 10.0.13, 12 logical cores, Release, median of three runs pinned
 | Warm invoke, 1000 commands | 0.005 ms / 1.88 KB | 0.059 ms / 146 KB | 19.5 ms / 9.98 MB |
 | Root `--help`, 1000 commands | 0.174 ms / 518 KB | 2.19 ms / 2.51 MB | 47.8 ms / 21.19 MB |
 
-On the 1000-command cold path Respect is 1.34x System.CommandLine (1.65 ms vs 1.23 ms) while
-allocating less (1.35 MB vs 2.42 MB). Single-command cold is 12 µs vs 8 µs (1.5x), again with
-fewer allocations; that fixed startup overhead is the remaining gap. Warm invocation and help are
-faster, with far fewer allocations. Spectre.Console.Cli is substantially slower on both cold and
-warm paths in this harness. The cold gap is the price of validating every descriptor and building
-an immutable, versioned catalog; in exchange, the same catalog lets `CommandRegistry` add and
-remove commands at runtime, resolve handler IDs separately from names, and expose one model to
-help, completion, and `--json`. For a static CLI, System.CommandLine has less upfront work; for
-repeated invocations or a host that extends its command tree, Respect does not redo that work per
-run.
-
-Reproduce:
-
-```sh
-dotnet run --project benchmarks/Respect.CommandLine.Benchmarks -c Release
-```
-
-On Linux, pinning the process to a core (`taskset -c <n> ...`) reduces scheduler noise.
-
-### Real process startup
-
-`benchmarks/Respect.CommandLine.ProcessBenchmarks` builds three standalone Release apphosts and
-spawns a fresh OS process for every sample. Each sample includes the .NET host/runtime, model
-construction, JIT, one invocation or root help, and process exit; stdout and stderr are drained,
-and the three frameworks are interleaved. Medians of 11 processes after 2 warmups on .NET 10.0.13,
-12 logical cores:
+**Real process startup** (fresh OS process per sample, ordinary Release apphosts):
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
@@ -293,54 +263,59 @@ and the three frameworks are interleaved. Medians of 11 processes after 2 warmup
 | Startup + 1000 commands + invoke | 58.2 ms | 36.0 ms | 99.8 ms |
 | Startup + 1000 commands + `--help` | 60.3 ms | 61.8 ms | 180.5 ms |
 
-Process startup is dominated by the .NET host and runtime/JIT rather than command parsing. Going
-from 1 to 1000 commands adds about 4 ms for Respect and 3 ms for System.CommandLine. Respect's
-plain invocation is about 22 ms slower than System.CommandLine in this framework-dependent
-deployment, but root help is at parity or slightly faster because System.CommandLine spends more
-on that path. These numbers are ordinary Release apphosts, not ReadyToRun or Native AOT; the latter
-are a different deployment and deserve their own measurement.
+On the 1000-command cold path Respect is 1.34x System.CommandLine and allocates less; warm
+invocation and help are faster with far fewer allocations. Process startup is dominated by the
+.NET host and runtime/JIT: plain invocation is about 1.6x System.CommandLine in this
+framework-dependent deployment, while 1000-command root help is at parity or slightly faster.
 
-Reproduce:
-
-```sh
-dotnet run --project benchmarks/Respect.CommandLine.ProcessBenchmarks/Runner -c Release
-```
-
-The runner accepts `--iterations N` and `--warmup N` when a narrower sample is useful.
-
-## Project status
-
-The current version is `0.1.0`, the first non-preview release. The engine is covered by unit,
-conformance, completion, integration, and Native AOT build tests. The public API follows the
-versioning policy below: it may still change before 1.0, but a breaking change requires a minor
-release and a changelog entry.
-
-Current limitations:
-
-- the public API may change before 1.0;
-- fish and PowerShell completion scripts are preview; their generated scripts are parsed in CI (fish on Linux, PowerShell on Windows), but not exercised interactively;
-- `ICommandInvoker` provides the extension point for out-of-process execution, but no transport
-  ships yet;
-- the JSON Schema for declaring descriptors outside .NET is available in
-  [docs/schema](docs/schema/README.md); it covers the wire shape, not the runtime validation rules.
+See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) for
+the full methodology, caveats, and reproduction commands.
 
 ## Documentation
 
-| Guide | Contents |
+| Guide | What it covers |
 |---|---|
-| [Getting started](docs/getting-started.md) | Build a static CLI, add subcommands, validate input, and enable completion. |
-| [Architecture](docs/architecture.md) | Command data, catalog snapshots, and the execution pipeline. |
-| [Help output](docs/help-output.md) | Text and JSON help contracts. |
-| [Machine-readable output](docs/json-output.md) | The versioned `--json` envelope. |
-| [JSON Schema](docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
-| [Shell completion](docs/completion.md) | Installation, completion sources, and custom providers. |
-| [Cached completion](docs/completion-cache.md) | A static frontend, its input manifest, and freshness rules. |
-| [Plugins](docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
-| [Diagnostics](docs/diagnostics.md) | Stable diagnostic codes and their remedies. |
-| [Versioning](docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
+| [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, and enable completion. |
+| [Architecture](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/architecture.md) | Commands as data, immutable catalog snapshots, and the execution pipeline. |
+| [Help output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/help-output.md) | Text and JSON help, colours, compact layouts, and global option ownership. |
+| [Machine-readable output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/json-output.md) | The versioned `--json` envelope and structured handler data. |
+| [Diagnostics](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/diagnostics.md) | Stable diagnostic codes and their remedies. |
+| [Shell completion](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion.md) | Installation, completion sources, custom providers, and limits. |
+| [Cached completion](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-cache.md) | A static frontend, its input manifest, and freshness rules. |
+| [Completion internals](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-internals.md) | Shell-specific notes for script authors and maintainers. |
+| [Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
+| [JSON Schema](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
+| [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
+| [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) | Methodology, full tables, caveats, and reproduction commands. |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test the repository.
+## Project status
+
+`0.1.0` is the first non-preview release. The engine is covered by unit, conformance, completion,
+integration, and Native AOT build tests. The public API may still change before 1.0; breaking
+changes require a minor release and a changelog entry.
+
+Current previews and limits:
+
+- fish and PowerShell completion scripts are preview: their generated scripts are parsed in CI
+  (fish on Linux, PowerShell on Windows), but they are not exercised interactively;
+- `ICommandInvoker` is the extension point for out-of-process execution, but no transport ships
+  yet;
+- the JSON Schema describes the descriptor wire shape, not the runtime validation rules;
+- runtime plugin loading requires a JIT runtime; Native AOT supports static command registration.
+
+See [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) and
+[CHANGELOG.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md) for the
+compatibility policy and release notes.
+
+## Contributing and security
+
+Contributions are welcome. See
+[CONTRIBUTING.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CONTRIBUTING.md) for
+build, test, and API-baseline rules. For security issues, report privately through GitHub's
+vulnerability reporting flow; see
+[SECURITY.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md) for the scope
+and the plugin trust boundary.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE) © Respect contributors.

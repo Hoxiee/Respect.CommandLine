@@ -113,6 +113,24 @@ yellow for `warning`, leaving the code and message in the terminal's own colour 
 stays easy to search for. As everywhere else, colour is emitted only when the destination can show
 it; a redirected stream is byte-for-byte the uncoloured form.
 
+## Standard options
+
+`--help`, `--version`, `--json`, and `--no-color` are injected as global options by default. A host
+that owns one of those spellings, or has no version to report, selects the rest:
+
+```csharp
+new ApplicationOptions
+{
+    StandardOptions = StandardOptions.Help | StandardOptions.Version,
+}
+```
+
+`StandardOptions.All` is the default. `InjectStandardOptions = false` remains the legacy off switch
+and forces `StandardOptions.None`. A spelling that is not injected is not special: it is parsed as
+an ordinary unknown option, with the usual diagnostic and suggestions. A host global option under
+one of those names keeps it either way. At the command level, `help` and `version` remain reserved;
+`json` and `no-color` can be declared locally and then shadow the global spelling.
+
 ## JSON help
 
 `--help --json` writes the regular output envelope. Its `data` contains the command descriptor,

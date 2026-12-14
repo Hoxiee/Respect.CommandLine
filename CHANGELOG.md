@@ -3,13 +3,18 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## 0.1.0 - 2026-12-10
+## 0.1.0 - 2026-12-14
 
 The first non-preview release. Everything here came out of the first host built against
 0.1.0-preview.1 by somebody who had not written the framework. Each entry replaces something that host had to hand-roll.
 
 ### Fixed
 
+- **Completion install notes and cache paths stay shell-native on Windows.** The post-install note
+  keeps forward slashes for zsh and PowerShell instead of borrowing the host's directory separator,
+  and a fish cache path is quoted with the doubled backslashes fish actually unescapes. The
+  bash-process suite reports skipped rather than failed on Windows, where POSIX file modes are not
+  available.
 - **The cached-completion writer cannot publish an old catalog under a new header.** `TryWriteAsync`
   resets the registry and providers after capturing the inputs, so an edit made after the host's
   first catalog build is visible instead of being masked by the registry cache. The same release
@@ -254,6 +259,16 @@ The first non-preview release. Everything here came out of the first host built 
   is authoritative for completion, so the hint could never be consulted — it was dead, and silently
   so. `DescriptorValidator` now says as much for an option or an operand, at registration rather
   than by its absence at the prompt.
+
+### Performance
+
+- **Descriptor validation is cached and repeated catalog work is reused.** Validation is skipped
+  for an unchanged descriptor, changed catalogs reuse untouched nodes, and qualified/id lookups
+  are lazy; parser, binder, application, help and completion snapshot paths allocate less.
+  Snapshot reads stream with eager validation and a fast root-listing path. The new `benchmarks/`
+  suites compare in-process work and real process startup against System.CommandLine and
+  Spectre.Console.Cli; methodology and results are in [docs/benchmarks.md](docs/benchmarks.md)
+  and the README.
 
 ### Documentation
 
