@@ -49,6 +49,7 @@ public sealed class CommandRegistry
 
     private long _version;
     private CommandCatalog? _catalog;
+    private CommandCatalog? _lastCatalog;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CommandRegistry"/> class with default options.
@@ -108,9 +109,9 @@ public sealed class CommandRegistry
     public IDisposable Register(CommandContribution contribution)
     {
         ArgumentNullException.ThrowIfNull(contribution);
-        Validate(contribution);
+        var validation = Validate(contribution);
 
-        var entry = new Entry(contribution);
+        var entry = new Entry(contribution, validation);
         long version;
 
         lock (_gate)
@@ -121,7 +122,7 @@ public sealed class CommandRegistry
 
         RaiseChanged(version);
 
-        return new Token(() => Remove([entry]));
+        return new RegistrationToken(this, entry);
     }
 
     /// <summary>
@@ -149,13 +150,12 @@ public sealed class CommandRegistry
         foreach (var contribution in contributions)
         {
             ArgumentNullException.ThrowIfNull(contribution, nameof(contributions));
-            Validate(contribution);
-            entries.Add(new Entry(contribution));
+            entries.Add(new Entry(contribution, Validate(contribution)));
         }
 
         if (entries.Count == 0)
         {
-            return new Token(static () => { });
+            return NoOpRegistration.Instance;
         }
 
         long version;
@@ -168,7 +168,7 @@ public sealed class CommandRegistry
 
         RaiseChanged(version);
 
-        return new Token(() => Remove(entries));
+        return new RegistrationToken(this, entries);
     }
 
     /// <summary>
@@ -306,12 +306,53 @@ public sealed class CommandRegistry
     /// </remarks>
     public ValueTask<CommandCatalog> GetCatalogAsync(CancellationToken cancellationToken = default)
     {
+        long version = 0;
+        CommandCatalog? previous = null;
+        List<CommandContribution>? contributions = null;
+        List<DescriptorValidationResult>? validations = null;
+
         lock (_gate)
         {
             if (_catalog is { } cached && cached.Version == _version)
             {
                 return new ValueTask<CommandCatalog>(cached);
             }
+
+            if (_providers.Count == 0)
+            {
+                version = _version;
+                previous = _lastCatalog;
+                contributions = new List<CommandContribution>(_entries.Count + 8);
+                validations = new List<DescriptorValidationResult>(_entries.Count);
+
+                foreach (var entry in _entries)
+                {
+                    contributions.Add(entry.Contribution);
+                    validations.Add(entry.Validation);
+                }
+            }
+        }
+
+        if (contributions is not null)
+        {
+            var catalog = CatalogBuilder.Build(
+                contributions,
+                _policy,
+                version,
+                Array.Empty<Diagnostic>(),
+                previous,
+                validations);
+
+            lock (_gate)
+            {
+                if (_version == version)
+                {
+                    _catalog = catalog;
+                    _lastCatalog = catalog;
+                }
+            }
+
+            return new ValueTask<CommandCatalog>(catalog);
         }
 
         return new ValueTask<CommandCatalog>(BuildAsync(cancellationToken));
@@ -321,16 +362,21 @@ public sealed class CommandRegistry
     {
         long version;
         List<CommandContribution> contributions;
+        List<DescriptorValidationResult> validations;
         ProviderEntry[] providers;
+        CommandCatalog? previous;
 
         lock (_gate)
         {
             version = _version;
-            contributions = new List<CommandContribution>(_entries.Count);
+            previous = _lastCatalog;
+            contributions = new List<CommandContribution>(_entries.Count + 8);
+            validations = new List<DescriptorValidationResult>(_entries.Count);
 
             foreach (var entry in _entries)
             {
                 contributions.Add(entry.Contribution);
+                validations.Add(entry.Validation);
             }
 
             providers = [.. _providers];
@@ -343,7 +389,7 @@ public sealed class CommandRegistry
             contributions.AddRange(await provider.GetAsync(failures, cancellationToken).ConfigureAwait(false));
         }
 
-        var catalog = CatalogBuilder.Build(contributions, _policy, version, failures);
+        var catalog = CatalogBuilder.Build(contributions, _policy, version, failures, previous, validations);
 
         lock (_gate)
         {
@@ -357,25 +403,43 @@ public sealed class CommandRegistry
             if (_version == version && failures.Count == 0)
             {
                 _catalog = catalog;
+                _lastCatalog = catalog;
             }
         }
 
         return catalog;
     }
 
-    private static void Validate(CommandContribution contribution)
+    private static DescriptorValidationResult Validate(CommandContribution contribution)
     {
-        var validation = DescriptorValidator.Validate(contribution.Descriptor);
+        var validation = DescriptorValidator.ValidateUncached(contribution.Descriptor);
 
         if (validation.IsValid)
         {
-            return;
+            return validation;
         }
 
         throw new CommandRegistrationException(
             $"'{contribution.Descriptor.Name}' from '{contribution.SourceId}' is not a valid command." +
             Environment.NewLine + validation.ToMessage(),
             validation.Diagnostics);
+    }
+
+    private void Remove(Entry entry)
+    {
+        long version;
+
+        lock (_gate)
+        {
+            if (!_entries.Remove(entry))
+            {
+                return;
+            }
+
+            version = Invalidated();
+        }
+
+        RaiseChanged(version);
     }
 
     private void Remove(List<Entry> entries)
@@ -408,6 +472,11 @@ public sealed class CommandRegistry
     /// <returns>The new version.</returns>
     private long Invalidated()
     {
+        if (_catalog is not null)
+        {
+            _lastCatalog = _catalog;
+        }
+
         _catalog = null;
         return ++_version;
     }
@@ -419,9 +488,65 @@ public sealed class CommandRegistry
     /// One registered contribution, held by reference so that disposing a token removes the
     /// entry it was handed out for rather than an equal one registered elsewhere.
     /// </summary>
-    private sealed class Entry(CommandContribution contribution)
+    private sealed class Entry(CommandContribution contribution, DescriptorValidationResult validation)
     {
         public CommandContribution Contribution { get; } = contribution;
+
+        public DescriptorValidationResult Validation { get; } = validation;
+    }
+
+    private sealed class RegistrationToken : IDisposable
+    {
+        private CommandRegistry? _registry;
+        private readonly Entry? _entry;
+        private readonly List<Entry>? _entries;
+
+        public RegistrationToken(CommandRegistry registry, Entry entry)
+        {
+            _registry = registry;
+            _entry = entry;
+        }
+
+        public RegistrationToken(CommandRegistry registry, List<Entry> entries)
+        {
+            _registry = registry;
+            _entries = entries;
+        }
+
+        public void Dispose()
+        {
+            var registry = Interlocked.Exchange(ref _registry, null);
+
+            if (registry is null)
+            {
+                return;
+            }
+
+            if (_entries is not null)
+            {
+                registry.Remove(_entries);
+            }
+            else
+            {
+                registry.Remove(_entry!);
+            }
+        }
+    }
+
+    private sealed class NoOpRegistration : IDisposable
+    {
+        public static NoOpRegistration Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class Token(Action release) : IDisposable
+    {
+        private Action? _release = release;
+
+        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
     }
 
     /// <summary>
@@ -465,17 +590,29 @@ public sealed class CommandRegistry
             {
                 var sourceId = provider.SourceId;
                 var produced = await provider.GetCommandsAsync(cancellationToken).ConfigureAwait(false);
-                var attributed = ImmutableArray.CreateBuilder<CommandContribution>(produced?.Count ?? 0);
+                var result = ImmutableArray<CommandContribution>.Empty;
 
-                foreach (var contribution in produced ?? [])
+                if (produced is { Count: > 0 })
                 {
-                    if (contribution is not null)
-                    {
-                        attributed.Add(contribution with { SourceId = sourceId });
-                    }
-                }
+                    var attributed = ImmutableArray.CreateBuilder<CommandContribution>(produced.Count);
 
-                var result = attributed.ToImmutable();
+                    foreach (var contribution in produced)
+                    {
+                        if (contribution is null)
+                        {
+                            continue;
+                        }
+
+                        // Attribution is a security boundary, not a rewrite: a contribution that
+                        // already names this provider is its own immutable record and can be
+                        // reused as-is instead of copied.
+                        attributed.Add(string.Equals(contribution.SourceId, sourceId, StringComparison.Ordinal)
+                            ? contribution
+                            : contribution with { SourceId = sourceId });
+                    }
+
+                    result = attributed.ToImmutable();
+                }
 
                 // Invalidate() may have run while the provider was being awaited. Its generation
                 // is the promise that this result describes the state the next build wants; a
@@ -542,17 +679,5 @@ public sealed class CommandRegistry
                 _materialized = default;
             }
         }
-    }
-
-    /// <summary>
-    /// The unregistration token. Idempotent, because a plugin host unloading twice — or a
-    /// <c>using</c> inside a method that already unregistered — must not remove someone else's
-    /// later registration.
-    /// </summary>
-    private sealed class Token(Action release) : IDisposable
-    {
-        private Action? _release = release;
-
-        public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
     }
 }

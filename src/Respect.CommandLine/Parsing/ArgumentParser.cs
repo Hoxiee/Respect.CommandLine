@@ -91,18 +91,19 @@ public static class ArgumentParser
     /// <summary>
     /// One left-to-right pass over the tokens.
     /// </summary>
-    private sealed class Reader(CommandSyntax syntax, ImmutableArray<InputToken> tokens, ParserOptions options)
+    private ref struct Reader(CommandSyntax syntax, ImmutableArray<InputToken> tokens, ParserOptions options)
     {
-        private readonly Dictionary<string, OptionState> _states = new(StringComparer.Ordinal);
-        private readonly List<OptionState> _order = [];
-        private readonly List<ParsedValue> _operands = [];
-        private readonly List<string> _unparsed = [];
-        private readonly List<Diagnostic> _diagnostics = [];
+        private List<OptionState>? _order;
+        private List<ParsedValue>? _operands;
+        private List<string>? _unparsed;
+        private List<Diagnostic>? _diagnostics;
 
         private int _index;
         private bool _optionsEnded;
         private bool _separatorSeen;
         private int _operandsBeforeSeparator;
+
+        private int OperandCount => _operands?.Count ?? 0;
 
         internal ParseResult Run()
         {
@@ -122,7 +123,7 @@ public static class ArgumentParser
                 {
                     _optionsEnded = true;
                     _separatorSeen = true;
-                    _operandsBeforeSeparator = _operands.Count;
+                    _operandsBeforeSeparator = OperandCount;
                     continue;
                 }
 
@@ -147,28 +148,42 @@ public static class ArgumentParser
                 }
             }
 
-            var parsedOptions = ImmutableArray.CreateBuilder<ParsedOption>(_order.Count);
+            ImmutableArray<ParsedOption> parsedOptions;
 
-            foreach (var state in _order)
+            if (_order is null)
             {
-                parsedOptions.Add(state.ToParsedOption());
+                parsedOptions = [];
+            }
+            else
+            {
+                var builder = ImmutableArray.CreateBuilder<ParsedOption>(_order.Count);
+
+                foreach (var state in _order)
+                {
+                    builder.Add(state.ToParsedOption());
+                }
+
+                parsedOptions = builder.ToImmutable();
             }
 
             return new ParseResult(
                 syntax,
-                parsedOptions.ToImmutable(),
+                parsedOptions,
                 BindOperands(),
-                [.. _unparsed],
-                [.. _diagnostics]);
+                _unparsed is null ? [] : [.. _unparsed],
+                _diagnostics is null ? [] : [.. _diagnostics]);
         }
+
+        private void AddDiagnostic(Diagnostic diagnostic)
+            => (_diagnostics ??= []).Add(diagnostic);
 
         private void Operand(InputToken token)
         {
-            _operands.Add(new ParsedValue(token.Text, token.Index));
+            (_operands ??= []).Add(new ParsedValue(token.Text, token.Index));
 
             if (_separatorSeen)
             {
-                _unparsed.Add(token.Text);
+                (_unparsed ??= []).Add(token.Text);
             }
         }
 
@@ -189,7 +204,7 @@ public static class ArgumentParser
             switch (syntax.ResolveLong(body, options.AllowAbbreviations, out var form, out var candidates))
             {
                 case CommandSyntax.LongResolution.NotFound:
-                    _diagnostics.Add(new Diagnostic
+                    AddDiagnostic(new Diagnostic
                     {
                         Code = DiagnosticCodes.UnknownOption,
                         Severity = DiagnosticSeverity.Error,
@@ -202,7 +217,7 @@ public static class ArgumentParser
                     return;
 
                 case CommandSyntax.LongResolution.Ambiguous:
-                    _diagnostics.Add(new Diagnostic
+                    AddDiagnostic(new Diagnostic
                     {
                         Code = DiagnosticCodes.AmbiguousOption,
                         Severity = DiagnosticSeverity.Error,
@@ -224,7 +239,7 @@ public static class ArgumentParser
             {
                 if (inline is not null)
                 {
-                    _diagnostics.Add(Diagnostic.Error(
+                    AddDiagnostic(Diagnostic.Error(
                         DiagnosticCodes.UnexpectedOptionValue,
                         $"Option '{spelled}' does not take a value.",
                         option.Name,
@@ -238,19 +253,21 @@ public static class ArgumentParser
                 return;
             }
 
-            var values = ImmutableArray.CreateBuilder<ParsedValue>();
-
             if (inline is not null)
             {
                 // `--jobs=` gives an empty value rather than no value: the user said something, and
                 // silently reading the next argument instead would be a surprising way to help.
-                values.Add(new ParsedValue(inline, token.Index));
+                RequireMinimum(option, 1, spelled, token.Index);
+                Record(option, spelled, token.Index, negated: false,
+                    ImmutableArray.Create(new ParsedValue(inline, token.Index)));
+                return;
             }
-            else if (option.Arity.IsValueRequired)
+
+            if (option.Arity.IsValueRequired)
             {
                 if (!TryTakeNext(out var value))
                 {
-                    _diagnostics.Add(Diagnostic.Error(
+                    AddDiagnostic(Diagnostic.Error(
                         DiagnosticCodes.MissingOptionValue,
                         $"Option '{spelled}' requires a value.",
                         option.Name,
@@ -261,14 +278,24 @@ public static class ArgumentParser
                     return;
                 }
 
+                if (option.Arity.MaxValues == 1)
+                {
+                    Record(option, spelled, token.Index, negated: false, ImmutableArray.Create(value));
+                    return;
+                }
+
+                var values = ImmutableArray.CreateBuilder<ParsedValue>();
                 values.Add(value);
                 TakeAdditionalValues(option, values);
+
+                RequireMinimum(option, values.Count, spelled, token.Index);
+                Record(option, spelled, token.Index, negated: false, values.ToImmutable());
+                return;
             }
 
             // An optional value must be attached (`--pager=always`), never taken from the next
             // argument: `--pager build` has to keep meaning the build command.
-            RequireMinimum(option, values, spelled, token.Index);
-            Record(option, spelled, token.Index, negated: false, values.ToImmutable());
+            Record(option, spelled, token.Index, negated: false, []);
         }
 
         private void ReadShort(InputToken token)
@@ -293,7 +320,7 @@ public static class ArgumentParser
                                 ? $"\\u{(int)letter:X4}"
                                 : letter.ToString();
 
-                    _diagnostics.Add(Diagnostic.Error(
+                    AddDiagnostic(Diagnostic.Error(
                         DiagnosticCodes.UnknownOption,
                         $"Unknown option '-{display}'.",
                         display,
@@ -313,20 +340,23 @@ public static class ArgumentParser
                 }
 
                 var rest = body[(position + 1)..];
-                var values = ImmutableArray.CreateBuilder<ParsedValue>();
 
                 if (rest.Length > 0)
                 {
                     // The exception to Guideline 6, as getopt() implements it: an option-argument
                     // may be adjacent to its option character, which is why `-ovalue` works and
                     // `-o=value` yields `=value`.
-                    values.Add(new ParsedValue(rest, token.Index));
+                    RequireMinimum(option, 1, spelled, token.Index);
+                    Record(option, spelled, token.Index, negated: false,
+                        ImmutableArray.Create(new ParsedValue(rest, token.Index)));
+                    return;
                 }
-                else if (option.Arity.IsValueRequired)
+
+                if (option.Arity.IsValueRequired)
                 {
                     if (!TryTakeNext(out var value))
                     {
-                        _diagnostics.Add(Diagnostic.Error(
+                        AddDiagnostic(Diagnostic.Error(
                             DiagnosticCodes.MissingOptionValue,
                             $"Option '{spelled}' requires a value.",
                             option.Name,
@@ -337,13 +367,22 @@ public static class ArgumentParser
                         return;
                     }
 
+                    if (option.Arity.MaxValues == 1)
+                    {
+                        Record(option, spelled, token.Index, negated: false, ImmutableArray.Create(value));
+                        return;
+                    }
+
+                    var values = ImmutableArray.CreateBuilder<ParsedValue>();
                     values.Add(value);
                     TakeAdditionalValues(option, values);
+
+                    RequireMinimum(option, values.Count, spelled, token.Index);
+                    Record(option, spelled, token.Index, negated: false, values.ToImmutable());
+                    return;
                 }
 
-                RequireMinimum(option, values, spelled, token.Index);
-                Record(option, spelled, token.Index, negated: false, values.ToImmutable());
-
+                Record(option, spelled, token.Index, negated: false, []);
                 return;
             }
         }
@@ -354,26 +393,26 @@ public static class ArgumentParser
         /// <remarks>
         /// The parser collects values from an attached form, a following token, and the additional
         /// tokens a variadic option may take. Each path can leave the occurrence short; checking
-        /// the final builder once means every spelling gets the same answer.
+        /// the final count once means every spelling gets the same answer.
         /// </remarks>
         private void RequireMinimum(
             OptionDescriptor option,
-            ImmutableArray<ParsedValue>.Builder values,
+            int count,
             string spelled,
             int tokenIndex)
         {
             var minimum = option.Arity.MinValues;
 
-            if (values.Count >= minimum)
+            if (count >= minimum)
             {
                 return;
             }
 
-            _diagnostics.Add(Diagnostic.Error(
+            AddDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.MissingOptionValue,
                 minimum == 1
                     ? $"Option '{spelled}' requires a value."
-                    : $"Option '{spelled}' requires at least {minimum} values; only {values.Count} were given.",
+                    : $"Option '{spelled}' requires at least {minimum} values; only {count} were given.",
                 option.Name,
                 tokenIndex));
         }
@@ -440,22 +479,33 @@ public static class ArgumentParser
             bool negated,
             ImmutableArray<ParsedValue> values)
         {
-            if (!_states.TryGetValue(option.Name, out var state))
+            var order = _order ??= [];
+            OptionState? state = null;
+
+            foreach (var candidate in order)
+            {
+                if (string.Equals(candidate.Descriptor.Name, option.Name, StringComparison.Ordinal))
+                {
+                    state = candidate;
+                    break;
+                }
+            }
+
+            if (state is null)
             {
                 state = new OptionState(option);
-                _states[option.Name] = state;
-                _order.Add(state);
+                order.Add(state);
             }
             else if (!option.Repeatable && options.StrictRepeats)
             {
-                _diagnostics.Add(Diagnostic.Error(
+                AddDiagnostic(Diagnostic.Error(
                     DiagnosticCodes.RepeatedOption,
                     $"Option '{spelled}' may be given only once.",
                     option.Name,
                     tokenIndex));
             }
 
-            state.Occurrences.Add(new OptionOccurrence(spelled, tokenIndex, negated, values));
+            state.Add(new OptionOccurrence(spelled, tokenIndex, negated, values));
         }
 
         /// <summary>
@@ -471,8 +521,21 @@ public static class ArgumentParser
         private ImmutableArray<ParsedArgument> BindOperands()
         {
             var arguments = syntax.Arguments;
-            var bound = ImmutableArray.CreateBuilder<ParsedArgument>(arguments.Length);
-            var count = _operands.Count;
+            var operands = _operands;
+            var count = operands?.Count ?? 0;
+
+            if (arguments.IsEmpty)
+            {
+                if (count > 0)
+                {
+                    ReportExcess(0);
+                }
+
+                return [];
+            }
+
+            ImmutableArray<ParsedArgument>.Builder? bound = null;
+            ParsedArgument? singleBound = null;
             long required = 0;
 
             foreach (var argument in arguments)
@@ -494,13 +557,47 @@ public static class ArgumentParser
 
                 if (take > 0)
                 {
-                    bound.Add(new ParsedArgument(argument, [.. _operands.GetRange(position, take)]));
+                    ImmutableArray<ParsedValue> values;
+
+                    if (take == 1)
+                    {
+                        values = ImmutableArray.Create(operands![position]);
+                    }
+                    else
+                    {
+                        var builder = ImmutableArray.CreateBuilder<ParsedValue>(take);
+
+                        for (var offset = 0; offset < take; offset++)
+                        {
+                            builder.Add(operands![position + offset]);
+                        }
+
+                        values = builder.ToImmutable();
+                    }
+
+                    var parsedArgument = new ParsedArgument(argument, values);
+
+                    if (bound is not null)
+                    {
+                        bound.Add(parsedArgument);
+                    }
+                    else if (singleBound is null)
+                    {
+                        singleBound = parsedArgument;
+                    }
+                    else
+                    {
+                        bound = ImmutableArray.CreateBuilder<ParsedArgument>(arguments.Length);
+                        bound.Add(singleBound);
+                        bound.Add(parsedArgument);
+                    }
+
                     position += take;
                 }
 
                 if (take < argument.Arity.MinValues)
                 {
-                    _diagnostics.Add(Diagnostic.Error(
+                    AddDiagnostic(Diagnostic.Error(
                         DiagnosticCodes.MissingRequiredArgument,
                         $"Missing required argument <{argument.GetValueName()}>.",
                         argument.Name));
@@ -512,22 +609,34 @@ public static class ArgumentParser
                 ReportExcess(position);
             }
 
-            return bound.ToImmutable();
+            if (bound is not null)
+            {
+                return bound.ToImmutable();
+            }
+
+            return singleBound is null ? [] : ImmutableArray.Create(singleBound);
         }
 
         private void ReportExcess(int position)
         {
+            var operands = _operands;
+
+            if (operands is null)
+            {
+                return;
+            }
+
             // Operands after `--` are carried in UnparsedTokens instead of being rejected: the
             // separator is the user saying the tail is not this command's business, and a command
             // that forwards it needs it intact. Excess before the separator is a mistake.
-            var limit = _separatorSeen ? _operandsBeforeSeparator : _operands.Count;
+            var limit = _separatorSeen ? _operandsBeforeSeparator : operands.Count;
 
             if (position >= limit)
             {
                 return;
             }
 
-            var first = _operands[position];
+            var first = operands[position];
 
             // A command that dispatches to subcommands and declares no operands of its own has
             // nowhere to put a bare token, so the user was naming a subcommand and misspelled it.
@@ -539,7 +648,7 @@ public static class ArgumentParser
             // not separate ones.
             if (syntax.Command.HasSubcommands && syntax.Arguments.IsEmpty)
             {
-                _diagnostics.Add(new Diagnostic
+                AddDiagnostic(new Diagnostic
                 {
                     Code = DiagnosticCodes.UnknownCommand,
                     Severity = DiagnosticSeverity.Error,
@@ -554,7 +663,7 @@ public static class ArgumentParser
 
             var excess = limit - position;
 
-            _diagnostics.Add(Diagnostic.Error(
+            AddDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.TooManyArguments,
                 excess == 1
                     ? $"Unexpected argument '{first.Text}'."
@@ -595,18 +704,50 @@ public static class ArgumentParser
         /// </summary>
         private sealed class OptionState(OptionDescriptor descriptor)
         {
-            internal List<OptionOccurrence> Occurrences { get; } = [];
+            private OptionOccurrence? _first;
+            private List<OptionOccurrence>? _rest;
+
+            internal OptionDescriptor Descriptor { get; } = descriptor;
+
+            internal void Add(OptionOccurrence occurrence)
+            {
+                if (_first is null)
+                {
+                    _first = occurrence;
+                    return;
+                }
+
+                (_rest ??= []).Add(occurrence);
+            }
 
             internal ParsedOption ToParsedOption()
             {
-                var values = ImmutableArray.CreateBuilder<ParsedValue>();
+                if (_rest is null)
+                {
+                    var only = _first!;
+                    return new ParsedOption(Descriptor, ImmutableArray.Create(only), only.Values);
+                }
 
-                foreach (var occurrence in Occurrences)
+                var values = ImmutableArray.CreateBuilder<ParsedValue>();
+                values.AddRange(_first!.Values);
+
+                foreach (var occurrence in _rest)
                 {
                     values.AddRange(occurrence.Values);
                 }
 
-                return new ParsedOption(descriptor, [.. Occurrences], values.ToImmutable());
+                var occurrences = ImmutableArray.CreateBuilder<OptionOccurrence>(_rest.Count + 1);
+                occurrences.Add(_first!);
+
+                foreach (var occurrence in _rest)
+                {
+                    occurrences.Add(occurrence);
+                }
+
+                return new ParsedOption(
+                    Descriptor,
+                    occurrences.ToImmutable(),
+                    values.Count == 0 ? [] : values.ToImmutable());
             }
         }
     }

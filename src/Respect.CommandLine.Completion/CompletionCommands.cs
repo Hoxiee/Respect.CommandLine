@@ -339,8 +339,22 @@ public static class CompletionCommands
             // The prose lane carries the wire format, which is what the scripts read; the shells
             // never pass --json, so it is never suppressed on the path that matters. Under --json
             // the same answer arrives as data, which is what a GUI palette or a test wants.
-            context.Output.Write(CompletionProtocol.Write(result));
-            context.Output.SetData(ToJson(result));
+            if (context.Output is ConsoleOutput console)
+            {
+                CompletionProtocol.Write(console.TextTarget, result);
+                console.Flush();
+            }
+            else
+            {
+                context.Output.Write(CompletionProtocol.Write(result));
+            }
+
+            // The JSON tree is envelope-only; building it in text mode used to allocate one node
+            // per candidate for an answer nobody could see.
+            if (context.Output.IsMachineReadable)
+            {
+                context.Output.SetData(ToJson(result));
+            }
 
             // Exit zero even when the answer is "nothing" or "this line is not valid": whether a
             // completion succeeded is carried by the trailer, and a non-zero exit would make a

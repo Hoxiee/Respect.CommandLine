@@ -26,8 +26,8 @@ public sealed class ConsoleOutput : IOutput
     private readonly TextWriter _standardOutput;
     private readonly TextWriter _standardError;
     private readonly TerminalCapabilities _capabilities;
-    private readonly ImmutableArray<Diagnostic>.Builder _diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
     private readonly object _gate = new();
+    private ImmutableArray<Diagnostic>.Builder? _diagnostics;
     private JsonNode? _data;
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed class ConsoleOutput : IOutput
         {
             lock (_gate)
             {
-                return _diagnostics.ToImmutable();
+                return _diagnostics?.ToImmutable() ?? [];
             }
         }
     }
@@ -120,7 +120,7 @@ public sealed class ConsoleOutput : IOutput
             // Recorded whatever the severity, printed only when it is not hidden: hidden means
             // "carried for tooling, never rendered", so dropping it here would put it out of
             // reach of the envelope and of a host inspecting what happened.
-            _diagnostics.Add(diagnostic);
+            (_diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(diagnostic);
 
             if (!IsMachineReadable && diagnostic.Severity != DiagnosticSeverity.Hidden)
             {
@@ -187,6 +187,15 @@ public sealed class ConsoleOutput : IOutput
                 _standardOutput.Write('\n');
             }
 
+            _standardOutput.Flush();
+            _standardError.Flush();
+        }
+    }
+
+    internal void Flush()
+    {
+        lock (_gate)
+        {
             _standardOutput.Flush();
             _standardError.Flush();
         }

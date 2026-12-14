@@ -228,7 +228,7 @@ public sealed record ShadowedCommand
     {
         ArgumentNullException.ThrowIfNull(catalog);
 
-        return Collect(catalog.EnumerateAll(), depth: 0);
+        return catalog.HasShadowed ? Collect(catalog.EnumerateAll(), depth: 0) : [];
     }
 
     /// <summary>
@@ -244,7 +244,9 @@ public sealed record ShadowedCommand
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        return Collect(command.EnumerateSelfAndDescendants(), depth: command.Path.Length);
+        return !command.IsShadowed && !command.HasChildren
+            ? []
+            : Collect(command.EnumerateSelfAndDescendants(), depth: command.Path.Length);
     }
 
     /// <summary>
@@ -428,9 +430,7 @@ public sealed record HelpModel
         ArgumentNullException.ThrowIfNull(request);
 
         var command = request.Syntax.Command;
-        var name = request.InvocationPath.IsEmpty
-            ? command.Name
-            : string.Join(' ', request.InvocationPath);
+        var name = InvocationNameFor(request);
 
         var sections = ImmutableArray.CreateBuilder<HelpSection>(11);
 
@@ -454,6 +454,31 @@ public sealed record HelpModel
             Sections = sections.ToImmutable(),
         };
     }
+
+    /// <summary>
+    /// Builds only the synopsis needed for a usage error, without walking the command tree for a
+    /// full help listing nobody asked for.
+    /// </summary>
+    internal static HelpModel ForUsage(HelpRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var command = request.Syntax.Command;
+        var name = InvocationNameFor(request);
+
+        return new HelpModel
+        {
+            InvocationName = name,
+            Path = request.InvocationPath,
+            Summary = command.Summary,
+            Sections = [Usage(name, request)],
+        };
+    }
+
+    private static string InvocationNameFor(HelpRequest request)
+        => request.InvocationPath.IsEmpty
+            ? request.Syntax.Command.Name
+            : string.Join(' ', request.InvocationPath);
 
     // ---- Sections ------------------------------------------------------------------------
 
@@ -550,6 +575,12 @@ public sealed record HelpModel
     private static ImmutableArray<HelpEntry> Subcommands(HelpRequest request)
     {
         var command = request.Syntax.Command;
+
+        if (command.Subcommands.IsEmpty && request.Shadowed.IsEmpty)
+        {
+            return [];
+        }
+
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(
             command.Subcommands.Length + request.Shadowed.Length);
 
@@ -560,15 +591,15 @@ public sealed record HelpModel
                 continue;
             }
 
-            var annotations = ImmutableArray.CreateBuilder<string>(3);
-            Alias(annotations, child.Aliases, string.Empty);
-            Lifecycle(annotations, child);
+            ImmutableArray<string>.Builder? annotations = null;
+            Alias(ref annotations, child.Aliases, string.Empty);
+            Lifecycle(ref annotations, child);
 
             entries.Add(new HelpEntry
             {
                 Term = child.Name,
                 Summary = child.Summary,
-                Annotations = annotations.ToImmutable(),
+                Annotations = annotations is null ? [] : annotations.ToImmutable(),
             });
         }
 
@@ -589,9 +620,9 @@ public sealed record HelpModel
                 continue;
             }
 
-            var annotations = ImmutableArray.CreateBuilder<string>(3);
-            Lifecycle(annotations, shadowed.Command);
-            annotations.Add("shadowed");
+            ImmutableArray<string>.Builder? annotations = null;
+            Lifecycle(ref annotations, shadowed.Command);
+            (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("shadowed");
 
             entries.Add(new HelpEntry
             {
@@ -604,59 +635,65 @@ public sealed record HelpModel
         return entries.ToImmutable();
     }
 
-    private static void Lifecycle(ImmutableArray<string>.Builder annotations, CommandDescriptor command)
+    private static void Lifecycle(ref ImmutableArray<string>.Builder? annotations, CommandDescriptor command)
     {
         if (command.Since is { Length: > 0 } since)
         {
-            annotations.Add("since: " + since);
+            (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("since: " + since);
         }
 
         if (command.Visibility == CommandVisibility.Deprecated)
         {
-            annotations.Add("deprecated");
+            (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("deprecated");
         }
     }
 
     private static ImmutableArray<HelpEntry> Arguments(CommandDescriptor command)
     {
+        if (command.Arguments.IsEmpty)
+        {
+            return [];
+        }
+
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(command.Arguments.Length);
 
         foreach (var argument in command.Arguments)
         {
-            var annotations = ImmutableArray.CreateBuilder<string>(5);
+            ImmutableArray<string>.Builder? annotations = null;
 
             // An operand's requiredness is notation in the synopsis and a word here; nothing in
             // the model marks it, because arity already says it.
             if (argument.Arity.MinValues == 0)
             {
-                annotations.Add("optional");
+                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("optional");
             }
 
             if (argument.Arity.MaxValues > 1)
             {
-                annotations.Add("repeatable");
+                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("repeatable");
             }
 
             if (!argument.AllowedValues.IsEmpty)
             {
-                annotations.Add("values: " + string.Join('|', argument.AllowedValues));
+                (annotations ??= ImmutableArray.CreateBuilder<string>(5))
+                    .Add("values: " + string.Join('|', argument.AllowedValues));
             }
 
             if (argument.DefaultValue is { Length: > 0 } @default)
             {
-                annotations.Add("default: " + @default);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("default: " + @default);
             }
 
             if (argument.Since is { Length: > 0 } since)
             {
-                annotations.Add("since: " + since);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("since: " + since);
             }
 
             entries.Add(new HelpEntry
             {
                 Term = ArgumentMetavar(argument),
                 Summary = argument.Summary,
-                Annotations = annotations.ToImmutable(),
+                Annotations = annotations is null ? [] : annotations.ToImmutable(),
             });
         }
 
@@ -668,6 +705,11 @@ public sealed record HelpModel
         bool includeHidden,
         CommandSyntax syntax)
     {
+        if (options.IsEmpty)
+        {
+            return [];
+        }
+
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(options.Length);
 
         foreach (var option in options)
@@ -677,42 +719,43 @@ public sealed record HelpModel
                 continue;
             }
 
-            var annotations = ImmutableArray.CreateBuilder<string>(7);
+            ImmutableArray<string>.Builder? annotations = null;
 
             if (option.Required)
             {
-                annotations.Add("required");
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("required");
             }
 
             // In the synopsis repetition is an ellipsis outside the group; in a tag it would
             // compete with the metavariable's own ellipsis, so it becomes a word instead.
             if (option.Repeatable)
             {
-                annotations.Add("repeatable");
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("repeatable");
             }
 
-            Alias(annotations, option.Aliases, "--");
+            Alias(ref annotations, option.Aliases, "--");
 
             // Suppressed when the values are already the metavariable: the same fact twice on
             // one line reads as two facts.
             if (!option.AllowedValues.IsEmpty && !ValuesAreInlined(option))
             {
-                annotations.Add("values: " + string.Join('|', option.AllowedValues));
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7))
+                    .Add("values: " + string.Join('|', option.AllowedValues));
             }
 
             if (option.DefaultValue is { Length: > 0 } @default)
             {
-                annotations.Add("default: " + @default);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("default: " + @default);
             }
 
             if (option.EnvironmentVariable is { Length: > 0 } variable)
             {
-                annotations.Add("env: " + variable);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("env: " + variable);
             }
 
             if (option.Since is { Length: > 0 } since)
             {
-                annotations.Add("since: " + since);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("since: " + since);
             }
 
             entries.Add(new HelpEntry
@@ -728,7 +771,7 @@ public sealed record HelpModel
                     ? "-" + shortName.ToString(CultureInfo.InvariantCulture)
                     : null,
                 Summary = option.Summary,
-                Annotations = annotations.ToImmutable(),
+                Annotations = annotations is null ? [] : annotations.ToImmutable(),
             });
         }
 
@@ -737,7 +780,7 @@ public sealed record HelpModel
 
     private static ImmutableArray<HelpEntry> Environment(HelpRequest request)
     {
-        var entries = ImmutableArray.CreateBuilder<HelpEntry>();
+        ImmutableArray<HelpEntry>.Builder? entries = null;
 
         // Derived from the model rather than written by hand, so it cannot drift from what the
         // binder actually reads.
@@ -746,7 +789,7 @@ public sealed record HelpModel
             if (IsVisible(option, request.IncludeHidden) &&
                 option.EnvironmentVariable is { Length: > 0 } variable)
             {
-                entries.Add(new HelpEntry
+                (entries ??= ImmutableArray.CreateBuilder<HelpEntry>()).Add(new HelpEntry
                 {
                     Term = variable,
                     Summary = "Supplies --" + option.Name + " when it is not given on the command line.",
@@ -754,11 +797,16 @@ public sealed record HelpModel
             }
         }
 
-        return entries.ToImmutable();
+        return entries is null ? [] : entries.ToImmutable();
     }
 
     private static ImmutableArray<HelpEntry> Examples(CommandDescriptor command)
     {
+        if (command.Examples.IsEmpty)
+        {
+            return [];
+        }
+
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(command.Examples.Length);
 
         foreach (var example in command.Examples)
@@ -769,7 +817,7 @@ public sealed record HelpModel
         return entries.ToImmutable();
     }
 
-    private static ImmutableArray<HelpEntry> ExitStatus() =>
+    private static readonly ImmutableArray<HelpEntry> ExitStatusEntries =
     [
         // Identical for every command, on purpose: someone writing a script must not have to
         // check what a given command means by 2.
@@ -778,6 +826,8 @@ public sealed record HelpModel
         Status(ExitCodes.UsageError, "The command line was not understood; nothing ran."),
         Status(ExitCodes.Cancelled, "Interrupted before finishing."),
     ];
+
+    private static ImmutableArray<HelpEntry> ExitStatus() => ExitStatusEntries;
 
     private static ImmutableArray<string> SeeAlso(CommandDescriptor command)
     {
@@ -895,11 +945,27 @@ public sealed record HelpModel
     }
 
     private static bool ValuesAreInlined(OptionDescriptor option)
-        => string.IsNullOrWhiteSpace(option.ValueName)
-            && option.Arity.MaxValues > 0
-            && !option.AllowedValues.IsEmpty
-            && option.AllowedValues.Length <= MaxInlinedValues
-            && string.Join('|', option.AllowedValues).Length <= MaxInlinedValueWidth;
+    {
+        if (!string.IsNullOrWhiteSpace(option.ValueName)
+            || option.Arity.MaxValues == 0
+            || option.AllowedValues.IsEmpty
+            || option.AllowedValues.Length > MaxInlinedValues)
+        {
+            return false;
+        }
+
+        var width = option.AllowedValues.Length - 1;
+        foreach (var value in option.AllowedValues)
+        {
+            width += value.Length;
+            if (width > MaxInlinedValueWidth)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static string ArgumentMetavar(ArgumentDescriptor argument)
         => argument.ValueName is { Length: > 0 } declared ? declared : Shout(argument.Name);
@@ -928,7 +994,7 @@ public sealed record HelpModel
     // ---- Plumbing ------------------------------------------------------------------------
 
     private static void Alias(
-        ImmutableArray<string>.Builder annotations,
+        ref ImmutableArray<string>.Builder? annotations,
         ImmutableArray<string> aliases,
         string prefix)
     {
@@ -944,7 +1010,8 @@ public sealed record HelpModel
             forms.Add(prefix + alias);
         }
 
-        annotations.Add((aliases.Length == 1 ? "alias: " : "aliases: ") + string.Join(", ", forms));
+        (annotations ??= ImmutableArray.CreateBuilder<string>(3))
+            .Add((aliases.Length == 1 ? "alias: " : "aliases: ") + string.Join(", ", forms));
     }
 
     private static bool IsVisible(OptionDescriptor option, bool includeHidden)

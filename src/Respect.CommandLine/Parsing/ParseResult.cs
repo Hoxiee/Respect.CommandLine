@@ -128,9 +128,6 @@ public sealed class ParsedArgument
 /// </remarks>
 public sealed class ParseResult
 {
-    private readonly ImmutableDictionary<string, ParsedOption> _options;
-    private readonly ImmutableDictionary<string, ParsedArgument> _arguments;
-
     internal ParseResult(
         CommandSyntax syntax,
         ImmutableArray<ParsedOption> options,
@@ -143,23 +140,6 @@ public sealed class ParseResult
         Arguments = arguments;
         UnparsedTokens = unparsedTokens;
         Diagnostics = diagnostics;
-
-        var byOption = ImmutableDictionary.CreateBuilder<string, ParsedOption>(StringComparer.Ordinal);
-
-        foreach (var option in options)
-        {
-            byOption[option.Name] = option;
-        }
-
-        var byArgument = ImmutableDictionary.CreateBuilder<string, ParsedArgument>(StringComparer.Ordinal);
-
-        foreach (var argument in arguments)
-        {
-            byArgument[argument.Name] = argument;
-        }
-
-        _options = byOption.ToImmutable();
-        _arguments = byArgument.ToImmutable();
 
         foreach (var diagnostic in diagnostics)
         {
@@ -215,13 +195,20 @@ public sealed class ParseResult
     /// <returns><see langword="true"/> if the option appeared at least once.</returns>
     public bool TryGetOption(string name, [NotNullWhen(true)] out ParsedOption? option)
     {
-        if (name is null)
+        if (name is not null)
         {
-            option = null;
-            return false;
+            foreach (var candidate in Options)
+            {
+                if (string.Equals(candidate.Name, name, StringComparison.Ordinal))
+                {
+                    option = candidate;
+                    return true;
+                }
+            }
         }
 
-        return _options.TryGetValue(name, out option);
+        option = null;
+        return false;
     }
 
     /// <summary>
@@ -232,13 +219,20 @@ public sealed class ParseResult
     /// <returns><see langword="true"/> if the argument received at least one operand.</returns>
     public bool TryGetArgument(string name, [NotNullWhen(true)] out ParsedArgument? argument)
     {
-        if (name is null)
+        if (name is not null)
         {
-            argument = null;
-            return false;
+            foreach (var candidate in Arguments)
+            {
+                if (string.Equals(candidate.Name, name, StringComparison.Ordinal))
+                {
+                    argument = candidate;
+                    return true;
+                }
+            }
         }
 
-        return _arguments.TryGetValue(name, out argument);
+        argument = null;
+        return false;
     }
 
     /// <summary>

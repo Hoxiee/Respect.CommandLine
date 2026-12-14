@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text;
 
 namespace Respect.CommandLine;
 
@@ -269,31 +270,47 @@ public static class TextHelpRenderer
                 continue;
             }
 
-            var block = RenderSection(section, width, theme, colon);
+            var first = lines.Count;
+            RenderSection(section, lines, width, theme, colon);
 
-            if (block.Count == 0)
+            if (lines.Count > first && first > 0)
             {
-                continue;
+                lines.Insert(first, string.Empty);
             }
-
-            if (lines.Count > 0)
-            {
-                lines.Add(string.Empty);
-            }
-
-            lines.AddRange(block);
         }
 
-        return string.Join('\n', lines) + "\n";
+        if (lines.Count == 0)
+        {
+            return "\n";
+        }
+
+        // A trailing empty element makes string.Join produce the one final newline without
+        // allocating a second copy of the whole document.
+        lines.Add(string.Empty);
+        return string.Join('\n', lines);
     }
 
-    private static List<string> RenderSection(HelpSection section, int width, HelpTheme theme, bool colon) => section.Kind switch
+    private static void RenderSection(
+        HelpSection section, List<string> lines, int width, HelpTheme theme, bool colon)
     {
-        HelpSectionKind.Prose => ProseSection(section, width, theme, colon),
-        HelpSectionKind.Synopsis => SynopsisSection(section, width, theme, colon),
-        HelpSectionKind.Definitions => DefinitionsSection(section, width, theme, colon),
-        _ => [],
-    };
+        switch (section.Kind)
+        {
+            case HelpSectionKind.Prose:
+                ProseSection(section, lines, width, theme, colon);
+                break;
+
+            case HelpSectionKind.Synopsis:
+                SynopsisSection(section, lines, width, theme, colon);
+                break;
+
+            case HelpSectionKind.Definitions:
+                DefinitionsSection(section, lines, width, theme, colon);
+                break;
+
+            default:
+                break;
+        }
+    }
 
     // The heading sits alone on its line, so a trailing colon changes no column measurement; it is
     // host policy (TextHelpOptions.HeadingsEndWithColon), applied before the style so the whole
@@ -301,9 +318,10 @@ public static class TextHelpRenderer
     private static string HeadingLine(HelpSection section, HelpTheme theme, bool colon)
         => theme.Style(theme.Heading, colon ? section.Heading + ":" : section.Heading);
 
-    private static List<string> ProseSection(HelpSection section, int width, HelpTheme theme, bool colon)
+    private static void ProseSection(
+        HelpSection section, List<string> lines, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { HeadingLine(section, theme, colon) };
+        lines.Add(HeadingLine(section, theme, colon));
 
         for (var index = 0; index < section.Paragraphs.Length; index++)
         {
@@ -312,56 +330,56 @@ public static class TextHelpRenderer
                 lines.Add(string.Empty);
             }
 
-            foreach (var row in Wrap(section.Paragraphs[index], width, BodyIndent, BodyIndent))
-            {
-                lines.Add(row);
-            }
+            WrapAppend(section.Paragraphs[index], width, BodyIndent, BodyIndent, lines);
         }
-
-        return lines;
     }
 
-    private static List<string> SynopsisSection(HelpSection section, int width, HelpTheme theme, bool colon)
+    private static void SynopsisSection(
+        HelpSection section, List<string> lines, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { HeadingLine(section, theme, colon) };
+        lines.Add(HeadingLine(section, theme, colon));
 
         foreach (var paragraph in section.Paragraphs)
         {
-            foreach (var row in Wrap(paragraph, width, BodyIndent, SynopsisIndent))
-            {
-                lines.Add(row);
-            }
+            WrapAppend(paragraph, width, BodyIndent, SynopsisIndent, lines);
         }
-
-        return lines;
     }
 
-    private static List<string> DefinitionsSection(HelpSection section, int width, HelpTheme theme, bool colon)
+    private static void DefinitionsSection(
+        HelpSection section, List<string> lines, int width, HelpTheme theme, bool colon)
     {
-        var lines = new List<string> { HeadingLine(section, theme, colon) };
+        lines.Add(HeadingLine(section, theme, colon));
 
         if (section.Entries.IsEmpty)
         {
-            return lines;
+            return;
         }
 
         // When any entry in the section has a short form, the ones without one are padded so long
         // forms line up under short ones; the padding is part of the tag for alignment.
-        var anyShort = section.Entries.Any(entry => entry.ShortForm is not null);
+        var anyShort = false;
+
+        foreach (var entry in section.Entries)
+        {
+            if (entry.ShortForm is not null)
+            {
+                anyShort = true;
+                break;
+            }
+        }
 
         var widest = 0;
 
         foreach (var entry in section.Entries)
         {
-            widest = Math.Max(widest, Tag(entry, anyShort).Length);
+            widest = Math.Max(widest, TagLength(entry, anyShort));
         }
 
         var descriptionColumn = Math.Min(MaxDescriptionColumn, BodyIndent + widest + DescriptionPadding);
 
-        for (var index = 0; index < section.Entries.Length; index++)
+        foreach (var entry in section.Entries)
         {
-            var entry = section.Entries[index];
-            var tag = Tag(entry, anyShort);
+            var tagLength = TagLength(entry, anyShort);
 
             // The styled tag carries the ANSI; the plain tag's length is what every column
             // calculation uses, so styling never shifts an alignment.
@@ -371,43 +389,31 @@ public static class TextHelpRenderer
             if (description.Length == 0)
             {
                 // The tag is alone on its line, and it is not padded: no trailing whitespace.
-                lines.Add(new string(' ', BodyIndent) + styledTag);
+                lines.Add(SpacesOf(BodyIndent) + styledTag);
                 continue;
             }
 
-            // Measured as though it began at the description column, because that is where it
-            // begins whichever branch below runs.
-            var rows = Wrap(description, width, descriptionColumn, descriptionColumn);
-
-            var fits = BodyIndent + tag.Length + 1 <= descriptionColumn;
+            var fits = BodyIndent + tagLength + 1 <= descriptionColumn;
 
             if (fits)
             {
-                // rows[0] carries the description-column indent and the tag's padding reaches that
-                // same column, so the description's first line follows the tag without a second
-                // indent; continuation lines join at the description column.
-                var pad = new string(' ', descriptionColumn - BodyIndent - tag.Length);
-                lines.Add(new string(' ', BodyIndent) + styledTag + pad + rows[0][descriptionColumn..]);
+                // The tag and its padding reach the description column, so the first wrapped row
+                // continues on the tag's line; continuation rows join at that column.
+                var prefix = string.Concat(
+                    SpacesOf(BodyIndent),
+                    styledTag,
+                    SpacesOf(descriptionColumn - BodyIndent - tagLength));
 
-                for (var row = 1; row < rows.Count; row++)
-                {
-                    lines.Add(rows[row]);
-                }
+                WrapAppend(description, width, descriptionColumn, descriptionColumn, lines, prefix, descriptionColumn);
             }
             else
             {
                 // The tag is wider than the description column, so it takes its own line and the
                 // description starts at the column on the next line.
-                lines.Add(new string(' ', BodyIndent) + styledTag);
-
-                foreach (var row in rows)
-                {
-                    lines.Add(row);
-                }
+                lines.Add(SpacesOf(BodyIndent) + styledTag);
+                WrapAppend(description, width, descriptionColumn, descriptionColumn, lines);
             }
         }
-
-        return lines;
     }
 
     private static string Tag(HelpEntry entry, bool anyShort)
@@ -419,6 +425,12 @@ public static class TextHelpRenderer
 
         return anyShort ? new string(' ', ShortFormPadding) + entry.Term : entry.Term;
     }
+
+    private static int TagLength(HelpEntry entry, bool anyShort)
+        => entry.Term.Length
+            + (entry.ShortForm is null
+                ? anyShort ? ShortFormPadding : 0
+                : entry.ShortForm.Length + 2);
 
     // The colour-carrying twin of Tag: the same characters, with the short form and term wrapped
     // in their styles and the ", " separator and leading padding left plain. For HelpTheme.None
@@ -432,68 +444,145 @@ public static class TextHelpRenderer
 
         var term = theme.Style(theme.Term, entry.Term);
 
-        return anyShort ? new string(' ', ShortFormPadding) + term : term;
+        return anyShort ? SpacesOf(ShortFormPadding) + term : term;
     }
 
     private static string Description(HelpEntry entry)
     {
-        var parts = new List<string>(1 + entry.Annotations.Length);
+        if (entry.Annotations.IsEmpty)
+        {
+            return entry.Summary ?? string.Empty;
+        }
+
+        var builder = new StringBuilder(entry.Summary?.Length ?? 0);
 
         if (entry.Summary is { Length: > 0 } summary)
         {
-            parts.Add(summary);
+            builder.Append(summary);
         }
 
         foreach (var annotation in entry.Annotations)
         {
-            parts.Add("[" + annotation + "]");
+            if (builder.Length > 0)
+            {
+                builder.Append(' ');
+            }
+
+            builder.Append('[').Append(annotation).Append(']');
         }
 
-        return string.Join(' ', parts);
+        return builder.ToString();
+    }
+
+    private static string SpacesOf(int count)
+        => (uint)count < (uint)SpaceCache.Length ? SpaceCache[count] : new string(' ', count);
+
+    private static readonly string[] SpaceCache = CreateSpaceCache();
+
+    private static string[] CreateSpaceCache()
+    {
+        var spaces = new string[81];
+
+        for (var index = 0; index < spaces.Length; index++)
+        {
+            spaces[index] = new string(' ', index);
+        }
+
+        return spaces;
     }
 
     /// <summary>
-    /// Greedily folds words into lines of at most <paramref name="width"/> columns, breaking at
-    /// spaces only. A single word wider than the line is emitted whole and overflows.
+    /// Greedily folds words into lines of at most <paramref name="width"/> columns, appending the
+    /// result directly to <paramref name="lines"/>. A single word wider than the line is emitted
+    /// whole and overflows.
     /// </summary>
     /// <param name="text">The text to fold; runs of whitespace collapse to one space.</param>
     /// <param name="width">The width to fold to, including each line's indent.</param>
     /// <param name="firstIndent">The indent of the first line.</param>
     /// <param name="restIndent">The indent of continuation lines.</param>
-    /// <returns>The folded lines, indents included and none trailing whitespace.</returns>
-    private static List<string> Wrap(string text, int width, int firstIndent, int restIndent)
+    /// <param name="lines">The destination.</param>
+    /// <param name="firstPrefix">
+    /// A literal prefix for the first line instead of <paramref name="firstIndent"/> spaces, used
+    /// to put a definition's tag in front of its first wrapped row.
+    /// </param>
+    /// <param name="firstPrefixWidth">
+    /// The width <paramref name="firstPrefix"/> occupies for wrapping, when it differs from its
+    /// string length because it carries ANSI styling.
+    /// </param>
+    private static void WrapAppend(
+        string text,
+        int width,
+        int firstIndent,
+        int restIndent,
+        List<string> lines,
+        string? firstPrefix = null,
+        int? firstPrefixWidth = null)
     {
-        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var position = 0;
+        var length = text.Length;
 
-        if (words.Length == 0)
+        while (position < length && char.IsWhiteSpace(text[position]))
         {
-            return [];
+            position++;
         }
 
-        var lines = new List<string>(words.Length / 2 + 1);
-        var row = new List<string>(8);
-        var content = 0;
-        var indent = firstIndent;
-
-        foreach (var word in words)
+        if (position >= length)
         {
-            var gap = row.Count == 0 ? 0 : 1;
+            return;
+        }
 
-            if (row.Count == 0 || content + gap + word.Length <= width - indent)
+        var builder = new StringBuilder(Math.Min(text.Length + 8, 256));
+        var indent = firstPrefixWidth ?? firstIndent;
+        builder.Append(firstPrefix ?? SpacesOf(firstIndent));
+
+        var contentWidth = 0;
+        var wordCount = 0;
+
+        while (position < length)
+        {
+            while (position < length && char.IsWhiteSpace(text[position]))
             {
-                row.Add(word);
-                content += gap + word.Length;
+                position++;
             }
-            else
+
+            if (position >= length)
             {
-                lines.Add(new string(' ', indent) + string.Join(' ', row));
-                row = [word];
-                content = word.Length;
+                break;
+            }
+
+            var wordStart = position;
+
+            while (position < length && !char.IsWhiteSpace(text[position]))
+            {
+                position++;
+            }
+
+            var wordLength = position - wordStart;
+
+            if (wordCount > 0 && contentWidth + 1 + wordLength > width - indent)
+            {
+                lines.Add(builder.ToString());
+                builder.Clear();
                 indent = restIndent;
+                builder.Append(SpacesOf(restIndent));
+                contentWidth = 0;
+                wordCount = 0;
             }
+
+            if (wordCount > 0)
+            {
+                builder.Append(' ');
+                contentWidth++;
+            }
+
+            builder.Append(text, wordStart, wordLength);
+            contentWidth += wordLength;
+            wordCount++;
         }
 
-        lines.Add(new string(' ', indent) + string.Join(' ', row));
-        return lines;
+        if (wordCount > 0)
+        {
+            lines.Add(builder.ToString());
+        }
     }
 }

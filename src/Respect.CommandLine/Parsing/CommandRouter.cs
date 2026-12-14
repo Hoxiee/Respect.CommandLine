@@ -150,9 +150,10 @@ public static class CommandRouter
         ArgumentNullException.ThrowIfNull(catalog);
 
         var effective = options ?? ParserOptions.Default;
-        var path = ImmutableArray.CreateBuilder<string>();
-        var remaining = ImmutableArray.CreateBuilder<InputToken>();
-        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+        string? singlePath = null;
+        ImmutableArray<string>.Builder? pathBuilder = null;
+        ImmutableArray<InputToken>.Builder? remainingBuilder = null;
+        ImmutableArray<Diagnostic>.Builder? diagnostics = null;
         var input = tokens.IsDefault ? [] : tokens;
 
         CatalogCommand? current = null;
@@ -174,7 +175,7 @@ public static class CommandRouter
             {
                 // A global option may come before the command it applies to, as in
                 // `app --verbose build`, so options are stepped over rather than stopping the walk.
-                remaining.Add(token);
+                (remainingBuilder ??= ImmutableArray.CreateBuilder<InputToken>(input.Length)).Add(token);
                 index++;
 
                 // Resolved lazily and once per level: a line with no options never builds a
@@ -184,7 +185,7 @@ public static class CommandRouter
                 if (syntax.PendingValueOption(text, effective.AllowAbbreviations) is not null &&
                     index < input.Length)
                 {
-                    remaining.Add(input[index]);
+                    remainingBuilder.Add(input[index]);
                     index++;
                 }
 
@@ -201,7 +202,7 @@ public static class CommandRouter
                 // was resolved, or there is nothing it could belong to.
                 if (current is null)
                 {
-                    diagnostics.Add(new Diagnostic
+                    (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(new Diagnostic
                     {
                         Code = DiagnosticCodes.UnknownCommand,
                         Severity = DiagnosticSeverity.Error,
@@ -213,11 +214,15 @@ public static class CommandRouter
                 }
                 else if (current.FullDescriptor.Arguments.IsEmpty)
                 {
-                    diagnostics.Add(new Diagnostic
+                    var route = pathBuilder is not null
+                        ? string.Join(' ', pathBuilder)
+                        : singlePath ?? current.Descriptor.Name;
+
+                    (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(new Diagnostic
                     {
                         Code = DiagnosticCodes.UnknownCommand,
                         Severity = DiagnosticSeverity.Error,
-                        Message = $"'{text}' is not a {string.Join(' ', path)} command.",
+                        Message = $"'{text}' is not a {route} command.",
                         Target = text,
                         TokenIndex = token.Index,
                         Suggestions = Near(text, ChildNames(current), effective),
@@ -229,23 +234,42 @@ public static class CommandRouter
 
             current = match;
             syntax = null;
-            path.Add(text);
+
+            if (pathBuilder is not null)
+            {
+                pathBuilder.Add(text);
+            }
+            else if (singlePath is null)
+            {
+                singlePath = text;
+            }
+            else
+            {
+                pathBuilder = ImmutableArray.CreateBuilder<string>(4);
+                pathBuilder.Add(singlePath);
+                pathBuilder.Add(text);
+            }
+
             index++;
 
             // Both ways of saying it, because the two are one contract: RCL3004 is owed for a
             // command whose Visibility says so and for one that merely carries a message, as the
             // documentation promises. The router is the single source — it walks the whole route,
             // so it sees intermediate commands too, which the application cannot.
-            var full = current.FullDescriptor;
-            if (full.Visibility == CommandVisibility.Deprecated ||
-                full.DeprecationMessage is { Length: > 0 })
+            var descriptor = current.Descriptor;
+            if (descriptor.Visibility == CommandVisibility.Deprecated ||
+                descriptor.DeprecationMessage is { Length: > 0 })
             {
-                diagnostics.Add(Diagnostic.Warning(
+                var route = pathBuilder is not null
+                    ? string.Join(' ', pathBuilder)
+                    : singlePath ?? descriptor.Name;
+
+                (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(Diagnostic.Warning(
                     DiagnosticCodes.Deprecated,
-                    full.DeprecationMessage is { Length: > 0 } message
-                        ? $"'{string.Join(' ', path)}' is deprecated. {message}"
-                        : $"'{string.Join(' ', path)}' is deprecated.",
-                    full.Name));
+                    descriptor.DeprecationMessage is { Length: > 0 } message
+                        ? $"'{route}' is deprecated. {message}"
+                        : $"'{route}' is deprecated.",
+                    descriptor.Name));
             }
 
             // A leaf ends the walk: everything after it is that command's business, including
@@ -256,12 +280,42 @@ public static class CommandRouter
             }
         }
 
-        for (; index < input.Length; index++)
+        ImmutableArray<InputToken> remaining;
+
+        if (remainingBuilder is null)
         {
-            remaining.Add(input[index]);
+            remaining = index >= input.Length ? [] : input.Slice(index, input.Length - index);
+        }
+        else
+        {
+            for (; index < input.Length; index++)
+            {
+                remainingBuilder.Add(input[index]);
+            }
+
+            remaining = remainingBuilder.Count == 0 ? [] : remainingBuilder.ToImmutable();
         }
 
-        return new RouteResult(current, path.ToImmutable(), remaining.ToImmutable(), diagnostics.ToImmutable());
+        ImmutableArray<string> path;
+
+        if (pathBuilder is not null)
+        {
+            path = pathBuilder.ToImmutable();
+        }
+        else if (singlePath is not null)
+        {
+            path = ImmutableArray.Create(singlePath);
+        }
+        else
+        {
+            path = [];
+        }
+
+        return new RouteResult(
+            current,
+            path,
+            remaining,
+            diagnostics is null ? [] : diagnostics.ToImmutable());
     }
 
     /// <summary>

@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -46,9 +48,21 @@ public sealed class CommandLineApplication
         Summary = "Disable ANSI styling.",
     };
 
+    private static readonly ParserOptions DefaultInjectedParser = ParserOptions.Default with
+    {
+        GlobalOptions = EnabledStandardOptions(StandardOptions.All),
+    };
+
     private readonly ParserOptions _parser;
+    private BindingOptions? _bindingDefaults;
     private readonly object _invokerGate = new();
+    private ConditionalWeakTable<CommandDescriptor, CommandSyntax>? _syntaxCache;
+    private ConditionalWeakTable<CommandDescriptor, CommandSyntax>.CreateValueCallback? _syntaxFactory;
+    private CommandDescriptor? _lastSyntaxDescriptor;
+    private CommandSyntax? _lastSyntax;
     private ImmutableArray<ICommandInvoker> _invokers;
+    private CommandCatalog? _rootSyntaxCatalog;
+    private CommandSyntax? _rootSyntax;
 
     /// <summary>
     /// Creates an application over a registry.
@@ -152,11 +166,15 @@ public sealed class CommandLineApplication
             Report(output, Options.InitialDiagnostics);
         }
 
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationTokenSource? cancellation = null;
+        var token = cancellationToken;
         ConsoleCancelEventHandler? interrupt = null;
 
         if (Options.HandleConsoleCancellation)
         {
+            cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            token = cancellation.Token;
+
             // e.Cancel keeps the process alive long enough for the handler to unwind, which is the
             // difference between exit 130 with a message and a half-written file.
             interrupt = (_, e) =>
@@ -170,7 +188,7 @@ public sealed class CommandLineApplication
 
         try
         {
-            return await RunCoreAsync(arguments, prescan, terminal, output, cancellation.Token)
+            return await RunCoreAsync(arguments, prescan, terminal, output, token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -206,6 +224,8 @@ public sealed class CommandLineApplication
             {
                 Console.CancelKeyPress -= interrupt;
             }
+
+            cancellation?.Dispose();
         }
     }
 
@@ -243,7 +263,7 @@ public sealed class CommandLineApplication
         var route = CommandRouter.Route(catalog, arguments, _parser);
         CommandDescriptor? descriptor = null;
         var syntax = route.IsResolved
-            ? CommandSyntax.Create(descriptor = route.Command!.ToDescriptor(), _parser)
+            ? GetSyntax(descriptor = route.Command!.ToDescriptor())
             : RootSyntax(catalog);
         var flags = ResolveStandardFlags(prescan, syntax);
 
@@ -388,13 +408,11 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
         }
 
-        var binding = ValueBinder.Bind(parse, new BindingOptions
-        {
-            Converters = Options.Converters,
-            ConfigurationSources = Options.ConfigurationSources,
-            CommandPath = route.Path,
-            EnvironmentVariableReader = Options.EnvironmentVariableReader,
-        });
+        var binding = ValueBinder.Bind(
+            parse,
+            Options.ConfigurationSources.IsEmpty
+                ? BindingDefaults()
+                : BindingDefaults().WithCommandPath(route.Path));
 
         Report(output, binding.Diagnostics);
 
@@ -430,6 +448,13 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.Failure);
         }
 
+        var rawArguments = new string[arguments.Count];
+
+        for (var index = 0; index < rawArguments.Length; index++)
+        {
+            rawArguments[index] = arguments[index];
+        }
+
         var context = new CommandContext
         {
             Descriptor = descriptor,
@@ -437,7 +462,7 @@ public sealed class CommandLineApplication
             Values = binding.Values,
             Output = output,
             Services = Options.Services,
-            RawArguments = [.. arguments],
+            RawArguments = ImmutableCollectionsMarshal.AsImmutableArray(rawArguments),
         };
 
         var result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
@@ -464,25 +489,85 @@ public sealed class CommandLineApplication
             return parser;
         }
 
-        var globals = parser.GlobalOptions;
-        var merged = globals.ToBuilder();
-
-        foreach (var injected in EnabledStandardOptions(enabled))
+        if (ReferenceEquals(parser, ParserOptions.Default) && enabled == StandardOptions.All)
         {
-            var current = parser with { GlobalOptions = merged.ToImmutable() };
-            var probe = CommandSyntax.Create(new CommandDescriptor
-            {
-                Id = new CommandId("respect.standard-options"),
-                Name = "standard-options",
-            }, current);
+            return DefaultInjectedParser;
+        }
 
-            if (probe.ResolveLong(injected.Name, allowAbbreviation: false).Option is null)
+        var globals = parser.GlobalOptions;
+        ImmutableArray<OptionDescriptor>.Builder? merged = null;
+        var enabledOptions = EnabledStandardOptions(enabled);
+
+        foreach (var injected in enabledOptions)
+        {
+            var taken = merged is null
+                ? HasLongForm(globals, injected.Name)
+                : HasLongForm(merged, injected.Name);
+
+            if (taken)
             {
-                merged.Add(injected);
+                continue;
+            }
+
+            merged ??= globals.ToBuilder();
+            merged.Add(injected);
+        }
+
+        return merged is null ? parser : parser with { GlobalOptions = merged.ToImmutable() };
+    }
+
+    private static bool HasLongForm(ImmutableArray<OptionDescriptor> globals, string name)
+    {
+        foreach (var option in globals)
+        {
+            if (string.Equals(option.Name, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            foreach (var alias in option.Aliases)
+            {
+                if (string.Equals(alias, name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            if (option.SupportsNegation &&
+                string.Equals(option.GetNegatedName(), name, StringComparison.Ordinal))
+            {
+                return true;
             }
         }
 
-        return parser with { GlobalOptions = merged.ToImmutable() };
+        return false;
+    }
+
+    private static bool HasLongForm(ImmutableArray<OptionDescriptor>.Builder globals, string name)
+    {
+        foreach (var option in globals)
+        {
+            if (string.Equals(option.Name, name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            foreach (var alias in option.Aliases)
+            {
+                if (string.Equals(alias, name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            if (option.SupportsNegation &&
+                string.Equals(option.GetNegatedName(), name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static ImmutableArray<OptionDescriptor> EnabledStandardOptions(StandardOptions enabled)
@@ -734,8 +819,74 @@ public sealed class CommandLineApplication
         return null;
     }
 
+    private CommandSyntax GetSyntax(CommandDescriptor descriptor)
+    {
+        if (ReferenceEquals(_lastSyntaxDescriptor, descriptor) && _lastSyntax is { } cached)
+        {
+            return cached;
+        }
+
+        if (_syntaxCache is null)
+        {
+            if (_lastSyntax is null)
+            {
+                var first = CreateSyntax(descriptor);
+                _lastSyntaxDescriptor = descriptor;
+                _lastSyntax = first;
+                return first;
+            }
+
+            var previous = _lastSyntax;
+            var previousDescriptor = _lastSyntaxDescriptor!;
+            var cache = new ConditionalWeakTable<CommandDescriptor, CommandSyntax>();
+            cache.GetValue(previousDescriptor, _ => previous);
+            _syntaxFactory = CreateSyntax;
+            Volatile.Write(ref _syntaxCache, cache);
+        }
+
+        var existing = Volatile.Read(ref _syntaxCache)!;
+        var syntax = existing.GetValue(descriptor, _syntaxFactory!);
+        _lastSyntaxDescriptor = descriptor;
+        _lastSyntax = syntax;
+        return syntax;
+    }
+
+    private CommandSyntax CreateSyntax(CommandDescriptor descriptor)
+        => CommandSyntax.Create(descriptor, _parser);
+
+    private BindingOptions BindingDefaults()
+    {
+        if (_bindingDefaults is not null)
+        {
+            return _bindingDefaults;
+        }
+
+        if (Options.ConfigurationSources.IsEmpty
+            && ReferenceEquals(Options.Converters, ValueConverterRegistry.Default)
+            && Options.EnvironmentVariableReader == BindingOptions.DefaultEnvironmentVariableReader)
+        {
+            _bindingDefaults = ValueBinder.DefaultBindingOptions;
+            return _bindingDefaults;
+        }
+
+        _bindingDefaults = new BindingOptions
+        {
+            Converters = Options.Converters,
+            ConfigurationSources = Options.ConfigurationSources,
+            EnvironmentVariableReader = Options.EnvironmentVariableReader,
+        };
+
+        return _bindingDefaults;
+    }
+
     private CommandSyntax RootSyntax(CommandCatalog catalog)
     {
+        if (ReferenceEquals(Volatile.Read(ref _rootSyntaxCatalog), catalog)
+            && Volatile.Read(ref _rootSyntax) is { } cached)
+        {
+            return cached;
+        }
+
         var root = new CommandDescriptor
         {
             Id = Options.RootCommandId,
@@ -745,7 +896,10 @@ public sealed class CommandLineApplication
             Subcommands = catalog.ToDescriptors(),
         };
 
-        return CommandSyntax.Create(root, _parser);
+        var syntax = CommandSyntax.Create(root, _parser);
+        Volatile.Write(ref _rootSyntax, syntax);
+        Volatile.Write(ref _rootSyntaxCatalog, catalog);
+        return syntax;
     }
 
     private HelpRequest RootRequest(CommandCatalog catalog, CommandSyntax syntax)
@@ -798,7 +952,7 @@ public sealed class CommandLineApplication
             return;
         }
 
-        var model = HelpModel.For(request);
+        var model = HelpModel.ForUsage(request);
         var render = Options.Help.Resolve(output.Width, output.SupportsColor);
         var theme = render.Theme;
         var colon = render.HeadingsEndWithColon;
@@ -851,15 +1005,22 @@ public sealed class CommandLineApplication
         CommandId? commandId,
         int exitCode)
     {
-        output.WriteEnvelope(new OutputEnvelope
+        if (output.IsMachineReadable)
         {
-            Command = path.IsDefaultOrEmpty ? null : string.Join(' ', path),
-            CommandId = commandId,
-            Status = OutputEnvelope.StatusFor(exitCode),
-            ExitCode = exitCode,
-            Data = output.Data,
-            Diagnostics = output.Diagnostics,
-        });
+            output.WriteEnvelope(new OutputEnvelope
+            {
+                Command = path.IsDefaultOrEmpty ? null : string.Join(' ', path),
+                CommandId = commandId,
+                Status = OutputEnvelope.StatusFor(exitCode),
+                ExitCode = exitCode,
+                Data = output.Data,
+                Diagnostics = output.Diagnostics,
+            });
+        }
+        else
+        {
+            output.Flush();
+        }
 
         return exitCode;
     }

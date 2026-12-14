@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Respect.CommandLine.ProcessBenchmarks</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../Cli.Respect/Cli.Respect.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Cli.SystemCommandLine/Cli.SystemCommandLine.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Cli.Spectre/Cli.Spectre.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+</Project>

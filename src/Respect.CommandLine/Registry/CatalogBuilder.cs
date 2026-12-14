@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 
@@ -44,17 +45,30 @@ internal sealed class CatalogBuilder
     /// </remarks>
     private const int MaxCommands = 10_000;
 
-    private readonly ImmutableArray<Diagnostic>.Builder _diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-    private readonly Dictionary<CommandId, Node> _byId = [];
-    private readonly Scope _root = new([]);
+    private readonly ImmutableArray<Diagnostic>.Builder _diagnostics;
+    private readonly Dictionary<CommandId, Node> _byId;
+    private readonly Scope _root;
     private readonly ConflictPolicy _policy;
+    private readonly CommandCatalog? _previous;
+    private readonly IReadOnlyList<DescriptorValidationResult>? _validations;
     private int _placed;
     private bool _reportedFull;
+    private bool _anyShadowed;
 
-    private CatalogBuilder(ConflictPolicy policy, IReadOnlyList<Diagnostic> providerFailures)
+    private CatalogBuilder(
+        ConflictPolicy policy,
+        IReadOnlyList<Diagnostic> providerFailures,
+        int expected,
+        CommandCatalog? previous,
+        IReadOnlyList<DescriptorValidationResult>? validations)
     {
         _policy = policy;
+        _diagnostics = ImmutableArray.CreateBuilder<Diagnostic>(providerFailures.Count + 4);
         _diagnostics.AddRange(providerFailures);
+        _byId = new Dictionary<CommandId, Node>(expected);
+        _root = new Scope([], expected);
+        _previous = previous;
+        _validations = validations;
     }
 
     /// <summary>
@@ -68,13 +82,25 @@ internal sealed class CatalogBuilder
     /// seeded ahead of everything the contributions produce, because they explain commands the
     /// user cannot see rather than a contribution that was dropped.
     /// </param>
+    /// <param name="previous">
+    /// The last catalog built by the same registry, or <see langword="null"/>. Subtrees whose
+    /// declaration and routing facts are unchanged are reused from it.
+    /// </param>
+    /// <param name="validations">
+    /// Already-computed validation results aligned with the leading entries of
+    /// <paramref name="contributions"/>, or <see langword="null"/> when every contribution must be
+    /// validated here. Provider contributions are always validated here.
+    /// </param>
     /// <returns>The catalog. Never <see langword="null"/>, and never partially built.</returns>
     internal static CommandCatalog Build(
         IReadOnlyList<CommandContribution> contributions,
         ConflictPolicy policy,
         long version,
-        IReadOnlyList<Diagnostic> providerFailures)
-        => new CatalogBuilder(policy, providerFailures).Run(contributions, version);
+        IReadOnlyList<Diagnostic> providerFailures,
+        CommandCatalog? previous = null,
+        IReadOnlyList<DescriptorValidationResult>? validations = null)
+        => new CatalogBuilder(policy, providerFailures, contributions.Count, previous, validations)
+            .Run(contributions, version);
 
     private CommandCatalog Run(IReadOnlyList<CommandContribution> contributions, long version)
     {
@@ -85,7 +111,7 @@ internal sealed class CatalogBuilder
         // "build wasm" can be registered before the plugin that adds "build".
         while (pending.Count > 0)
         {
-            var deferred = new List<CommandContribution>();
+            List<CommandContribution>? deferred = null;
 
             foreach (var contribution in pending)
             {
@@ -101,14 +127,21 @@ internal sealed class CatalogBuilder
                 }
                 else
                 {
-                    deferred.Add(contribution);
+                    (deferred ??= new List<CommandContribution>()).Add(contribution);
                 }
+            }
+
+            if (deferred is null)
+            {
+                pending = Array.Empty<CommandContribution>();
+                break;
             }
 
             // A round that placed nothing will place nothing next time either: what is left is
             // waiting on a parent nobody contributes.
             if (deferred.Count == pending.Count)
             {
+                pending = deferred;
                 break;
             }
 
@@ -131,15 +164,19 @@ internal sealed class CatalogBuilder
     /// Filters the contributions down to the ones that will be placed, resolving duplicate
     /// identifiers.
     /// </summary>
-    private List<CommandContribution> Accepted(IReadOnlyList<CommandContribution> contributions)
+    private IReadOnlyList<CommandContribution> Accepted(IReadOnlyList<CommandContribution> contributions)
     {
-        var accepted = new List<CommandContribution>(contributions.Count);
-        var slots = new Dictionary<CommandId, int>();
+        List<CommandContribution>? accepted = null;
+        var slots = new Dictionary<CommandId, int>(contributions.Count);
+        var acceptedCount = 0;
 
-        foreach (var contribution in contributions)
+        for (var index = 0; index < contributions.Count; index++)
         {
+            var contribution = contributions[index];
+
             if (contribution is null)
             {
+                EnsureAccepted(index);
                 continue;
             }
 
@@ -153,10 +190,13 @@ internal sealed class CatalogBuilder
                     $"A contribution from '{contribution.SourceId}' has no descriptor and was dropped.",
                     contribution.SourceId));
 
+                EnsureAccepted(index);
                 continue;
             }
 
-            var validation = DescriptorValidator.Validate(contribution.Descriptor);
+            var validation = _validations is not null && index < _validations.Count
+                ? _validations[index]
+                : DescriptorValidator.Validate(contribution.Descriptor);
 
             // Warnings travel with the catalog rather than being dropped: a host that wants to
             // show plugin authors what is questionable about their descriptors has nowhere else
@@ -168,6 +208,7 @@ internal sealed class CatalogBuilder
 
             if (!validation.IsValid)
             {
+                EnsureAccepted(index);
                 continue;
             }
 
@@ -175,6 +216,8 @@ internal sealed class CatalogBuilder
 
             if (slots.TryGetValue(id, out var slot))
             {
+                EnsureAccepted(index);
+
                 if (contribution.Replace)
                 {
                     // The replacement takes the original's place in the ordering, so overriding a
@@ -186,7 +229,7 @@ internal sealed class CatalogBuilder
                     {
                         Code = DiagnosticCodes.DuplicateCommandId,
                         Severity = DiagnosticSeverity.Info,
-                        Message = $"Command '{id}' contributed by '{accepted[slot].SourceId}' was " +
+                        Message = $"Command '{id}' contributed by '{accepted![slot].SourceId}' was " +
                             $"replaced by '{contribution.SourceId}'.",
                         Target = id.Value,
                     });
@@ -197,7 +240,7 @@ internal sealed class CatalogBuilder
                 {
                     _diagnostics.Add(Diagnostic.Error(
                         DiagnosticCodes.DuplicateCommandId,
-                        $"Command '{id}' is contributed twice, by '{accepted[slot].SourceId}' and " +
+                        $"Command '{id}' is contributed twice, by '{accepted![slot].SourceId}' and " +
                         $"'{contribution.SourceId}'. Set Replace to override deliberately; the second was dropped.",
                         id.Value));
                 }
@@ -205,11 +248,31 @@ internal sealed class CatalogBuilder
                 continue;
             }
 
-            slots[id] = accepted.Count;
-            accepted.Add(contribution);
+            slots[id] = acceptedCount++;
+            accepted?.Add(contribution);
         }
 
-        return accepted;
+        return accepted ?? contributions;
+
+        void EnsureAccepted(int currentIndex)
+        {
+            if (accepted is not null)
+            {
+                return;
+            }
+
+            accepted = new List<CommandContribution>(contributions.Count);
+
+            // Everything before the first anomaly was valid and unique, so it is exactly the
+            // accepted prefix and already occupies the same slots.
+            for (var prior = 0; prior < currentIndex; prior++)
+            {
+                if (contributions[prior] is not null)
+                {
+                    accepted.Add(contributions[prior]);
+                }
+            }
+        }
     }
 
     private bool TryResolveParent(ImmutableArray<string> parentPath, [NotNullWhen(true)] out Scope? scope)
@@ -225,7 +288,7 @@ internal sealed class CatalogBuilder
         {
             // A null segment is malformed provider data. Reporting it as an unknown parent is
             // better than letting Dictionary.TryGetValue throw and take down every command.
-            if (segment is null || !scope.Keys.TryGetValue(segment, out var parent))
+            if (segment is null || !scope.TryGetKey(segment, out var parent))
             {
                 scope = null;
                 return false;
@@ -294,7 +357,7 @@ internal sealed class CatalogBuilder
             return;
         }
 
-        var node = new Node(descriptor, sourceId, priority, invocationTarget, scope.Path.Add(descriptor.Name));
+        var node = new Node(descriptor, sourceId, priority, invocationTarget, PathFor(scope, descriptor));
 
         if (!Attach(scope, node))
         {
@@ -310,6 +373,35 @@ internal sealed class CatalogBuilder
         }
     }
 
+    private ImmutableArray<string> PathFor(Scope scope, CommandDescriptor descriptor)
+    {
+        if (_previous is not null
+            && _previous.TryGetById(descriptor.Id, out var prior)
+            && prior is not null
+            && !prior.IsShadowed
+            && prior.Path.Length == scope.Path.Length + 1
+            && string.Equals(prior.Path[^1], descriptor.Name, StringComparison.Ordinal))
+        {
+            var same = true;
+
+            for (var index = 0; index < scope.Path.Length; index++)
+            {
+                if (!string.Equals(prior.Path[index], scope.Path[index], StringComparison.Ordinal))
+                {
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same)
+            {
+                return prior.Path;
+            }
+        }
+
+        return scope.Path.Add(descriptor.Name);
+    }
+
     /// <summary>
     /// Adds a node to a scope, resolving every token it wants to answer to.
     /// </summary>
@@ -317,24 +409,24 @@ internal sealed class CatalogBuilder
     private bool Attach(Scope scope, Node node)
     {
         var name = node.Descriptor.Name;
-        var qualified = node.QualifiedName;
+        var keys = scope.GetKeys();
 
-        // Two commands from one source with one name at one path is a mistake in a single
-        // plugin, not a conflict between plugins, and no policy makes it meaningful: the
-        // qualified form that would rescue a loser is already taken by the winner.
-        if (scope.Keys.TryGetValue(qualified, out var twin))
+        if (keys.TryGetValue(name, out var holder))
         {
-            _diagnostics.Add(Diagnostic.Error(
-                DiagnosticCodes.CommandNameConflict,
-                $"'{node.SourceId}' contributes two commands named '{name}' {At(scope)}: " +
-                $"'{twin.Descriptor.Id}' and '{node.Descriptor.Id}'. The second was dropped.",
-                name));
+            // Two commands from one source with one name at one path is a mistake in a single
+            // plugin, not a conflict between plugins, and no policy makes it meaningful: the
+            // qualified form that would rescue a loser is already taken by the winner.
+            if (TryFindSameSourceName(scope, node, holder, out var twin))
+            {
+                _diagnostics.Add(Diagnostic.Error(
+                    DiagnosticCodes.CommandNameConflict,
+                    $"'{node.SourceId}' contributes two commands named '{name}' {At(scope)}: " +
+                    $"'{twin.Descriptor.Id}' and '{node.Descriptor.Id}'. The second was dropped.",
+                    name));
 
-            return false;
-        }
+                return false;
+            }
 
-        if (scope.Keys.TryGetValue(name, out var holder))
-        {
             if (!ResolveNameConflict(scope, node, holder))
             {
                 return false;
@@ -342,20 +434,14 @@ internal sealed class CatalogBuilder
         }
         else
         {
-            scope.Keys[name] = node;
+            keys[name] = node;
         }
-
-        // Registered unconditionally, not only when a command is shadowed. It means the qualified
-        // form of any command is always accepted, so a script that spells one out keeps working
-        // when the conflict that made it necessary is resolved — and it guarantees that a command
-        // shadowed later still has a way to be reached.
-        scope.Keys[qualified] = node;
 
         foreach (var alias in node.Descriptor.Aliases)
         {
-            if (!scope.Keys.TryGetValue(alias, out var aliasHolder))
+            if (!keys.TryGetValue(alias, out var aliasHolder))
             {
-                scope.Keys[alias] = node;
+                keys[alias] = node;
                 continue;
             }
 
@@ -373,8 +459,38 @@ internal sealed class CatalogBuilder
                 alias));
         }
 
-        scope.Children.Add(node);
+        scope.GetChildren().Add(node);
         return true;
+    }
+
+    private static bool TryFindSameSourceName(
+        Scope scope,
+        Node node,
+        Node holder,
+        out Node twin)
+    {
+        if (string.Equals(holder.SourceId, node.SourceId, StringComparison.Ordinal)
+            && string.Equals(holder.Descriptor.Name, node.Descriptor.Name, StringComparison.Ordinal))
+        {
+            twin = holder;
+            return true;
+        }
+
+        if (scope.ChildrenOrNull is { } children)
+        {
+            foreach (var candidate in children)
+            {
+                if (string.Equals(candidate.SourceId, node.SourceId, StringComparison.Ordinal)
+                    && string.Equals(candidate.Descriptor.Name, node.Descriptor.Name, StringComparison.Ordinal))
+                {
+                    twin = candidate;
+                    return true;
+                }
+            }
+        }
+
+        twin = null!;
+        return false;
     }
 
     /// <summary>
@@ -419,10 +535,11 @@ internal sealed class CatalogBuilder
 
                 if (loser == holder)
                 {
-                    scope.Keys[name] = candidate;
+                    scope.GetKeys()[name] = candidate;
                 }
 
                 loser.IsShadowed = true;
+                _anyShadowed = true;
 
                 _diagnostics.Add(Diagnostic.Warning(
                     DiagnosticCodes.CommandNameConflict,
@@ -437,55 +554,72 @@ internal sealed class CatalogBuilder
 
     private CommandCatalog Freeze(long version)
     {
-        var frozen = new Dictionary<Node, CatalogCommand>();
-        var (roots, rootsByName) = FreezeScope(_root, [], frozen);
+        var (roots, rootsByName) = FreezeScope(_root, [], _previous);
 
-        var byId = ImmutableDictionary.CreateBuilder<CommandId, CatalogCommand>();
-
-        foreach (var (id, node) in _byId)
-        {
-            byId.Add(id, frozen[node]);
-        }
-
-        return new CommandCatalog(version, roots, rootsByName, byId.ToImmutable(), _diagnostics.ToImmutable());
+        return new CommandCatalog(
+            version, roots, rootsByName, _byId.Count, _diagnostics.ToImmutable(), _anyShadowed);
     }
 
-    private static (ImmutableArray<CatalogCommand> Children, ImmutableDictionary<string, CatalogCommand> ByName) FreezeScope(
+    private static (ImmutableArray<CatalogCommand> Children, FrozenDictionary<string, CatalogCommand> ByName) FreezeScope(
         Scope scope,
         ImmutableArray<string> path,
-        Dictionary<Node, CatalogCommand> frozen)
+        CommandCatalog? previous)
     {
-        var children = ImmutableArray.CreateBuilder<CatalogCommand>(scope.Children.Count);
-
-        foreach (var child in scope.Children)
+        if (!scope.HasChildren)
         {
-            var command = FreezeNode(child, path, frozen);
-            frozen[child] = command;
+            return (ImmutableArray<CatalogCommand>.Empty, CatalogCommand.EmptyChildrenByName);
+        }
+
+        var childNodes = scope.ChildrenOrNull!;
+        var children = ImmutableArray.CreateBuilder<CatalogCommand>(childNodes.Count);
+
+        foreach (var child in childNodes)
+        {
+            var command = FreezeNode(child, path, previous);
+            child.Frozen = command;
             children.Add(command);
         }
 
-        var byName = ImmutableDictionary.CreateBuilder<string, CatalogCommand>(StringComparer.Ordinal);
+        var byName = scope.KeysOrNull!.ToFrozenDictionary(
+            static entry => entry.Key,
+            static entry => entry.Value.Frozen!,
+            StringComparer.Ordinal);
 
-        foreach (var (key, target) in scope.Keys)
-        {
-            byName.Add(key, frozen[target]);
-        }
-
-        return (children.ToImmutable(), byName.ToImmutable());
+        return (children.Count == children.Capacity ? children.MoveToImmutable() : children.ToImmutable(), byName);
     }
 
     private static CatalogCommand FreezeNode(
         Node node,
         ImmutableArray<string> parentPath,
-        Dictionary<Node, CatalogCommand> frozen)
+        CommandCatalog? previous)
     {
         // The route is built here rather than while placing, because shadowing is not settled until
         // every contribution has been seen: a command placed first can lose its name to one
         // registered later, and the route it is reached by changes with it — as does the route of
         // everything underneath it, which is why the resolved path is threaded down rather than
         // patched afterwards.
-        var path = parentPath.Add(node.IsShadowed ? node.QualifiedName : node.Descriptor.Name);
-        var (children, byName) = FreezeScope(node.Scope, path, frozen);
+        var path = ResolvePath(node, parentPath);
+        var (children, byName) = node.ScopeOrNull is { } childScope
+            ? FreezeScope(childScope, path, previous)
+            : (ImmutableArray<CatalogCommand>.Empty, CatalogCommand.EmptyChildrenByName);
+
+        // A registry rebuild after one new command otherwise allocates a node for every command
+        // that did not change. Reusing an old node is safe only when its declaration is the same
+        // object and every fact that can affect routing matches; anything else falls back to a new
+        // node, so conflict and shadowing behaviour is unchanged.
+        if (previous is not null
+            && previous.TryGetById(node.Descriptor.Id, out var prior)
+            && prior is not null
+            && ReferenceEquals(prior.Descriptor, node.Descriptor)
+            && string.Equals(prior.SourceId, node.SourceId, StringComparison.Ordinal)
+            && prior.Priority == node.Priority
+            && string.Equals(prior.InvocationTarget, node.InvocationTarget, StringComparison.Ordinal)
+            && prior.IsShadowed == node.IsShadowed
+            && prior.Path.AsSpan().SequenceEqual(path.AsSpan())
+            && SameChildren(prior.Children, children))
+        {
+            return prior;
+        }
 
         return new CatalogCommand(
             node.Descriptor,
@@ -496,6 +630,59 @@ internal sealed class CatalogBuilder
             node.IsShadowed,
             children,
             byName);
+    }
+
+    private static bool SameChildren(
+        ImmutableArray<CatalogCommand> previous,
+        ImmutableArray<CatalogCommand> current)
+    {
+        if (previous.Length != current.Length)
+        {
+            return false;
+        }
+
+        for (var index = 0; index < current.Length; index++)
+        {
+            if (!ReferenceEquals(previous[index], current[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static ImmutableArray<string> ResolvePath(Node node, ImmutableArray<string> parentPath)
+    {
+        if (node.IsShadowed)
+        {
+            return parentPath.Add(node.QualifiedName);
+        }
+
+        // A command that kept its name under an ancestry that kept theirs has exactly the path it
+        // was placed at. Reusing that array avoids one allocation per ordinary node per build.
+        var existing = node.Path;
+
+        if (existing.Length == parentPath.Length + 1)
+        {
+            var same = true;
+
+            for (var index = 0; index < parentPath.Length; index++)
+            {
+                if (!string.Equals(existing[index], parentPath[index], StringComparison.Ordinal))
+                {
+                    same = false;
+                    break;
+                }
+            }
+
+            if (same)
+            {
+                return existing;
+            }
+        }
+
+        return parentPath.Add(node.Descriptor.Name);
     }
 
     /// <summary>
@@ -512,27 +699,62 @@ internal sealed class CatalogBuilder
     private static string At(Scope scope)
         => scope.Path.IsEmpty ? "at the top level" : $"under '{string.Join(' ', scope.Path)}'";
 
-    private static string Describe(Node node) => string.Join(' ', node.Scope.Path);
+    private static string Describe(Node node) => string.Join(' ', node.Path);
 
     /// <summary>
     /// A place children can be attached: either the root of the tree or a command.
     /// </summary>
-    private sealed class Scope(ImmutableArray<string> path)
+    /// <remarks>
+    /// The child list and lookup table are materialized on first use; most commands in a wide
+    /// catalog are leaves, and giving each of them an empty list and dictionary is pure overhead.
+    /// </remarks>
+    private sealed class Scope(ImmutableArray<string> path, int capacity = 0)
     {
+        private List<Node>? _children;
+        private Dictionary<string, Node>? _keys;
+
         /// <summary>Gets the declared route to this scope, used in diagnostics and for child routes.</summary>
         public ImmutableArray<string> Path { get; } = path;
 
-        /// <summary>Gets the children, in the order they were placed.</summary>
-        public List<Node> Children { get; } = [];
+        public bool HasChildren => _children is { Count: > 0 };
 
-        /// <summary>
-        /// Gets every token that resolves to a child: names, aliases, and qualified names.
-        /// </summary>
-        /// <remarks>
-        /// Several keys map to one child, and a child that lost its name keeps the others. Only
-        /// children present in <see cref="Children"/> are ever targets.
-        /// </remarks>
-        public Dictionary<string, Node> Keys { get; } = new(StringComparer.Ordinal);
+        public List<Node>? ChildrenOrNull => _children;
+
+        public Dictionary<string, Node>? KeysOrNull => _keys;
+
+        public List<Node> GetChildren() => _children ??= new List<Node>(capacity);
+
+        public Dictionary<string, Node> GetKeys()
+            => _keys ??= new Dictionary<string, Node>(capacity, StringComparer.Ordinal);
+
+        public bool TryGetKey(string name, [NotNullWhen(true)] out Node? node)
+        {
+            if (_keys is not null && _keys.TryGetValue(name, out node))
+            {
+                return true;
+            }
+
+            var colon = name.LastIndexOf(':');
+
+            if (colon > 0 && colon < name.Length - 1 && _children is not null)
+            {
+                var source = name.AsSpan(0, colon);
+                var plain = name.AsSpan(colon + 1);
+
+                foreach (var child in _children)
+                {
+                    if (child.SourceId.AsSpan().SequenceEqual(source)
+                        && child.Descriptor.Name.AsSpan().SequenceEqual(plain))
+                    {
+                        node = child;
+                        return true;
+                    }
+                }
+            }
+
+            node = null;
+            return false;
+        }
     }
 
     /// <summary>
@@ -550,6 +772,8 @@ internal sealed class CatalogBuilder
         string invocationTarget,
         ImmutableArray<string> path)
     {
+        private Scope? _scope;
+
         public CommandDescriptor Descriptor { get; } = descriptor;
 
         public string SourceId { get; } = sourceId;
@@ -558,7 +782,13 @@ internal sealed class CatalogBuilder
 
         public string InvocationTarget { get; } = invocationTarget;
 
-        public Scope Scope { get; } = new(path);
+        public ImmutableArray<string> Path { get; } = path;
+
+        public Scope Scope => _scope ??= new Scope(Path, Descriptor.Subcommands.Length);
+
+        public Scope? ScopeOrNull => _scope;
+
+        public CatalogCommand? Frozen { get; set; }
 
         public bool IsShadowed { get; set; }
 

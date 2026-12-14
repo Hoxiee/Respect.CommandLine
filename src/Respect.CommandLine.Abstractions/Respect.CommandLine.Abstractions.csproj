@@ -7,4 +7,8 @@
     <PackageTags>cli;command-line;dotnet;command-model;contracts;posix;gnu;plugins;declarative</PackageTags>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Respect.CommandLine" />
+  </ItemGroup>
+
 </Project>

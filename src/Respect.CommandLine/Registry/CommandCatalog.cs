@@ -1,6 +1,48 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 
 namespace Respect.CommandLine;
+
+/// <summary>
+/// The lazy shape of a snapshot-backed catalog node: it can answer routing lookups without
+/// materializing every sibling, and deserialize its full descriptor only when a command is reached.
+/// </summary>
+internal abstract class LazyCatalogCommand
+{
+    public abstract bool HasChildren(CatalogCommand command);
+
+    public abstract bool TryGetChild(CatalogCommand command, string name, out CatalogCommand? child);
+
+    public abstract ImmutableArray<CatalogCommand> GetChildren(CatalogCommand command);
+
+    public abstract CommandDescriptor GetFullDescriptor(CatalogCommand command);
+}
+
+/// <summary>
+/// The lazy shape of a snapshot-backed root scope.
+/// </summary>
+internal abstract class LazyCatalogRoots
+{
+    public abstract ImmutableArray<CatalogCommand> GetRoots();
+
+    public abstract bool TryGetRoot(string name, out CatalogCommand? command);
+
+    /// <summary>
+    /// Lists the root candidates without materializing a <see cref="CatalogCommand"/> per root.
+    /// </summary>
+    /// <remarks>
+    /// A snapshot root listing is the hot path for every empty prompt. Most roots are never routed,
+    /// so their full node, path, and descriptor projection is not needed just to print a menu.
+    /// </remarks>
+    public virtual bool TryListCompletion(
+        string prefix,
+        bool includeHidden,
+        out ImmutableArray<CompletionItem> items)
+    {
+        items = [];
+        return false;
+    }
+}
 
 /// <summary>
 /// A command as it sits in a resolved catalog: what was declared, where it ended up, and who
@@ -22,10 +64,12 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed class CatalogCommand
 {
-    private readonly ImmutableDictionary<string, CatalogCommand> _childrenByName;
+    internal static readonly FrozenDictionary<string, CatalogCommand> EmptyChildrenByName =
+        FrozenDictionary<string, CatalogCommand>.Empty;
+
     private readonly ImmutableArray<CatalogCommand> _children;
-    private readonly Lazy<(ImmutableArray<CatalogCommand> Children, ImmutableDictionary<string, CatalogCommand> ByName)>? _lazyChildren;
-    private readonly Lazy<CommandDescriptor>? _lazyDescriptor;
+    private readonly FrozenDictionary<string, CatalogCommand>? _childrenByName;
+    private readonly LazyCatalogCommand? _lazy;
 
     internal CatalogCommand(
         CommandDescriptor descriptor,
@@ -35,7 +79,7 @@ public sealed class CatalogCommand
         string invocationTarget,
         bool isShadowed,
         ImmutableArray<CatalogCommand> children,
-        ImmutableDictionary<string, CatalogCommand> childrenByName)
+        FrozenDictionary<string, CatalogCommand> childrenByName)
     {
         Descriptor = descriptor;
         Path = path;
@@ -60,8 +104,7 @@ public sealed class CatalogCommand
         ImmutableArray<string> path,
         string sourceId,
         bool isShadowed,
-        Func<(ImmutableArray<CatalogCommand> Children, ImmutableDictionary<string, CatalogCommand> ByName)>? children,
-        Func<CommandDescriptor> fullDescriptor)
+        LazyCatalogCommand lazy)
         : this(
             descriptor,
             path,
@@ -69,16 +112,10 @@ public sealed class CatalogCommand
             priority: 0,
             invocationTarget: string.Empty,
             isShadowed,
-            children: [],
-            childrenByName: ImmutableDictionary<string, CatalogCommand>.Empty.WithComparers(StringComparer.Ordinal))
+            children: ImmutableArray<CatalogCommand>.Empty,
+            childrenByName: EmptyChildrenByName)
     {
-        _lazyChildren = children is null
-            ? null
-            : new Lazy<(ImmutableArray<CatalogCommand>, ImmutableDictionary<string, CatalogCommand>)>(
-                children, LazyThreadSafetyMode.ExecutionAndPublication);
-
-        _lazyDescriptor = new Lazy<CommandDescriptor>(
-            fullDescriptor, LazyThreadSafetyMode.ExecutionAndPublication);
+        _lazy = lazy;
     }
 
     /// <summary>Gets the declaration, exactly as it was contributed.</summary>
@@ -137,20 +174,23 @@ public sealed class CatalogCommand
     public string AdvertisedName => IsShadowed ? QualifiedName : Descriptor.Name;
 
     /// <summary>Gets the commands mounted under this one, in the order they were contributed.</summary>
-    public ImmutableArray<CatalogCommand> Children => _lazyChildren?.Value.Children ?? _children;
+    public ImmutableArray<CatalogCommand> Children
+        => _lazy is { } lazy ? lazy.GetChildren(this) : _children;
 
-    internal ImmutableDictionary<string, CatalogCommand> ChildrenByName
-        => _lazyChildren?.Value.ByName ?? _childrenByName;
+    internal FrozenDictionary<string, CatalogCommand> ChildrenByName
+        => _childrenByName ?? throw new InvalidOperationException(
+            "A snapshot-backed command does not expose a materialized child lookup table.");
 
     /// <summary>Gets the complete declaration, materialising a snapshot node on first use.</summary>
     /// <remarks>
     /// For an ordinary catalog this is <see cref="Descriptor"/>. A snapshot node starts with the
     /// fields a listing needs; the options and arguments are read only when the node is routed.
     /// </remarks>
-    internal CommandDescriptor FullDescriptor => _lazyDescriptor?.Value ?? Descriptor;
+    internal CommandDescriptor FullDescriptor
+        => _lazy is { } lazy ? lazy.GetFullDescriptor(this) : Descriptor;
 
     /// <summary>Gets a value indicating whether this command dispatches to subcommands.</summary>
-    public bool HasChildren => !Children.IsEmpty;
+    public bool HasChildren => _lazy is { } lazy ? lazy.HasChildren(this) : !_children.IsEmpty;
 
     /// <summary>
     /// Finds the child a token resolves to.
@@ -166,7 +206,57 @@ public sealed class CatalogCommand
             return false;
         }
 
-        return ChildrenByName.TryGetValue(name, out child);
+        if (_lazy is { } lazy)
+        {
+            return lazy.TryGetChild(this, name, out child);
+        }
+
+        if (_childrenByName!.TryGetValue(name, out child))
+        {
+            return true;
+        }
+
+        return TryResolveQualified(name, _childrenByName, _children, out child);
+    }
+
+    internal static bool TryResolveQualified(
+        string name,
+        FrozenDictionary<string, CatalogCommand> byName,
+        ImmutableArray<CatalogCommand> commands,
+        out CatalogCommand? command)
+    {
+        command = null;
+        var colon = name.LastIndexOf(':');
+
+        if (colon <= 0 || colon >= name.Length - 1)
+        {
+            return false;
+        }
+
+        var source = name.AsSpan(0, colon);
+        var plain = name.AsSpan(colon + 1);
+        var plainName = name[(colon + 1)..];
+
+        if (byName.TryGetValue(plainName, out var candidate)
+            && candidate.SourceId.AsSpan().SequenceEqual(source)
+            && candidate.Descriptor.Name.AsSpan().SequenceEqual(plain))
+        {
+            command = candidate;
+            return true;
+        }
+
+        foreach (var candidate2 in commands)
+        {
+            if (candidate2.IsShadowed
+                && candidate2.SourceId.AsSpan().SequenceEqual(source)
+                && candidate2.Descriptor.Name.AsSpan().SequenceEqual(plain))
+            {
+                command = candidate2;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -206,9 +296,15 @@ public sealed class CatalogCommand
     /// </remarks>
     public CommandDescriptor ToDescriptor()
     {
-        var visible = ImmutableArray.CreateBuilder<CommandDescriptor>(Children.Length);
+        if (!HasChildren && Descriptor.Subcommands.IsEmpty)
+        {
+            return Descriptor;
+        }
 
-        foreach (var child in Children)
+        var children = Children;
+        var visible = ImmutableArray.CreateBuilder<CommandDescriptor>(children.Length);
+
+        foreach (var child in children)
         {
             if (!child.IsShadowed)
             {
@@ -242,21 +338,29 @@ public sealed class CatalogCommand
 /// </remarks>
 public sealed class CommandCatalog
 {
-    private readonly ImmutableDictionary<string, CatalogCommand> _rootsByName;
-    private readonly ImmutableDictionary<CommandId, CatalogCommand> _byId;
+    private readonly ImmutableArray<CatalogCommand> _roots;
+    private readonly FrozenDictionary<string, CatalogCommand>? _rootsByName;
+    private readonly LazyCatalogRoots? _lazyRoots;
+    private FrozenDictionary<CommandId, CatalogCommand>? _byId;
+    private readonly int _count;
+    private ImmutableArray<CommandDescriptor> _descriptorProjection;
+    private int _projectionBuilt;
 
     internal CommandCatalog(
         long version,
         ImmutableArray<CatalogCommand> roots,
-        ImmutableDictionary<string, CatalogCommand> rootsByName,
-        ImmutableDictionary<CommandId, CatalogCommand> byId,
-        ImmutableArray<Diagnostic> diagnostics)
+        FrozenDictionary<string, CatalogCommand> rootsByName,
+        int count,
+        ImmutableArray<Diagnostic> diagnostics,
+        bool hasShadowed = false)
     {
         Version = version;
-        Roots = roots;
+        _roots = roots;
         _rootsByName = rootsByName;
-        _byId = byId;
+        _byId = roots.IsEmpty ? FrozenDictionary<CommandId, CatalogCommand>.Empty : null;
+        _count = count;
         Diagnostics = diagnostics;
+        HasShadowed = hasShadowed;
 
         foreach (var diagnostic in diagnostics)
         {
@@ -268,12 +372,22 @@ public sealed class CommandCatalog
         }
     }
 
+    internal CommandCatalog(long version, LazyCatalogRoots lazyRoots)
+    {
+        Version = version;
+        _roots = [];
+        _lazyRoots = lazyRoots;
+        _byId = FrozenDictionary<CommandId, CatalogCommand>.Empty;
+        _count = 0;
+        Diagnostics = [];
+    }
+
     /// <summary>Gets an empty catalog.</summary>
     public static CommandCatalog Empty { get; } = new(
         version: 0,
         roots: [],
-        rootsByName: ImmutableDictionary<string, CatalogCommand>.Empty.WithComparers(StringComparer.Ordinal),
-        byId: ImmutableDictionary<CommandId, CatalogCommand>.Empty,
+        rootsByName: FrozenDictionary<string, CatalogCommand>.Empty,
+        count: 0,
         diagnostics: []);
 
     /// <summary>
@@ -286,9 +400,26 @@ public sealed class CommandCatalog
     public long Version { get; }
 
     /// <summary>Gets the top-level commands, in the order they were contributed.</summary>
-    public ImmutableArray<CatalogCommand> Roots { get; }
+    public ImmutableArray<CatalogCommand> Roots
+        => _lazyRoots is { } lazy ? lazy.GetRoots() : _roots;
 
-    internal ImmutableDictionary<string, CatalogCommand> RootsByName => _rootsByName;
+    internal FrozenDictionary<string, CatalogCommand> RootsByName
+        => _rootsByName ?? throw new InvalidOperationException(
+            "A snapshot-backed catalog does not expose a materialized root lookup table.");
+
+    internal bool TryListRootCompletion(
+        string prefix,
+        bool includeHidden,
+        out ImmutableArray<CompletionItem> items)
+    {
+        if (_lazyRoots is { } lazyRoots)
+        {
+            return lazyRoots.TryListCompletion(prefix, includeHidden, out items);
+        }
+
+        items = [];
+        return false;
+    }
 
     /// <summary>
     /// Gets everything that went wrong while resolving the tree, in the order discovered.
@@ -302,8 +433,10 @@ public sealed class CommandCatalog
     /// <summary>Gets a value indicating whether any diagnostic is an error.</summary>
     public bool HasErrors { get; }
 
+    internal bool HasShadowed { get; }
+
     /// <summary>Gets the number of commands in the tree, at every depth.</summary>
-    public int Count => _byId.Count;
+    public int Count => _count;
 
     /// <summary>
     /// Finds a top-level command by the token a user typed.
@@ -319,7 +452,17 @@ public sealed class CommandCatalog
             return false;
         }
 
-        return _rootsByName.TryGetValue(name, out command);
+        if (_rootsByName is { } rootsByName)
+        {
+            if (rootsByName.TryGetValue(name, out command))
+            {
+                return true;
+            }
+
+            return CatalogCommand.TryResolveQualified(name, rootsByName, _roots, out command);
+        }
+
+        return _lazyRoots!.TryGetRoot(name, out command);
     }
 
     /// <summary>
@@ -333,7 +476,43 @@ public sealed class CommandCatalog
     /// that renaming a command to resolve a collision cannot change which code runs.
     /// </remarks>
     public bool TryGetById(CommandId id, out CatalogCommand? command)
-        => _byId.TryGetValue(id, out command);
+    {
+        var byId = Volatile.Read(ref _byId);
+
+        if (byId is null)
+        {
+            var built = BuildById();
+            byId = Interlocked.CompareExchange(ref _byId, built, null) ?? built;
+        }
+
+        return byId.TryGetValue(id, out command);
+    }
+
+    private FrozenDictionary<CommandId, CatalogCommand> BuildById()
+    {
+        var map = new Dictionary<CommandId, CatalogCommand>(_count);
+
+        Add(_roots);
+
+        return FrozenDictionary.ToFrozenDictionary(
+            map,
+            static entry => entry.Key,
+            static entry => entry.Value,
+            EqualityComparer<CommandId>.Default);
+
+        void Add(ImmutableArray<CatalogCommand> commands)
+        {
+            foreach (var command in commands)
+            {
+                map[command.Id] = command;
+
+                if (command.HasChildren)
+                {
+                    Add(command.Children);
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Walks a route of tokens from the root.
@@ -393,9 +572,23 @@ public sealed class CommandCatalog
     /// </remarks>
     public ImmutableArray<CommandDescriptor> ToDescriptors()
     {
-        var descriptors = ImmutableArray.CreateBuilder<CommandDescriptor>(Roots.Length);
+        if (Volatile.Read(ref _projectionBuilt) != 0)
+        {
+            return _descriptorProjection;
+        }
 
-        foreach (var root in Roots)
+        var roots = Roots;
+
+        if (roots.IsEmpty)
+        {
+            _descriptorProjection = ImmutableArray<CommandDescriptor>.Empty;
+            Volatile.Write(ref _projectionBuilt, 1);
+            return _descriptorProjection;
+        }
+
+        var descriptors = ImmutableArray.CreateBuilder<CommandDescriptor>(roots.Length);
+
+        foreach (var root in roots)
         {
             if (!root.IsShadowed)
             {
@@ -403,6 +596,9 @@ public sealed class CommandCatalog
             }
         }
 
-        return descriptors.ToImmutable();
+        var built = descriptors.ToImmutable();
+        _descriptorProjection = built;
+        Volatile.Write(ref _projectionBuilt, 1);
+        return built;
     }
 }

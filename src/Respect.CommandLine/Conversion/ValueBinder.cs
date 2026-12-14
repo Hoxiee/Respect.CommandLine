@@ -39,6 +39,9 @@ public sealed class BindingOptions
         init => _commandPath = value.IsDefault ? [] : value;
     }
 
+    internal static Func<string, string?> DefaultEnvironmentVariableReader { get; } =
+        Environment.GetEnvironmentVariable;
+
     /// <summary>
     /// Gets how an environment variable is read.
     /// </summary>
@@ -47,7 +50,17 @@ public sealed class BindingOptions
     /// one it runs in. A host that wants no environment lookups at all supplies
     /// <c>static _ =&gt; null</c> rather than needing a flag for it.
     /// </remarks>
-    public Func<string, string?> EnvironmentVariableReader { get; init; } = Environment.GetEnvironmentVariable;
+    public Func<string, string?> EnvironmentVariableReader { get; init; } =
+        DefaultEnvironmentVariableReader;
+
+    internal BindingOptions WithCommandPath(ImmutableArray<string> commandPath)
+        => new()
+        {
+            Converters = Converters,
+            ConfigurationSources = ConfigurationSources,
+            CommandPath = commandPath,
+            EnvironmentVariableReader = EnvironmentVariableReader,
+        };
 }
 
 /// <summary>
@@ -59,7 +72,15 @@ public sealed class BindingResult
     {
         Values = values;
         Diagnostics = diagnostics;
-        HasErrors = diagnostics.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic.Severity == DiagnosticSeverity.Error)
+            {
+                HasErrors = true;
+                break;
+            }
+        }
     }
 
     /// <summary>Gets the bound values.</summary>
@@ -106,6 +127,8 @@ public sealed class BindingResult
 /// </remarks>
 public static class ValueBinder
 {
+    internal static BindingOptions DefaultBindingOptions { get; } = new();
+
     /// <summary>
     /// Binds the values of one parsed command line.
     /// </summary>
@@ -117,19 +140,18 @@ public static class ValueBinder
     {
         ArgumentNullException.ThrowIfNull(parse);
 
-        return new Binder(parse, options ?? new BindingOptions()).Run();
+        return new Binder(parse, options ?? DefaultBindingOptions).Run();
     }
 
     /// <summary>
     /// One binding pass. Exists so that the state a pass needs is not threaded through
     /// half a dozen static methods.
     /// </summary>
-    private sealed class Binder
+    private ref struct Binder
     {
-        private readonly ImmutableArray<Diagnostic>.Builder _diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        private readonly Dictionary<string, BoundValue> _byName = new(StringComparer.Ordinal);
-        private readonly List<BoundValue> _bound = [];
-        private readonly List<OptionDescriptor> _options;
+        private ImmutableArray<Diagnostic>.Builder? _diagnostics;
+        private readonly List<BoundValue> _bound;
+        private readonly ImmutableArray<OptionDescriptor> _options;
         private readonly BindingOptions _settings;
         private readonly ParseResult _parse;
 
@@ -138,6 +160,7 @@ public static class ValueBinder
             _parse = parse;
             _settings = settings;
             _options = EffectiveOptions(parse.Syntax);
+            _bound = new List<BoundValue>(_options.Length + parse.Syntax.Arguments.Length);
         }
 
         internal BindingResult Run()
@@ -160,9 +183,22 @@ public static class ValueBinder
                 ValidateOption(option);
             }
 
-            var values = new BoundValues([.. _bound], _parse.UnparsedTokens);
+            var values = new BoundValues(_bound, _parse.UnparsedTokens);
 
-            return new BindingResult(values, _diagnostics.ToImmutable());
+            return new BindingResult(values, _diagnostics?.ToImmutable() ?? []);
+        }
+
+        private bool HasBound(string name)
+        {
+            foreach (var bound in _bound)
+            {
+                if (string.Equals(bound.Name, name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -171,28 +207,64 @@ public static class ValueBinder
         /// </summary>
         /// <param name="syntax">The command's syntax.</param>
         /// <returns>The effective options.</returns>
-        private static List<OptionDescriptor> EffectiveOptions(CommandSyntax syntax)
+        private static ImmutableArray<OptionDescriptor> EffectiveOptions(CommandSyntax syntax)
         {
-            var options = new List<OptionDescriptor>(syntax.Options.Length + syntax.GlobalOptions.Length);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var options = syntax.Options;
 
-            foreach (var option in syntax.Options)
+            if (options.Length <= 1)
             {
-                if (seen.Add(option.Name))
+                return options;
+            }
+
+            // Registration already rejects duplicate names, so the common case is already unique.
+            // Checking small option sets directly avoids a HashSet and List on every bind.
+            var unique = true;
+
+            if (options.Length <= 16)
+            {
+                for (var index = 1; index < options.Length && unique; index++)
                 {
-                    options.Add(option);
+                    for (var previous = 0; previous < index; previous++)
+                    {
+                        if (string.Equals(options[index].Name, options[previous].Name, StringComparison.Ordinal))
+                        {
+                            unique = false;
+                            break;
+                        }
+                    }
+                }
+            }
+            else
+            {
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+
+                foreach (var option in options)
+                {
+                    if (!seen.Add(option.Name))
+                    {
+                        unique = false;
+                        break;
+                    }
                 }
             }
 
-            foreach (var option in syntax.GlobalOptions)
+            if (unique)
             {
-                if (seen.Add(option.Name))
+                return options;
+            }
+
+            var deduplicated = ImmutableArray.CreateBuilder<OptionDescriptor>(options.Length);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var option in options)
+            {
+                if (names.Add(option.Name))
                 {
-                    options.Add(option);
+                    deduplicated.Add(option);
                 }
             }
 
-            return options;
+            return deduplicated.ToImmutable();
         }
 
         private void BindOption(OptionDescriptor option)
@@ -241,7 +313,7 @@ public static class ValueBinder
             {
                 // A flag's value is its polarity, and the last occurrence decides it, so that a
                 // preset or an alias turning something on can still be overridden by --no-thing.
-                Add(option.Name, [!parsed.IsNegated], ValueSource.CommandLine, parsed.Count);
+                AddSingle(option.Name, !parsed.IsNegated, ValueSource.CommandLine, parsed.Count);
                 return;
             }
 
@@ -265,6 +337,23 @@ public static class ValueBinder
                 return;
             }
 
+            if (supplied.Length == 1)
+            {
+                var only = supplied[0];
+
+                if (TryConvertOne(option.Name, option.ValueType, option.AllowedValues, only.Text,
+                        ValueSource.CommandLine, origin: null, only.TokenIndex, out var converted))
+                {
+                    AddSingle(option.Name, converted, ValueSource.CommandLine, parsed.Count);
+                }
+                else
+                {
+                    Add(option.Name, ImmutableArray<object?>.Empty, ValueSource.CommandLine, parsed.Count);
+                }
+
+                return;
+            }
+
             var values = ImmutableArray.CreateBuilder<object?>(supplied.Length);
 
             foreach (var value in supplied)
@@ -283,6 +372,23 @@ public static class ValueBinder
         {
             if (_parse.TryGetArgument(argument.Name, out var parsed) && !parsed.Values.IsEmpty)
             {
+                if (parsed.Values.Length == 1)
+                {
+                    var only = parsed.Values[0];
+
+                    if (TryConvertOne(argument.Name, argument.ValueType, argument.AllowedValues, only.Text,
+                            ValueSource.CommandLine, origin: null, only.TokenIndex, out var converted))
+                    {
+                        AddSingle(argument.Name, converted, ValueSource.CommandLine, occurrences: 0);
+                    }
+                    else
+                    {
+                        Add(argument.Name, ImmutableArray<object?>.Empty, ValueSource.CommandLine, occurrences: 0);
+                    }
+
+                    return;
+                }
+
                 var values = ImmutableArray.CreateBuilder<object?>(parsed.Values.Length);
 
                 foreach (var value in parsed.Values)
@@ -302,13 +408,21 @@ public static class ValueBinder
                 TryConvertOne(argument.Name, argument.ValueType, argument.AllowedValues, declared,
                     ValueSource.Default, "its declared default", tokenIndex: null, out var defaulted))
             {
-                Add(argument.Name, [defaulted], ValueSource.Default, occurrences: 0);
+                AddSingle(argument.Name, defaulted, ValueSource.Default, occurrences: 0);
             }
         }
 
         private ImmutableArray<object?> ConvertAll(
             OptionDescriptor option, ImmutableArray<string> raw, ValueSource source, string origin)
         {
+            if (raw.Length == 1)
+            {
+                return TryConvertOne(option.Name, option.ValueType, option.AllowedValues, raw[0], source, origin,
+                    tokenIndex: null, out var single)
+                    ? ImmutableArray.Create(single)
+                    : ImmutableArray<object?>.Empty;
+            }
+
             var values = ImmutableArray.CreateBuilder<object?>(raw.Length);
 
             foreach (var text in raw)
@@ -423,7 +537,7 @@ public static class ValueBinder
 
         private void ValidateOption(OptionDescriptor option)
         {
-            if (option.Required && !_byName.ContainsKey(option.Name))
+            if (option.Required && !HasBound(option.Name))
             {
                 Report(
                     DiagnosticCodes.MissingRequiredOption,
@@ -460,7 +574,7 @@ public static class ValueBinder
 
             foreach (var other in option.DependsOn)
             {
-                if (!_byName.ContainsKey(other))
+                if (!HasBound(other))
                 {
                     // Satisfied from any source, not only from the command line: a dependency met
                     // by configuration is met, and demanding it be retyped would defeat the point
@@ -487,7 +601,7 @@ public static class ValueBinder
 
         private void Report(
             string code, string message, string target, int? tokenIndex, ImmutableArray<string> suggestions)
-            => _diagnostics.Add(new Diagnostic
+            => (_diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(new Diagnostic
             {
                 Code = code,
                 Severity = DiagnosticSeverity.Error,
@@ -498,35 +612,58 @@ public static class ValueBinder
             });
 
         private void Add(string name, ImmutableArray<object?> values, ValueSource source, int occurrences)
-        {
-            var bound = new BoundValue(name, values, source, occurrences);
+            => _bound.Add(new BoundValue(name, values, source, occurrences));
 
-            _bound.Add(bound);
-            _byName[name] = bound;
-        }
+        private void AddSingle(string name, object? value, ValueSource source, int occurrences)
+            => _bound.Add(BoundValue.Single(name, value, source, occurrences));
     }
 }
 
 /// <summary>
 /// One name's bound values and where they came from.
 /// </summary>
-internal sealed class BoundValue
+internal readonly struct BoundValue
 {
-    internal BoundValue(string name, ImmutableArray<object?> values, ValueSource source, int occurrences)
+    private readonly object? _single;
+    private readonly ImmutableArray<object?> _values;
+    private readonly bool _hasSingle;
+
+    private BoundValue(
+        string name,
+        object? single,
+        ImmutableArray<object?> values,
+        bool hasSingle,
+        ValueSource source,
+        int occurrences)
     {
         Name = name;
-        Values = values;
+        _single = single;
+        _values = values;
+        _hasSingle = hasSingle;
         Source = source;
         Occurrences = occurrences;
     }
 
-    internal string Name { get; }
+    internal BoundValue(string name, ImmutableArray<object?> values, ValueSource source, int occurrences)
+        : this(name, single: null, values.IsDefault ? [] : values, hasSingle: false, source, occurrences)
+    {
+    }
 
-    internal ImmutableArray<object?> Values { get; }
+    internal static BoundValue Single(string name, object? value, ValueSource source, int occurrences)
+        => new(name, value, ImmutableArray<object?>.Empty, hasSingle: true, source, occurrences);
+
+    internal string Name { get; }
 
     internal ValueSource Source { get; }
 
     internal int Occurrences { get; }
+
+    internal bool HasValue => _hasSingle || !_values.IsEmpty;
+
+    internal object? FirstValue => _hasSingle ? _single : _values.IsEmpty ? null : _values[0];
+
+    internal IReadOnlyList<object?> GetValues()
+        => _hasSingle ? ImmutableArray.Create(_single) : _values;
 }
 
 /// <summary>
@@ -538,24 +675,29 @@ internal sealed class BoundValue
 /// </remarks>
 internal sealed class BoundValues : IParsedValues
 {
-    private readonly Dictionary<string, BoundValue> _byName;
-    private readonly ImmutableArray<BoundValue> _bound;
+    private readonly List<BoundValue> _bound;
 
-    internal BoundValues(ImmutableArray<BoundValue> bound, ImmutableArray<string> unparsedTokens)
+    internal BoundValues(List<BoundValue> bound, ImmutableArray<string> unparsedTokens)
     {
         _bound = bound;
-        _byName = new Dictionary<string, BoundValue>(bound.Length, StringComparer.Ordinal);
-
-        foreach (var value in bound)
-        {
-            _byName[value.Name] = value;
-        }
-
         UnparsedTokens = unparsedTokens.IsDefault ? [] : unparsedTokens;
     }
 
     /// <inheritdoc/>
-    public IReadOnlyList<string> Names => [.. _bound.Select(value => value.Name)];
+    public IReadOnlyList<string> Names
+    {
+        get
+        {
+            var names = new string[_bound.Count];
+
+            for (var index = 0; index < names.Length; index++)
+            {
+                names[index] = _bound[index].Name;
+            }
+
+            return names;
+        }
+    }
 
     /// <inheritdoc/>
     public IReadOnlyList<string> UnparsedTokens { get; }
@@ -573,9 +715,9 @@ internal sealed class BoundValues : IParsedValues
     /// <inheritdoc/>
     public bool TryGetRawValue(string name, out object? value)
     {
-        if (TryGet(name, out var bound) && !bound.Values.IsEmpty)
+        if (TryGet(name, out var bound) && bound.HasValue)
         {
-            value = bound.Values[0];
+            value = bound.FirstValue;
             return true;
         }
 
@@ -585,16 +727,25 @@ internal sealed class BoundValues : IParsedValues
 
     /// <inheritdoc/>
     public IReadOnlyList<object?> GetRawValues(string name)
-        => TryGet(name, out var bound) ? bound.Values : [];
+        => TryGet(name, out var bound) ? bound.GetValues() : [];
 
-    private bool TryGet(string name, [NotNullWhen(true)] out BoundValue? bound)
+    private bool TryGet(string name, out BoundValue bound)
     {
-        if (name is null)
+        if (name is not null)
         {
-            bound = null;
-            return false;
+            for (var index = 0; index < _bound.Count; index++)
+            {
+                var candidate = _bound[index];
+
+                if (string.Equals(candidate.Name, name, StringComparison.Ordinal))
+                {
+                    bound = candidate;
+                    return true;
+                }
+            }
         }
 
-        return _byName.TryGetValue(name, out bound);
+        bound = default;
+        return false;
     }
 }

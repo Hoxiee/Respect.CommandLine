@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Collections.Immutable;
 
 namespace Respect.CommandLine;
@@ -22,11 +21,21 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed class CommandHandlerRegistry : ICommandHandlerResolver
 {
-    private readonly ConcurrentDictionary<CommandId, ICommandHandler> _handlers = new();
+    private readonly object _gate = new();
+    private Dictionary<CommandId, ICommandHandler>? _handlers;
     private ImmutableArray<ICommandHandlerResolver> _resolvers = [];
 
     /// <summary>Gets the identifiers that currently have a handler, in no particular order.</summary>
-    public ImmutableArray<CommandId> Ids => [.. _handlers.Keys];
+    public ImmutableArray<CommandId> Ids
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _handlers is { Count: > 0 } handlers ? [.. handlers.Keys] : [];
+            }
+        }
+    }
 
     /// <summary>
     /// Registers a handler.
@@ -38,7 +47,12 @@ public sealed class CommandHandlerRegistry : ICommandHandlerResolver
     public CommandHandlerRegistry Add(CommandId commandId, ICommandHandler handler)
     {
         ArgumentNullException.ThrowIfNull(handler);
-        _handlers[commandId] = handler;
+
+        lock (_gate)
+        {
+            (_handlers ??= [])[commandId] = handler;
+        }
+
         return this;
     }
 
@@ -77,7 +91,13 @@ public sealed class CommandHandlerRegistry : ICommandHandlerResolver
     /// </summary>
     /// <param name="commandId">The command's identifier.</param>
     /// <returns><see langword="true"/> if one was registered.</returns>
-    public bool Remove(CommandId commandId) => _handlers.TryRemove(commandId, out _);
+    public bool Remove(CommandId commandId)
+    {
+        lock (_gate)
+        {
+            return _handlers is { } handlers && handlers.Remove(commandId);
+        }
+    }
 
     /// <summary>
     /// Adds a whole resolver, consulted after the handlers registered by identifier.
@@ -111,9 +131,12 @@ public sealed class CommandHandlerRegistry : ICommandHandlerResolver
     /// <inheritdoc/>
     public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
     {
-        if (_handlers.TryGetValue(commandId, out handler))
+        lock (_gate)
         {
-            return true;
+            if (_handlers is { } handlers && handlers.TryGetValue(commandId, out handler))
+            {
+                return true;
+            }
         }
 
         // Read once: a plugin may be unloading on another thread while a command is being

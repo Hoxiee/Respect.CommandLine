@@ -140,6 +140,13 @@ public static class CompletionEngine
         // Rule 7. A subcommand, or the operand the cursor has reached. Deliberately not options:
         // `app <Tab>` should show what the program does, not a wall of dashes. Options appear as
         // soon as the user types the dash that asks for them.
+        if (scope.Route.Command is null
+            && scope.Request.Catalog.TryListRootCompletion(
+                scope.Current, scope.Request.IncludeHidden, out var listedRoots))
+        {
+            return scope.Result(listedRoots, null);
+        }
+
         var subcommands = SubcommandItems(scope);
         var operandSpec = OperandSpec(scope);
 
@@ -298,6 +305,17 @@ public static class CompletionEngine
         return items.ToImmutable();
     }
 
+    internal static CompletionItem CommandItem(
+        string name,
+        string? summary,
+        string? deprecationMessage,
+        CommandVisibility visibility,
+        bool shadowed)
+        => CompletionItem.For(
+            name,
+            DescribeListing(summary, deprecationMessage, visibility, shadowed),
+            CompletionItemKind.Command);
+
     /// <summary>
     /// Finds the operand the cursor has reached, by asking the parser how much of the line has
     /// already been consumed.
@@ -436,6 +454,26 @@ public static class CompletionEngine
         var text = descriptor.Visibility == CommandVisibility.Deprecated
             ? Deprecation(descriptor)
             : descriptor.Summary;
+
+        if (!shadowed)
+        {
+            return text;
+        }
+
+        return text is { Length: > 0 } ? text + " (shadowed)" : "(shadowed)";
+    }
+
+    internal static string? DescribeListing(
+        string? summary,
+        string? deprecationMessage,
+        CommandVisibility visibility,
+        bool shadowed)
+    {
+        var text = visibility == CommandVisibility.Deprecated
+            ? summary is { Length: > 0 }
+                ? summary + " (deprecated)"
+                : deprecationMessage ?? "(deprecated)"
+            : summary;
 
         if (!shadowed)
         {

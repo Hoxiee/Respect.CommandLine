@@ -202,8 +202,7 @@ public static class CompletionSnapshot
                 return Reject(path);
             }
 
-            var check = JsonSerializer.Deserialize(body, BodyType);
-            if (check is null || !IsReadable(check) || !ValidOptions(check.Parser.GlobalOptions))
+            if (!IsReadableData(data) || !ValidOptions(data.Parser.GlobalOptions))
             {
                 return Reject(path);
             }
@@ -335,44 +334,36 @@ public static class CompletionSnapshot
             try
             {
                 stream.ReadExactly(buffer.AsSpan(0, bodyLength));
-                using var document = JsonDocument.Parse(
-                    buffer.AsMemory(0, bodyLength), new JsonDocumentOptions { MaxDepth = 128 });
-                var body = document.RootElement;
 
-                if (!body.TryGetProperty("parser", out var parserElement)
-                    || !body.TryGetProperty("maxItems", out var maxElement)
-                    || !body.TryGetProperty("root", out var rootScope))
+                if (!CompletionSnapshotReader.TryParse(
+                        buffer.AsMemory(0, bodyLength), out var snapshot))
                 {
                     return false;
                 }
 
-                var parser = parserElement.Deserialize(CompletionSnapshotJson.Default.ParserOptions);
-                if (parser is null || !ValidOptions(parser.GlobalOptions))
+                try
                 {
-                    return false;
+                    var catalog = new CommandCatalog(0, new SnapshotCatalogRoots(snapshot!));
+                    var result = CompletionEngine.Complete(
+                        CompletionRequest.ForLine(catalog, line) with { Parser = snapshot!.Parser });
+
+                    if (result.PendingProvider is not null)
+                    {
+                        return false;
+                    }
+
+                    if (snapshot.MaxItems > 0 && result.Items.Length > snapshot.MaxItems)
+                    {
+                        result = result with { Items = result.Items[..snapshot.MaxItems] };
+                    }
+
+                    response = CompletionProtocol.Write(result);
+                    return true;
                 }
-
-                var maxItems = Math.Max(0, maxElement.GetInt32());
-
-                var (roots, names) = RestoreLazy(rootScope, []);
-                var catalog = new CommandCatalog(
-                    0, roots, names, ImmutableDictionary<CommandId, CatalogCommand>.Empty, []);
-
-                var result = CompletionEngine.Complete(
-                    CompletionRequest.ForLine(catalog, line) with { Parser = parser });
-
-                if (result.PendingProvider is not null)
+                finally
                 {
-                    return false;
+                    snapshot!.Dispose();
                 }
-
-                if (maxItems > 0 && result.Items.Length > maxItems)
-                {
-                    result = result with { Items = result.Items[..maxItems] };
-                }
-
-                response = CompletionProtocol.Write(result);
-                return true;
             }
             finally
             {
@@ -384,8 +375,6 @@ public static class CompletionSnapshot
             return false;
         }
     }
-
-    /// <summary>Removes a snapshot whose inputs cannot describe the host's current state.</summary>
     /// <param name="path">The absolute snapshot path.</param>
     /// <returns>Whether the snapshot no longer exists.</returns>
     /// <remarks>
@@ -427,22 +416,49 @@ public static class CompletionSnapshot
         }
     }
 
-    private static bool IsReadable(CompletionSnapshotData data)
+    private static bool IsReadableData(CompletionSnapshotData data)
+        => data.Root is not null
+            && data.Parser is not null
+            && IsReadableScope(data.Root);
+
+    private static bool IsReadableScope(SnapshotScope scope)
     {
-        if (data.Root is null || data.Parser is null)
+        if (scope.Nodes.IsDefaultOrEmpty)
         {
             return false;
         }
 
-        try
+        foreach (var node in scope.Nodes)
         {
-            _ = Restore(data.Root, []);
-            return true;
+            if (node?.Descriptor is not { } descriptor
+                || string.IsNullOrEmpty(descriptor.Name)
+                || descriptor.Id.IsEmpty
+                || node.Source is null
+                || !descriptor.Subcommands.IsEmpty
+                || !ValidOptions(descriptor.Options)
+                || !ValidArguments(descriptor.Arguments))
+            {
+                return false;
+            }
+
+            if (node.Children is not null && !IsReadableScope(node.Children))
+            {
+                return false;
+            }
         }
-        catch (Exception exception) when (IsCacheFailure(exception))
+
+        if (scope.Names is { } names)
         {
-            return false;
+            foreach (var (name, index) in names)
+            {
+                if (string.IsNullOrEmpty(name) || index < 0 || index >= scope.Nodes.Length)
+                {
+                    return false;
+                }
+            }
         }
+
+        return true;
     }
 
     private static SnapshotHeader BuildHeader(
@@ -805,7 +821,7 @@ public static class CompletionSnapshot
     }
 
     private static SnapshotScope Capture(
-        ImmutableArray<CatalogCommand> children, ImmutableDictionary<string, CatalogCommand> byName)
+        ImmutableArray<CatalogCommand> children, IReadOnlyDictionary<string, CatalogCommand> byName)
     {
         var positions = new Dictionary<CatalogCommand, int>(children.Length, ReferenceEqualityComparer.Instance);
         var nodes = ImmutableArray.CreateBuilder<SnapshotNode>(children.Length);
@@ -830,6 +846,17 @@ public static class CompletionSnapshot
             }
 
             names.Add(name, index);
+        }
+
+        for (var index = 0; index < children.Length; index++)
+        {
+            var child = children[index];
+            var qualified = child.SourceId + ":" + child.Descriptor.Name;
+
+            if (!names.ContainsKey(qualified))
+            {
+                names.Add(qualified, index);
+            }
         }
 
         return new SnapshotScope(nodes.MoveToImmutable(), names.ToImmutable());
@@ -870,125 +897,29 @@ public static class CompletionSnapshot
             Since = null,
         };
 
-    private static bool ValidOptions(ImmutableArray<OptionDescriptor> options)
-        => !options.IsDefault && options.All(option => option is not null
-            && !string.IsNullOrEmpty(option.Name)
-            && option.Aliases.All(alias => !string.IsNullOrEmpty(alias))
-            && ValidValues(option.AllowedValues, option.Completion));
-
-    private static bool ValidValues(ImmutableArray<string> values, CompletionHint? hint)
-        => !values.IsDefault
-            && values.All(value => value is not null)
-            && (hint is null || (!hint.Values.IsDefault && hint.Values.All(value => value is not null)));
-
-    private static (
-        ImmutableArray<CatalogCommand> Roots,
-        ImmutableDictionary<string, CatalogCommand> Names) Restore(
-            SnapshotScope scope, ImmutableArray<string> parent)
+    internal static bool ValidOptions(ImmutableArray<OptionDescriptor> options)
     {
-        if (scope.Nodes.IsDefault)
+        if (options.IsDefault)
         {
-            throw new JsonException("Expected a completion scope.");
+            return false;
         }
 
-        var nodes = ImmutableArray.CreateBuilder<CatalogCommand>(scope.Nodes.Length);
-
-        foreach (var node in scope.Nodes)
+        foreach (var option in options)
         {
-            if (node?.Descriptor is not { } descriptor
-                || string.IsNullOrEmpty(descriptor.Name)
-                || descriptor.Id.IsEmpty
-                || node.Source is null
-                || !descriptor.Subcommands.IsEmpty
-                || !ValidOptions(descriptor.Options)
-                || !ValidArguments(descriptor.Arguments))
+            if (option is null || string.IsNullOrEmpty(option.Name))
             {
-                throw new JsonException("Expected a completion command.");
+                return false;
             }
 
-            var path = parent.Add(node.Shadowed ? $"{node.Source}:{descriptor.Name}" : descriptor.Name);
-            var (children, childNames) = node.Children is null
-                ? (ImmutableArray<CatalogCommand>.Empty, ImmutableDictionary<string, CatalogCommand>.Empty)
-                : Restore(node.Children, path);
-
-            nodes.Add(new CatalogCommand(
-                descriptor, path, node.Source, 0, string.Empty, node.Shadowed, children, childNames));
-        }
-
-        var names = ImmutableDictionary.CreateBuilder<string, CatalogCommand>(StringComparer.Ordinal);
-
-        if (scope.Names is { } map)
-        {
-            foreach (var (name, index) in map)
+            foreach (var alias in option.Aliases)
             {
-                if (string.IsNullOrEmpty(name) || index < 0 || index >= nodes.Count)
+                if (string.IsNullOrEmpty(alias))
                 {
-                    throw new JsonException("Invalid completion route.");
+                    return false;
                 }
-
-                names.Add(name, nodes[index]);
-            }
-        }
-
-        return (nodes.MoveToImmutable(), names.ToImmutable());
-    }
-
-    private static bool ValidDescriptorElement(JsonElement descriptor)
-    {
-        if (descriptor.ValueKind != JsonValueKind.Object
-            || !descriptor.TryGetProperty("id", out var id)
-            || id.ValueKind != JsonValueKind.String
-            || string.IsNullOrEmpty(id.GetString())
-            || !descriptor.TryGetProperty("name", out var name)
-            || name.ValueKind != JsonValueKind.String
-            || string.IsNullOrEmpty(name.GetString()))
-        {
-            return false;
-        }
-
-        if (descriptor.TryGetProperty("subcommands", out var subcommands)
-            && (subcommands.ValueKind != JsonValueKind.Array || subcommands.GetArrayLength() != 0))
-        {
-            return false;
-        }
-
-        return ValidParameterElements(descriptor, "options", aliases: true)
-            && ValidParameterElements(descriptor, "arguments", aliases: false);
-    }
-
-    private static bool ValidParameterElements(JsonElement descriptor, string property, bool aliases)
-    {
-        if (!descriptor.TryGetProperty(property, out var elements))
-        {
-            return true;
-        }
-
-        if (elements.ValueKind != JsonValueKind.Array)
-        {
-            return false;
-        }
-
-        foreach (var element in elements.EnumerateArray())
-        {
-            if (element.ValueKind != JsonValueKind.Object
-                || !element.TryGetProperty("name", out var name)
-                || name.ValueKind != JsonValueKind.String
-                || string.IsNullOrEmpty(name.GetString()))
-            {
-                return false;
             }
 
-            if (aliases
-                && element.TryGetProperty("aliases", out var names)
-                && (names.ValueKind != JsonValueKind.Array
-                    || names.EnumerateArray().Any(alias => alias.ValueKind != JsonValueKind.String
-                        || string.IsNullOrEmpty(alias.GetString()))))
-            {
-                return false;
-            }
-
-            if (!ValidStringArray(element, "allowedValues")
-                || !ValidHintElement(element))
+            if (!ValidValues(option.AllowedValues, option.Completion))
             {
                 return false;
             }
@@ -997,131 +928,59 @@ public static class CompletionSnapshot
         return true;
     }
 
-    private static bool ValidStringArray(JsonElement element, string property)
+    private static bool ValidValues(ImmutableArray<string> values, CompletionHint? hint)
     {
-        if (!element.TryGetProperty(property, out var values))
+        if (values.IsDefault)
         {
-            return true;
+            return false;
         }
 
-        return values.ValueKind == JsonValueKind.Array
-            && values.EnumerateArray().All(value => value.ValueKind == JsonValueKind.String);
-    }
-
-    private static bool ValidHintElement(JsonElement element)
-    {
-        if (!element.TryGetProperty("completion", out var hint))
+        foreach (var value in values)
         {
-            return true;
-        }
-
-        return hint.ValueKind == JsonValueKind.Object && ValidStringArray(hint, "values");
-    }
-
-    private static (
-        ImmutableArray<CatalogCommand> Roots,
-        ImmutableDictionary<string, CatalogCommand> Names) RestoreLazy(
-            JsonElement scope, ImmutableArray<string> parent)
-    {
-        if (!scope.TryGetProperty("nodes", out var nodesElement)
-            || nodesElement.ValueKind != JsonValueKind.Array
-            || nodesElement.GetArrayLength() == 0)
-        {
-            throw new JsonException("Expected a completion scope.");
-        }
-
-        var nodes = ImmutableArray.CreateBuilder<CatalogCommand>(nodesElement.GetArrayLength());
-
-        foreach (var node in nodesElement.EnumerateArray())
-        {
-            if (node.ValueKind != JsonValueKind.Object
-                || !node.TryGetProperty("descriptor", out var descriptorElement)
-                || descriptorElement.ValueKind != JsonValueKind.Object
-                || !descriptorElement.TryGetProperty("id", out var idElement)
-                || idElement.GetString() is not { Length: > 0 } id
-                || !descriptorElement.TryGetProperty("name", out var nameElement)
-                || nameElement.GetString() is not { Length: > 0 } name
-                || !node.TryGetProperty("source", out var sourceElement)
-                || sourceElement.GetString() is not { } source
-                || !ValidDescriptorElement(descriptorElement))
+            if (value is null)
             {
-                throw new JsonException("Expected a completion command.");
+                return false;
+            }
+        }
+
+        if (hint is not null)
+        {
+            if (hint.Values.IsDefault)
+            {
+                return false;
             }
 
-            var shadowed = node.TryGetProperty("shadowed", out var shadowedElement)
-                && shadowedElement.GetBoolean();
-            var path = parent.Add(shadowed ? $"{source}:{name}" : name);
-
-            var minimal = new CommandDescriptor
+            foreach (var value in hint.Values)
             {
-                Id = new CommandId(id),
-                Name = name,
-                Summary = descriptorElement.TryGetProperty("summary", out var summary) ? summary.GetString() : null,
-                Visibility = descriptorElement.TryGetProperty("visibility", out var visibility)
-                    ? (CommandVisibility)visibility.GetInt32()
-                    : CommandVisibility.Normal,
-                DeprecationMessage = descriptorElement.TryGetProperty("deprecationMessage", out var deprecation)
-                    ? deprecation.GetString()
-                    : null,
-            };
-
-            Func<(ImmutableArray<CatalogCommand>, ImmutableDictionary<string, CatalogCommand>)>? children =
-                node.TryGetProperty("children", out var childScope)
-                    ? () => RestoreLazy(childScope, path)
-                    : null;
-
-            nodes.Add(new CatalogCommand(
-                minimal,
-                path,
-                source,
-                shadowed,
-                children,
-                () =>
+                if (value is null)
                 {
-                    var descriptor = descriptorElement.Deserialize(CompletionSnapshotJson.Default.CommandDescriptor)
-                        ?? throw new JsonException("Expected a completion descriptor.");
-
-                    if (!descriptor.Id.Equals(minimal.Id)
-                        || !string.Equals(descriptor.Name, name, StringComparison.Ordinal)
-                        || !descriptor.Subcommands.IsEmpty
-                        || !ValidOptions(descriptor.Options)
-                        || !ValidArguments(descriptor.Arguments))
-                    {
-                        throw new JsonException("Expected a completion descriptor.");
-                    }
-
-                    return descriptor;
-                }));
-        }
-
-        var result = nodes.MoveToImmutable();
-        var names = ImmutableDictionary.CreateBuilder<string, CatalogCommand>(StringComparer.Ordinal);
-
-        if (!scope.TryGetProperty("names", out var namesElement)
-            || namesElement.ValueKind != JsonValueKind.Object
-            || !namesElement.EnumerateObject().Any())
-        {
-            throw new JsonException("Expected a completion route.");
-        }
-
-        foreach (var property in namesElement.EnumerateObject())
-        {
-            var index = property.Value.GetInt32();
-            if (index < 0 || index >= result.Length)
-            {
-                throw new JsonException("Invalid completion route.");
+                    return false;
+                }
             }
-
-            names.Add(property.Name, result[index]);
         }
 
-        return (result, names.ToImmutable());
+        return true;
     }
 
-    private static bool ValidArguments(ImmutableArray<ArgumentDescriptor> arguments)
-        => !arguments.IsDefault && arguments.All(argument => argument is not null
-            && !string.IsNullOrEmpty(argument.Name)
-            && ValidValues(argument.AllowedValues, argument.Completion));
+    internal static bool ValidArguments(ImmutableArray<ArgumentDescriptor> arguments)
+    {
+        if (arguments.IsDefault)
+        {
+            return false;
+        }
+
+        foreach (var argument in arguments)
+        {
+            if (argument is null
+                || string.IsNullOrEmpty(argument.Name)
+                || !ValidValues(argument.AllowedValues, argument.Completion))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool UsablePath(string path)
         => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path);
@@ -1132,7 +991,7 @@ public static class CompletionSnapshot
         return false;
     }
 
-    private static bool IsCacheFailure(Exception exception)
+    internal static bool IsCacheFailure(Exception exception)
         => exception is IOException
             or UnauthorizedAccessException
             or JsonException

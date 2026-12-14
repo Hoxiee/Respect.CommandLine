@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace Respect.CommandLine;
 
@@ -26,14 +27,19 @@ public readonly record struct InputToken(int Index, string Text)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        var tokens = ImmutableArray.CreateBuilder<InputToken>(arguments.Count);
-
-        for (var index = 0; index < arguments.Count; index++)
+        if (arguments.Count == 0)
         {
-            tokens.Add(new InputToken(index, arguments[index] ?? string.Empty));
+            return [];
         }
 
-        return tokens.ToImmutable();
+        var tokens = new InputToken[arguments.Count];
+
+        for (var index = 0; index < tokens.Length; index++)
+        {
+            tokens[index] = new InputToken(index, arguments[index] ?? string.Empty);
+        }
+
+        return ImmutableCollectionsMarshal.AsImmutableArray(tokens);
     }
 
     /// <inheritdoc/>

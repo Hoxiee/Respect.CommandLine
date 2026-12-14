@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 
 namespace Respect.CommandLine;
 
@@ -85,6 +86,12 @@ public static class DescriptorValidator
 {
     private static readonly string[] ReservedOptionNames = ["help", "version"];
 
+    // A descriptor is immutable data, so validating the same instance again cannot produce a
+    // different answer. Registry registration validates, and every catalog build re-validates
+    // the same contribution instances; the weak table keeps the common valid case a lookup
+    // rather than a full walk of options, arguments and subcommands.
+    private static readonly ConditionalWeakTable<CommandDescriptor, DescriptorValidationResult> Cache = new();
+
     /// <summary>
     /// How deep a subcommand tree may go before it is treated as malformed.
     /// </summary>
@@ -123,25 +130,25 @@ public static class DescriptorValidator
     {
         ArgumentNullException.ThrowIfNull(descriptor);
 
-        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
-        ValidateCommand(descriptor, descriptor.Name, diagnostics, depth: 1, new Budget());
+        return Cache.GetValue(descriptor, static value => ValidateUncached(value));
+    }
 
-        return diagnostics.Count == 0
-            ? DescriptorValidationResult.Valid
-            : new DescriptorValidationResult { Diagnostics = diagnostics.ToImmutable() };
+    internal static DescriptorValidationResult ValidateUncached(CommandDescriptor descriptor)
+    {
+        var state = new State();
+        ValidateCommand(descriptor, descriptor.Name, ref state, depth: 1);
+        return state.ToResult();
     }
 
     private static void ValidateCommand(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics,
-        int depth,
-        Budget budget)
+        ref State state,
+        int depth)
     {
         if (depth > MaxDepth)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Command '{path}' nests subcommands more than {MaxDepth} deep. The rest of the " +
                 "subtree was not validated.",
                 path);
@@ -152,14 +159,14 @@ public static class DescriptorValidator
         // Reported once, at the node that runs out: the tree that trips this has a diagnostic per
         // path to give, and a caller drowning in a million of them learns nothing the first one
         // did not already say.
-        if (budget.Exhausted)
+        if (state.Exhausted)
         {
             return;
         }
 
-        if (!budget.Take())
+        if (!state.Take())
         {
-            diagnostics.Add(Diagnostic.Error(
+            state.Add(Diagnostic.Error(
                 DiagnosticCodes.CommandTreeTooLarge,
                 $"Command '{path}' belongs to a tree declaring more than {MaxCommands} commands. " +
                 "The rest of it was not validated.",
@@ -168,64 +175,40 @@ public static class DescriptorValidator
             return;
         }
 
-        ValidateIdentity(descriptor, path, diagnostics);
-        ValidateOptions(descriptor, path, diagnostics);
-        ValidateArguments(descriptor, path, diagnostics);
-        ValidateSubcommands(descriptor, path, diagnostics, depth, budget);
-    }
-
-    /// <summary>
-    /// How many more commands the walk may visit.
-    /// </summary>
-    /// <remarks>
-    /// Carried as an object rather than threaded as a <see langword="ref"/> parameter because the
-    /// count belongs to the whole walk, not to one branch of it: two sibling subtrees that are each
-    /// half the budget are together over it.
-    /// </remarks>
-    private sealed class Budget
-    {
-        private int _remaining = MaxCommands;
-
-        internal bool Exhausted { get; private set; }
-
-        internal bool Take()
-        {
-            if (_remaining == 0)
-            {
-                Exhausted = true;
-                return false;
-            }
-
-            _remaining--;
-            return true;
-        }
+        ValidateIdentity(descriptor, path, ref state);
+        ValidateOptions(descriptor, path, ref state);
+        ValidateArguments(descriptor, path, ref state);
+        ValidateSubcommands(descriptor, path, ref state, depth);
     }
 
     private static void ValidateIdentity(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ref State state)
     {
         if (descriptor.Id.IsEmpty)
         {
-            Error(diagnostics, $"Command '{path}' has no id. An id is required to resolve the handler.", path);
+            state.Error($"Command '{path}' has no id. An id is required to resolve the handler.", path);
         }
 
         if (NameSyntax.Validate(descriptor.Name) is { } nameProblem)
         {
-            Error(diagnostics, $"Command name '{descriptor.Name}' {nameProblem}.", path);
+            state.Error($"Command name '{descriptor.Name}' {nameProblem}.", path);
         }
 
-        var seenNames = new HashSet<string>(StringComparer.Ordinal) { descriptor.Name };
-        foreach (var alias in descriptor.Aliases)
+        if (!descriptor.Aliases.IsEmpty)
         {
-            if (NameSyntax.Validate(alias) is { } aliasProblem)
+            var seenNames = new HashSet<string>(StringComparer.Ordinal) { descriptor.Name };
+            foreach (var alias in descriptor.Aliases)
             {
-                Error(diagnostics, $"Command '{path}' has alias '{alias}' that {aliasProblem}.", path);
-            }
-            else if (!seenNames.Add(alias))
-            {
-                Error(diagnostics, $"Command '{path}' declares '{alias}' more than once as a name or alias.", path);
+                if (NameSyntax.Validate(alias) is { } aliasProblem)
+                {
+                    state.Error($"Command '{path}' has alias '{alias}' that {aliasProblem}.", path);
+                }
+                else if (!seenNames.Add(alias))
+                {
+                    state.Error($"Command '{path}' declares '{alias}' more than once as a name or alias.", path);
+                }
             }
         }
 
@@ -234,8 +217,7 @@ public static class DescriptorValidator
         {
             // A deprecation that does not say what to use instead just tells the user they are
             // wrong without telling them how to be right.
-            Warning(
-                diagnostics,
+            state.Warning(
                 $"Command '{path}' is deprecated but has no DeprecationMessage saying what to use instead.",
                 path);
         }
@@ -244,19 +226,29 @@ public static class DescriptorValidator
     private static void ValidateOptions(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ref State state)
     {
-        var longNames = new Dictionary<string, (int Index, string Name)>(StringComparer.Ordinal);
-        var shortNames = new Dictionary<char, string>();
         var options = descriptor.Options;
+
+        if (options.IsEmpty)
+        {
+            return;
+        }
+
+        var linear = options.Length <= 8;
+        Dictionary<string, (int Index, string Name)>? longNames = linear
+            ? null
+            : new Dictionary<string, (int Index, string Name)>(options.Length, StringComparer.Ordinal);
+        Dictionary<char, string>? shortNames = linear ? null : new Dictionary<char, string>();
 
         for (var index = 0; index < options.Length; index++)
         {
             var option = options[index];
+            var longNameCount = 0;
 
             if (NameSyntax.Validate(option.Name) is { } nameProblem)
             {
-                Error(diagnostics, $"Option '{option.Name}' on '{path}' {nameProblem}.", option.Name);
+                state.Error($"Option '{option.Name}' on '{path}' {nameProblem}.", option.Name);
                 continue;
             }
 
@@ -264,24 +256,43 @@ public static class DescriptorValidator
             {
                 if (string.Equals(option.Name, reserved, StringComparison.Ordinal))
                 {
-                    Error(
-                        diagnostics,
+                    state.Error(
                         $"Option '--{reserved}' on '{path}' is reserved by the engine and must not be redeclared.",
                         option.Name);
                 }
             }
 
-            RegisterLongName(option.Name, index, option.Name);
+            if (longNames is not null)
+            {
+                RegisterLongName(option.Name, index, option.Name, path, longNames, ref state);
+            }
+            else
+            {
+                RegisterLongNameLinear(
+                    options, index, longNameCount, option.Name, option.Name, path, ref state);
+            }
+
+            longNameCount++;
 
             foreach (var alias in option.Aliases)
             {
                 if (NameSyntax.Validate(alias) is { } aliasProblem)
                 {
-                    Error(diagnostics, $"Option '{option.Name}' on '{path}' has alias '{alias}' that {aliasProblem}.", option.Name);
+                    state.Error($"Option '{option.Name}' on '{path}' has alias '{alias}' that {aliasProblem}.", option.Name);
                 }
                 else
                 {
-                    RegisterLongName(alias, index, option.Name);
+                    if (longNames is not null)
+                    {
+                        RegisterLongName(alias, index, option.Name, path, longNames, ref state);
+                    }
+                    else
+                    {
+                        RegisterLongNameLinear(
+                            options, index, longNameCount, alias, option.Name, path, ref state);
+                    }
+
+                    longNameCount++;
                 }
             }
 
@@ -289,70 +300,190 @@ public static class DescriptorValidator
             {
                 if (!NameSyntax.IsValidShortName(shortName))
                 {
-                    Error(
-                        diagnostics,
+                    state.Error(
                         $"Option '{option.Name}' on '{path}' has short name '{shortName}', which is not an ASCII letter or digit. " +
                         "Short names must be alphanumeric so that bundled forms such as -abc stay unambiguous.",
                         option.Name);
                 }
-                else if (!shortNames.TryAdd(shortName, option.Name))
+                else if (shortNames is not null)
                 {
-                    Error(
-                        diagnostics,
-                        $"Options '{shortNames[shortName]}' and '{option.Name}' on '{path}' both use short name '-{shortName}'.",
+                    if (!shortNames.TryAdd(shortName, option.Name))
+                    {
+                        state.Error(
+                            $"Options '{shortNames[shortName]}' and '{option.Name}' on '{path}' both use short name '-{shortName}'.",
+                            option.Name);
+                    }
+                }
+                else if (TryFindShortName(options, index, shortName, out var existingShortOwner))
+                {
+                    state.Error(
+                        $"Options '{existingShortOwner}' and '{option.Name}' on '{path}' both use short name '-{shortName}'.",
                         option.Name);
                 }
             }
 
-            ValidateOptionShape(option, path, diagnostics);
+            ValidateOptionShape(option, path, ref state);
 
             if (option.SupportsNegation)
             {
-                RegisterLongName(option.GetNegatedName(), index, option.Name);
+                if (longNames is not null)
+                {
+                    RegisterLongName(option.GetNegatedName(), index, option.Name, path, longNames, ref state);
+                }
+                else
+                {
+                    RegisterLongNameLinear(
+                        options,
+                        index,
+                        longNameCount,
+                        option.GetNegatedName(),
+                        option.Name,
+                        path,
+                        ref state);
+                }
             }
         }
 
         // Cross-references are checked after every name is known, so that order of declaration
         // does not decide whether a reference resolves.
-        foreach (var option in descriptor.Options)
+        foreach (var option in options)
         {
-            ValidateOptionReferences(descriptor, option, path, diagnostics);
-        }
-
-        // Owners are compared by position, not by name: two options that are both called 'force'
-        // are a different mistake from one option listing 'force' twice, and saying so is the
-        // difference between a message that points at the fix and one that reads as nonsense.
-        void RegisterLongName(string name, int index, string owner)
-        {
-            if (longNames.TryAdd(name, (index, owner)))
+            if (!option.ConflictsWith.IsEmpty || !option.DependsOn.IsEmpty)
             {
+                ValidateOptionReferences(descriptor, option, path, ref state);
+            }
+        }
+    }
+
+    private static void RegisterLongNameLinear(
+        ImmutableArray<OptionDescriptor> options,
+        int index,
+        int registeredForCurrent,
+        string name,
+        string owner,
+        string path,
+        ref State state)
+    {
+        for (var previousIndex = 0; previousIndex < index; previousIndex++)
+        {
+            var previous = options[previousIndex];
+
+            if (string.Equals(previous.Name, name, StringComparison.Ordinal)
+                || (previous.SupportsNegation && IsNegatedName(previous.Name, name)))
+            {
+                ReportLongNameConflict(previousIndex, previous.Name, index, owner, name, path, ref state);
                 return;
             }
 
-            var existing = longNames[name];
-
-            Error(
-                diagnostics,
-                existing.Index == index
-                    ? $"Option '{owner}' on '{path}' declares the name '--{name}' more than once."
-                    : existing.Name == owner
-                        ? $"Command '{path}' declares more than one option answering to '--{name}'."
-                        : $"Options '{existing.Name}' and '{owner}' on '{path}' both answer to '--{name}'.",
-                owner);
+            foreach (var alias in previous.Aliases)
+            {
+                if (string.Equals(alias, name, StringComparison.Ordinal))
+                {
+                    ReportLongNameConflict(previousIndex, previous.Name, index, owner, name, path, ref state);
+                    return;
+                }
+            }
         }
+
+        var current = options[index];
+
+        if (registeredForCurrent > 0
+            && string.Equals(current.Name, name, StringComparison.Ordinal))
+        {
+            ReportLongNameConflict(index, current.Name, index, owner, name, path, ref state);
+            return;
+        }
+
+        var aliasesBefore = Math.Min(Math.Max(registeredForCurrent - 1, 0), current.Aliases.Length);
+
+        for (var aliasIndex = 0; aliasIndex < aliasesBefore; aliasIndex++)
+        {
+            if (string.Equals(current.Aliases[aliasIndex], name, StringComparison.Ordinal))
+            {
+                ReportLongNameConflict(index, current.Name, index, owner, name, path, ref state);
+                return;
+            }
+        }
+    }
+
+    private static bool TryFindShortName(
+        ImmutableArray<OptionDescriptor> options,
+        int index,
+        char shortName,
+        out string owner)
+    {
+        for (var previousIndex = 0; previousIndex < index; previousIndex++)
+        {
+            var previous = options[previousIndex];
+
+            if (previous.Short == shortName && NameSyntax.IsValidShortName(previous.Short.Value))
+            {
+                owner = previous.Name;
+                return true;
+            }
+        }
+
+        owner = string.Empty;
+        return false;
+    }
+
+    private static bool IsNegatedName(string name, string candidate)
+        => candidate.Length == name.Length + 3
+            && candidate.StartsWith("no-", StringComparison.Ordinal)
+            && candidate.AsSpan(3).SequenceEqual(name);
+
+    private static void ReportLongNameConflict(
+        int existingIndex,
+        string existingName,
+        int index,
+        string owner,
+        string name,
+        string path,
+        ref State state)
+    {
+        state.Error(
+            existingIndex == index
+                ? $"Option '{owner}' on '{path}' declares the name '--{name}' more than once."
+                : string.Equals(existingName, owner, StringComparison.Ordinal)
+                    ? $"Command '{path}' declares more than one option answering to '--{name}'."
+                    : $"Options '{existingName}' and '{owner}' on '{path}' both answer to '--{name}'.",
+            owner);
+    }
+
+    private static void RegisterLongName(
+        string name,
+        int index,
+        string owner,
+        string path,
+        Dictionary<string, (int Index, string Name)> longNames,
+        ref State state)
+    {
+        if (longNames.TryAdd(name, (index, owner)))
+        {
+            return;
+        }
+
+        var existing = longNames[name];
+
+        state.Error(
+            existing.Index == index
+                ? $"Option '{owner}' on '{path}' declares the name '--{name}' more than once."
+                : existing.Name == owner
+                    ? $"Command '{path}' declares more than one option answering to '--{name}'."
+                    : $"Options '{existing.Name}' and '{owner}' on '{path}' both answer to '--{name}'.",
+            owner);
     }
 
     private static void ValidateOptionShape(
         OptionDescriptor option,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ref State state)
     {
         var isBoolean = string.Equals(option.ValueType.Name, ValueTypeNames.Boolean, StringComparison.Ordinal);
 
         if (option.Arity.IsFlag && !isBoolean)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Option '{option.Name}' on '{path}' consumes no values but declares type '{option.ValueType.Name}'. " +
                 "A flag is boolean; give it an arity if it should take a value.",
                 option.Name);
@@ -361,8 +492,7 @@ public static class DescriptorValidator
         if (!option.Arity.IsFlag && isBoolean && option.AllowedValues.IsEmpty)
         {
             // Legal, but almost always a mistake: --flag=true is a worse spelling of --flag.
-            Warning(
-                diagnostics,
+            state.Warning(
                 $"Option '{option.Name}' on '{path}' is boolean but requires an explicit value. " +
                 "Consider Arity.Zero with SupportsNegation instead, so users write --flag and --no-flag.",
                 option.Name);
@@ -370,8 +500,7 @@ public static class DescriptorValidator
 
         if (option.SupportsNegation && !option.Arity.IsFlag)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Option '{option.Name}' on '{path}' declares SupportsNegation but takes a value. " +
                 "Negation only has a meaning for a flag.",
                 option.Name);
@@ -379,8 +508,7 @@ public static class DescriptorValidator
 
         if (option.Required && option.DefaultValue is not null)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Option '{option.Name}' on '{path}' is required and also has a default. " +
                 "A default guarantees a value, so the requirement can never fail; drop one of the two.",
                 option.Name);
@@ -388,8 +516,7 @@ public static class DescriptorValidator
 
         if (option.Required && option.Arity.IsFlag)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Option '{option.Name}' on '{path}' is a required flag, which forces the user to type something " +
                 "that carries no information. Model the choice as a value instead.",
                 option.Name);
@@ -399,30 +526,18 @@ public static class DescriptorValidator
         {
             if (option.Arity.IsFlag)
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Option '{option.Name}' on '{path}' declares AllowedValues but consumes no value.",
                     option.Name);
             }
 
             // Ordinal-ignore-case because the binder matches a closed set that way: values differing
             // only in case are the same choice, so listing both is the same mistake as listing one twice.
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var allowed in option.AllowedValues)
-            {
-                if (!seen.Add(allowed))
-                {
-                    Error(
-                        diagnostics,
-                        $"Option '{option.Name}' on '{path}' lists '{allowed}' twice in AllowedValues.",
-                        option.Name);
-                }
-            }
+            ReportDuplicateAllowedValues(option.AllowedValues, option.Name, path, "Option", ref state);
 
-            if (option.DefaultValue is { } @default && !seen.Contains(@default))
+            if (option.DefaultValue is { } @default && !ContainsAllowedValue(option.AllowedValues, @default))
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Option '{option.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
                     option.Name);
             }
@@ -432,8 +547,7 @@ public static class DescriptorValidator
             // meant one mechanism or the other.
             if (option.Completion is { Kind: not CompletionKind.None })
             {
-                Warning(
-                    diagnostics,
+                state.Warning(
                     $"Option '{option.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
                     "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
                     option.Name);
@@ -445,18 +559,17 @@ public static class DescriptorValidator
         CommandDescriptor descriptor,
         OptionDescriptor option,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ref State state)
     {
         foreach (var other in option.ConflictsWith)
         {
             if (string.Equals(other, option.Name, StringComparison.Ordinal))
             {
-                Error(diagnostics, $"Option '{option.Name}' on '{path}' lists itself in ConflictsWith.", option.Name);
+                state.Error($"Option '{option.Name}' on '{path}' lists itself in ConflictsWith.", option.Name);
             }
             else if (descriptor.FindOption(other) is null)
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Option '{option.Name}' on '{path}' conflicts with '{other}', which '{path}' does not declare.",
                     option.Name);
             }
@@ -466,12 +579,11 @@ public static class DescriptorValidator
         {
             if (string.Equals(other, option.Name, StringComparison.Ordinal))
             {
-                Error(diagnostics, $"Option '{option.Name}' on '{path}' lists itself in DependsOn.", option.Name);
+                state.Error($"Option '{option.Name}' on '{path}' lists itself in DependsOn.", option.Name);
             }
             else if (descriptor.FindOption(other) is null)
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Option '{option.Name}' on '{path}' depends on '{other}', which '{path}' does not declare.",
                     option.Name);
             }
@@ -481,10 +593,18 @@ public static class DescriptorValidator
     private static void ValidateArguments(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics)
+        ref State state)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
         var arguments = descriptor.Arguments;
+
+        if (arguments.IsEmpty)
+        {
+            return;
+        }
+
+        HashSet<string>? names = arguments.Length > 1
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : null;
         var sawOptional = false;
 
         for (var i = 0; i < arguments.Length; i++)
@@ -493,19 +613,18 @@ public static class DescriptorValidator
 
             if (NameSyntax.Validate(argument.Name) is { } nameProblem)
             {
-                Error(diagnostics, $"Argument '{argument.Name}' on '{path}' {nameProblem}.", argument.Name);
+                state.Error($"Argument '{argument.Name}' on '{path}' {nameProblem}.", argument.Name);
             }
-            else if (!names.Add(argument.Name))
+            else if (names is not null && !names.Add(argument.Name))
             {
-                Error(diagnostics, $"Command '{path}' declares argument '{argument.Name}' more than once.", argument.Name);
+                state.Error($"Command '{path}' declares argument '{argument.Name}' more than once.", argument.Name);
             }
 
             // Only a trailing argument may absorb an unbounded number of operands: if an earlier
             // one did, there would be no way to decide where it stops and the next begins.
             if (argument.Arity.IsVariadic && i != arguments.Length - 1)
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Argument '{argument.Name}' on '{path}' accepts multiple values but is not last. " +
                     "Only the final argument may be variadic, otherwise operands cannot be assigned unambiguously.",
                     argument.Name);
@@ -515,8 +634,7 @@ public static class DescriptorValidator
             // distinguished from the optional one being supplied.
             if (argument.IsRequired && sawOptional)
             {
-                Error(
-                    diagnostics,
+                state.Error(
                     $"Argument '{argument.Name}' on '{path}' is required but follows an optional argument. " +
                     "Required operands must come first.",
                     argument.Name);
@@ -531,22 +649,11 @@ public static class DescriptorValidator
             {
                 // Same as the option side: under the binder's ordinal-ignore-case match, values
                 // differing only in case are the same choice, so listing both is one duplicate.
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var allowed in argument.AllowedValues)
-                {
-                    if (!seen.Add(allowed))
-                    {
-                        Error(
-                            diagnostics,
-                            $"Argument '{argument.Name}' on '{path}' lists '{allowed}' twice in AllowedValues.",
-                            argument.Name);
-                    }
-                }
+                ReportDuplicateAllowedValues(argument.AllowedValues, argument.Name, path, "Argument", ref state);
 
-                if (argument.DefaultValue is { } @default && !seen.Contains(@default))
+                if (argument.DefaultValue is { } @default && !ContainsAllowedValue(argument.AllowedValues, @default))
                 {
-                    Error(
-                        diagnostics,
+                    state.Error(
                         $"Argument '{argument.Name}' on '{path}' defaults to '{@default}', which is not among its allowed values.",
                         argument.Name);
                 }
@@ -555,8 +662,7 @@ public static class DescriptorValidator
                 // on an operand that also fixes its values is never consulted.
                 if (argument.Completion is { Kind: not CompletionKind.None })
                 {
-                    Warning(
-                        diagnostics,
+                    state.Warning(
                         $"Argument '{argument.Name}' on '{path}' declares both AllowedValues and a completion hint. " +
                         "A closed set is authoritative for completion, so the hint is never consulted; drop one of the two.",
                         argument.Name);
@@ -568,8 +674,7 @@ public static class DescriptorValidator
         // whether the first token is a subcommand name or an operand.
         if (descriptor.HasSubcommands && !arguments.IsEmpty)
         {
-            Error(
-                diagnostics,
+            state.Error(
                 $"Command '{path}' declares both subcommands and positional arguments. " +
                 "The first token would be ambiguous between a subcommand name and an operand.",
                 path);
@@ -579,37 +684,140 @@ public static class DescriptorValidator
     private static void ValidateSubcommands(
         CommandDescriptor descriptor,
         string path,
-        ImmutableArray<Diagnostic>.Builder diagnostics,
-        int depth,
-        Budget budget)
+        ref State state,
+        int depth)
     {
-        var names = new HashSet<string>(StringComparer.Ordinal);
+        var subcommands = descriptor.Subcommands;
 
-        foreach (var subcommand in descriptor.Subcommands)
+        if (subcommands.IsEmpty)
         {
-            foreach (var name in Enumerable.Repeat(subcommand.Name, 1).Concat(subcommand.Aliases))
+            return;
+        }
+
+        HashSet<string>? names = null;
+
+        foreach (var subcommand in subcommands)
+        {
+            if (subcommands.Length > 1 || !subcommand.Aliases.IsEmpty)
             {
-                if (!names.Add(name))
+                names ??= new HashSet<string>(StringComparer.Ordinal);
+
+                if (!names.Add(subcommand.Name))
                 {
-                    Error(
-                        diagnostics,
-                        $"Command '{path}' has more than one subcommand answering to '{name}'.",
-                        name);
+                    state.Error(
+                        $"Command '{path}' has more than one subcommand answering to '{subcommand.Name}'.",
+                        subcommand.Name);
+                }
+
+                foreach (var alias in subcommand.Aliases)
+                {
+                    if (!names.Add(alias))
+                    {
+                        state.Error(
+                            $"Command '{path}' has more than one subcommand answering to '{alias}'.",
+                            alias);
+                    }
                 }
             }
 
-            ValidateCommand(subcommand, $"{path} {subcommand.Name}", diagnostics, depth + 1, budget);
+            ValidateCommand(subcommand, $"{path} {subcommand.Name}", ref state, depth + 1);
 
-            if (budget.Exhausted)
+            if (state.Exhausted)
             {
                 break;
             }
         }
     }
 
-    private static void Error(ImmutableArray<Diagnostic>.Builder diagnostics, string message, string? target)
-        => diagnostics.Add(Diagnostic.Error(DiagnosticCodes.InvalidDescriptor, message, target));
+    private static void ReportDuplicateAllowedValues(
+        ImmutableArray<string> allowedValues,
+        string target,
+        string path,
+        string kind,
+        ref State state)
+    {
+        if (allowedValues.Length <= 8)
+        {
+            for (var i = 1; i < allowedValues.Length; i++)
+            {
+                for (var j = 0; j < i; j++)
+                {
+                    if (string.Equals(allowedValues[i], allowedValues[j], StringComparison.OrdinalIgnoreCase))
+                    {
+                        state.Error(
+                            $"{kind} '{target}' on '{path}' lists '{allowedValues[i]}' twice in AllowedValues.",
+                            target);
+                        break;
+                    }
+                }
+            }
 
-    private static void Warning(ImmutableArray<Diagnostic>.Builder diagnostics, string message, string? target)
-        => diagnostics.Add(Diagnostic.Warning(DiagnosticCodes.InvalidDescriptor, message, target));
+            return;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var allowed in allowedValues)
+        {
+            if (!seen.Add(allowed))
+            {
+                state.Error(
+                    $"{kind} '{target}' on '{path}' lists '{allowed}' twice in AllowedValues.",
+                    target);
+            }
+        }
+    }
+
+    private static bool ContainsAllowedValue(ImmutableArray<string> allowedValues, string value)
+    {
+        foreach (var allowed in allowedValues)
+        {
+            if (string.Equals(allowed, value, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private struct State
+    {
+        private ImmutableArray<Diagnostic>.Builder? _diagnostics;
+        private int _remaining;
+
+        public bool Exhausted;
+
+        public State()
+        {
+            _diagnostics = null;
+            _remaining = MaxCommands;
+            Exhausted = false;
+        }
+
+        public bool Take()
+        {
+            if (_remaining == 0)
+            {
+                Exhausted = true;
+                return false;
+            }
+
+            _remaining--;
+            return true;
+        }
+
+        public void Add(Diagnostic diagnostic)
+            => (_diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(diagnostic);
+
+        public void Error(string message, string? target)
+            => Add(Diagnostic.Error(DiagnosticCodes.InvalidDescriptor, message, target));
+
+        public void Warning(string message, string? target)
+            => Add(Diagnostic.Warning(DiagnosticCodes.InvalidDescriptor, message, target));
+
+        public readonly DescriptorValidationResult ToResult()
+            => _diagnostics is { Count: > 0 } diagnostics
+                ? new DescriptorValidationResult { Diagnostics = diagnostics.ToImmutable() }
+                : DescriptorValidationResult.Valid;
+    }
 }

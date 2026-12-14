@@ -22,6 +22,9 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed class CommandSyntax
 {
+    private static readonly Dictionary<string, LongForm> EmptyLongForms = new(StringComparer.Ordinal);
+    private static readonly Dictionary<char, OptionDescriptor> EmptyShortForms = new();
+
     private readonly Dictionary<string, LongForm> _longForms;
     private readonly Dictionary<char, OptionDescriptor> _shortForms;
 
@@ -87,36 +90,49 @@ public sealed class CommandSyntax
         ArgumentNullException.ThrowIfNull(command);
 
         var globals = (options ?? ParserOptions.Default).GlobalOptions;
-        var longForms = new Dictionary<string, LongForm>(StringComparer.Ordinal);
-        var shortForms = new Dictionary<char, OptionDescriptor>();
-        var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+
+        if (command.Options.IsEmpty && globals.IsEmpty)
+        {
+            return new CommandSyntax(
+                command,
+                ImmutableArray<OptionDescriptor>.Empty,
+                ImmutableArray<OptionDescriptor>.Empty,
+                EmptyLongForms,
+                EmptyShortForms,
+                ImmutableArray<Diagnostic>.Empty);
+        }
+
+        var longForms = new Dictionary<string, LongForm>(
+            command.Options.Length + globals.Length, StringComparer.Ordinal);
+        Dictionary<char, OptionDescriptor>? shortForms = null;
+        ImmutableArray<Diagnostic>.Builder? diagnostics = null;
         var effective = ImmutableArray.CreateBuilder<OptionDescriptor>(command.Options.Length + globals.Length);
-        var acceptedGlobals = ImmutableArray.CreateBuilder<OptionDescriptor>(globals.Length);
+        ImmutableArray<OptionDescriptor>.Builder? acceptedGlobals = null;
 
         foreach (var option in command.Options)
         {
             // A command declaring the same option twice was rejected at registration; if one gets
             // here anyway, the first wins silently rather than the parse becoming unpredictable.
-            Add(option, longForms, shortForms, diagnostics, isGlobal: false);
+            Add(option, longForms, ref shortForms, ref diagnostics, isGlobal: false);
             effective.Add(option);
         }
 
         foreach (var global in globals)
         {
-            if (Add(global, longForms, shortForms, diagnostics, isGlobal: true))
+            if (Add(global, longForms, ref shortForms, ref diagnostics, isGlobal: true))
             {
                 effective.Add(global);
-                acceptedGlobals.Add(global);
+                (acceptedGlobals ??= ImmutableArray.CreateBuilder<OptionDescriptor>(globals.Length)).Add(global);
             }
         }
 
         return new CommandSyntax(
             command,
             effective.ToImmutable(),
-            acceptedGlobals.ToImmutable(),
+            acceptedGlobals?.ToImmutable() ?? [],
             longForms,
-            shortForms,
-            diagnostics.ToImmutable());
+            shortForms ?? EmptyShortForms,
+            diagnostics?.ToImmutable() ?? []);
     }
 
     /// <summary>
@@ -354,15 +370,15 @@ public sealed class CommandSyntax
     private static bool Add(
         OptionDescriptor option,
         Dictionary<string, LongForm> longForms,
-        Dictionary<char, OptionDescriptor> shortForms,
-        ImmutableArray<Diagnostic>.Builder diagnostics,
+        ref Dictionary<char, OptionDescriptor>? shortForms,
+        ref ImmutableArray<Diagnostic>.Builder? diagnostics,
         bool isGlobal)
     {
         if (longForms.ContainsKey(option.Name))
         {
             if (isGlobal)
             {
-                diagnostics.Add(Diagnostic.Warning(
+                (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(Diagnostic.Warning(
                     DiagnosticCodes.ShadowedGlobalOption,
                     $"'--{option.Name}' is declared by the command as well as globally. The command's " +
                     "own declaration is used and the global one is not available here.",
@@ -388,6 +404,7 @@ public sealed class CommandSyntax
 
         if (option.Short is { } letter)
         {
+            shortForms ??= new Dictionary<char, OptionDescriptor>();
             _ = shortForms.TryAdd(letter, option);
         }
 

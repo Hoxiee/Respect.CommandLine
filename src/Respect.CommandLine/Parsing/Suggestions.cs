@@ -96,8 +96,12 @@ internal static class Suggestions
     /// <returns>The distance, or a value greater than <paramref name="ceiling"/>.</returns>
     private static int Distance(string left, string right, int ceiling)
     {
-        var previous = new int[right.Length + 1];
-        var current = new int[right.Length + 1];
+        Span<int> previous = right.Length <= 256
+            ? stackalloc int[right.Length + 1]
+            : new int[right.Length + 1];
+        Span<int> current = right.Length <= 256
+            ? stackalloc int[right.Length + 1]
+            : new int[right.Length + 1];
 
         for (var column = 0; column <= right.Length; column++)
         {
@@ -124,7 +128,9 @@ internal static class Suggestions
                 return best;
             }
 
-            (previous, current) = (current, previous);
+            var swap = previous;
+            previous = current;
+            current = swap;
         }
 
         return previous[right.Length];

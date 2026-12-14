@@ -15,9 +15,16 @@ public sealed record ApplicationOptions
 {
     private readonly ImmutableArray<Diagnostic> _initialDiagnostics = [];
 
+    private string? _name;
+    private string? _version;
+
     /// <summary>Gets the program name used in help, version output, and the synopsis.</summary>
     /// <remarks>Defaults to the entry assembly's simple name, or <c>cli</c> when there is none.</remarks>
-    public string Name { get; init; } = DefaultName();
+    public string Name
+    {
+        get => _name ?? DefaultName();
+        init => _name = value;
+    }
 
     /// <summary>Gets the version reported by <c>--version</c>.</summary>
     /// <remarks>
@@ -25,7 +32,11 @@ public sealed record ApplicationOptions
     /// <c>+</c> removed, so that a semver core and prerelease survive but a commit hash does not
     /// end up in a user-facing line.
     /// </remarks>
-    public string Version { get; init; } = DefaultVersion();
+    public string Version
+    {
+        get => _version ?? DefaultVersion();
+        init => _version = value;
+    }
 
     /// <summary>Gets a one-line summary of the program, shown in root help.</summary>
     public string? Summary { get; init; }
@@ -43,7 +54,8 @@ public sealed record ApplicationOptions
     public ImmutableArray<IConfigurationSource> ConfigurationSources { get; init; } = [];
 
     /// <summary>Gets the environment reader used for option fallbacks.</summary>
-    public Func<string, string?> EnvironmentVariableReader { get; init; } = Environment.GetEnvironmentVariable;
+    public Func<string, string?> EnvironmentVariableReader { get; init; } =
+        BindingOptions.DefaultEnvironmentVariableReader;
 
     /// <summary>Gets the terminal capabilities, or <see langword="null"/> to detect them.</summary>
     public TerminalCapabilities? Terminal { get; init; }
