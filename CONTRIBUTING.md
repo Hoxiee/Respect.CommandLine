@@ -62,8 +62,10 @@ dotnet publish samples/Sample.Aot -c Release
 
 `scripts/verify-pack.sh` packs into a temporary directory and fails if a package is missing, lacks
 its README, or depends on a project that was not packed. CI repeats these checks, verifies that the
-tag matches the packed version, and publishes the packages for `v*` tags when the release secret is
-configured.
+tag matches the packed version, and publishes the packages for `v*` tags with NuGet Trusted
+Publishing. Configure a nuget.org Trusted Publishing policy for this repository, workflow file
+`ci.yml`, and store the NuGet profile name (not an email) as the repository secret `NUGET_USER`; no
+long-lived API key is stored in GitHub.
 
 ## Reporting a bug
 
