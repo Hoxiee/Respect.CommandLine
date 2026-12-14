@@ -1,8 +1,9 @@
 # Plugins
 
 Plugin support is optional. Respect.CommandLine does not discover directories, scan assemblies, or
-load code automatically. A conventional CLI can use `CommandRegistry.Register` and ignore every
-API on this page.
+load code automatically. A conventional CLI can use `StaticCommandLineApplication` and ignore
+every API on this page; that type has no registry or provider registration surface at all. Plugin
+hosts use `CommandLineApplication` over a mutable `CommandRegistry` explicitly.
 
 A plugin host adds two responsibilities:
 
@@ -161,6 +162,9 @@ so it cannot impersonate another source by changing `CommandContribution.SourceI
 A loaded in-process plugin runs with the host process's permissions. It can read files, access the
 network, call framework APIs, and ignore the abstractions offered through `CommandContext`.
 `AssemblyLoadContext` isolates dependency versions and enables unloading; it is not a sandbox.
+A `StaticCommandLineApplication` has no plugin registration API and no registry to expose, but
+full-trust in-process code could still reflect over private fields; process isolation remains the
+boundary for untrusted code.
 
 Before loading third-party code, the host should enforce its trust policy using controls such as a
 fixed allowlist, signatures, manifests, or a directory writable only by an administrator. Code that

@@ -8,6 +8,10 @@ help, and the output envelope, while a **worker process** owns handlers and the 
 implement. A process target is declared on the contribution, so the parser, registry, and help
 renderer do not change.
 
+Out-of-process commands need the open host: `StaticCommandLineApplication` has no invoker chain or
+provider registration surface by design. Use `CommandLineApplication` and `CommandRegistry` for a
+host that composes dynamic or worker-backed commands.
+
 ```csharp
 using System.Diagnostics;
 using Respect.CommandLine;

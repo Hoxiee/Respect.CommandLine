@@ -1,14 +1,24 @@
 # Shell completion
 
 Completion is optional. Reference `Respect.CommandLine.Completion` and call
-`application.AddCompletion()`; an application that does not want a `completion` command does not
-reference the package.
+`AddCompletion()`; an application that does not want a `completion` command does not reference the
+package. For `StaticCommandLineApplication`, add it to the builder before `Build()`; for a dynamic
+`CommandLineApplication`, call it after registration:
 
 The completion engine reads the same `CommandCatalog` as routing and help. It is pure: it does not
 read files, environment variables, or start processes. The shell supplies the line and the engine
 returns candidates plus instructions such as “complete files” or “complete commands from PATH”.
 
 ## Install it
+
+```csharp
+var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+    .Command(/* ... */)
+    .AddCompletion()
+    .Build();
+```
+
+or
 
 ```csharp
 application.AddCompletion();

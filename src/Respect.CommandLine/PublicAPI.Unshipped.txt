@@ -118,3 +118,78 @@ Respect.CommandLine.StandardOptions.Version = 2 -> Respect.CommandLine.StandardO
 Respect.CommandLine.CommandLineApplication.AddInvoker(Respect.CommandLine.ICommandInvoker! invoker) -> System.IDisposable!
 
 Respect.CommandLine.CommandLineApplication.EffectiveParser.get -> Respect.CommandLine.ParserOptions!
+Respect.CommandLine.StaticCommandLineApplication
+Respect.CommandLine.StaticCommandLineApplicationBuilder
+static Respect.CommandLine.StaticCommandLineApplication.Create(string! name, string? version = null, string? summary = null) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+static Respect.CommandLine.StaticCommandLineApplication.Create(Respect.CommandLine.ApplicationOptions! options) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplication.Options.get -> Respect.CommandLine.ApplicationOptions!
+Respect.CommandLine.StaticCommandLineApplication.Catalog.get -> Respect.CommandLine.CommandCatalog!
+Respect.CommandLine.StaticCommandLineApplication.RunAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Options.get -> Respect.CommandLine.ApplicationOptions!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Name(string! name) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Version(string! version) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Summary(string! summary) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Description(string! description) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Services(System.IServiceProvider? services) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.StandardOutput(System.IO.TextWriter? writer) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.StandardError(System.IO.TextWriter? writer) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Configure(System.Func<Respect.CommandLine.ApplicationOptions!, Respect.CommandLine.ApplicationOptions!>! configure) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(Respect.CommandLine.CommandDescriptor! command) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(Respect.CommandLine.CommandDescriptor! command, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(Respect.CommandLine.CommandDescriptor! command, System.Func<Respect.CommandLine.CommandContext!, int>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(Respect.CommandLine.CommandDescriptor! command, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<int>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(Respect.CommandLine.CommandDescriptor! command, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Action<Respect.CommandLine.CommandBuilder!>? configure) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Func<Respect.CommandLine.CommandContext!, int>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<int>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Action<Respect.CommandLine.CommandBuilder!>? configure, System.Func<Respect.CommandLine.CommandContext!, int>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Action<Respect.CommandLine.CommandBuilder!>? configure, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<int>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Action<Respect.CommandLine.CommandBuilder!>? configure, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, System.Action<Respect.CommandLine.CommandBuilder!>? configure, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(Respect.CommandLine.CommandId commandId, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(Respect.CommandLine.CommandId commandId, System.Func<Respect.CommandLine.CommandContext!, int>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(Respect.CommandLine.CommandId commandId, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<int>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(Respect.CommandLine.CommandId commandId, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Build() -> Respect.CommandLine.StaticCommandLineApplication!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Command(string! id, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(string! commandId, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(string! commandId, System.Func<Respect.CommandLine.CommandContext!, int>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(string! commandId, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<int>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Handler(string! commandId, System.Func<Respect.CommandLine.CommandContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.HelpRenderer
+virtual Respect.CommandLine.HelpRenderer.Invoke(Respect.CommandLine.HelpRenderContext! context) -> bool
+Respect.CommandLine.HelpRenderContext
+override Respect.CommandLine.HelpRenderContext.ToString() -> string!
+static Respect.CommandLine.HelpRenderContext.operator !=(Respect.CommandLine.HelpRenderContext? left, Respect.CommandLine.HelpRenderContext? right) -> bool
+static Respect.CommandLine.HelpRenderContext.operator ==(Respect.CommandLine.HelpRenderContext? left, Respect.CommandLine.HelpRenderContext? right) -> bool
+override Respect.CommandLine.HelpRenderContext.GetHashCode() -> int
+override Respect.CommandLine.HelpRenderContext.Equals(object? obj) -> bool
+Respect.CommandLine.HelpRenderContext.Equals(Respect.CommandLine.HelpRenderContext? other) -> bool
+Respect.CommandLine.HelpRenderContext.<Clone>$() -> Respect.CommandLine.HelpRenderContext!
+Respect.CommandLine.HelpRenderContext.HelpRenderContext() -> void
+Respect.CommandLine.HelpRenderContext.Request.get -> Respect.CommandLine.HelpRequest!
+Respect.CommandLine.HelpRenderContext.Request.init -> void
+Respect.CommandLine.HelpRenderContext.Model.get -> Respect.CommandLine.HelpModel!
+Respect.CommandLine.HelpRenderContext.Model.init -> void
+Respect.CommandLine.HelpRenderContext.Output.get -> Respect.CommandLine.IOutput!
+Respect.CommandLine.HelpRenderContext.Output.init -> void
+Respect.CommandLine.HelpRenderContext.Options.get -> Respect.CommandLine.ApplicationOptions!
+Respect.CommandLine.HelpRenderContext.Options.init -> void
+Respect.CommandLine.HelpRenderContext.Catalog.get -> Respect.CommandLine.CommandCatalog!
+Respect.CommandLine.HelpRenderContext.Catalog.init -> void
+Respect.CommandLine.HelpRenderContext.IsRoot.get -> bool
+Respect.CommandLine.HelpRenderContext.IsRoot.init -> void
+Respect.CommandLine.HelpRenderContext.IsExplicitHelp.get -> bool
+Respect.CommandLine.HelpRenderContext.IsExplicitHelp.init -> void
+Respect.CommandLine.HelpOptions.Renderer.get -> Respect.CommandLine.HelpRenderer?
+Respect.CommandLine.HelpOptions.Renderer.init -> void
+Respect.CommandLine.GlobalOptionParser
+Respect.CommandLine.GlobalOptionParseResult
+Respect.CommandLine.GlobalOptionParseResult.Options.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ParsedOption!>
+Respect.CommandLine.GlobalOptionParseResult.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.GlobalOptionParseResult.Remaining.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.InputToken>
+Respect.CommandLine.GlobalOptionParseResult.HasErrors.get -> bool
+Respect.CommandLine.GlobalOptionParseResult.TryGetOption(string! name, out Respect.CommandLine.ParsedOption? option) -> bool
+static Respect.CommandLine.GlobalOptionParser.Parse(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.ParserOptions? options = null) -> Respect.CommandLine.GlobalOptionParseResult!

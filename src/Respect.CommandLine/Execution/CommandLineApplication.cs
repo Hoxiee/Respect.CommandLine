@@ -54,6 +54,8 @@ public sealed class CommandLineApplication
     };
 
     private readonly ParserOptions _parser;
+    private readonly CommandRegistry? _registry;
+    private readonly CommandCatalog? _closedCatalog;
     private BindingOptions? _bindingDefaults;
     private readonly object _invokerGate = new();
     private ConditionalWeakTable<CommandDescriptor, CommandSyntax>? _syntaxCache;
@@ -71,12 +73,39 @@ public sealed class CommandLineApplication
     /// <param name="options">The options, or <see langword="null"/> for the defaults.</param>
     /// <exception cref="ArgumentNullException"><paramref name="registry"/> is <see langword="null"/>.</exception>
     public CommandLineApplication(CommandRegistry registry, ApplicationOptions? options = null)
+        : this(
+            registry ?? throw new ArgumentNullException(nameof(registry)),
+            closedCatalog: null,
+            options,
+            new CommandHandlerRegistry())
     {
-        ArgumentNullException.ThrowIfNull(registry);
+    }
 
-        Registry = registry;
+    /// <summary>
+    /// Creates an application over an immutable catalog, without a mutable registry behind it.
+    /// </summary>
+    internal CommandLineApplication(
+        CommandCatalog catalog,
+        ApplicationOptions? options,
+        CommandHandlerRegistry handlers)
+        : this(
+            registry: null,
+            closedCatalog: catalog ?? throw new ArgumentNullException(nameof(catalog)),
+            options,
+            handlers ?? throw new ArgumentNullException(nameof(handlers)))
+    {
+    }
+
+    private CommandLineApplication(
+        CommandRegistry? registry,
+        CommandCatalog? closedCatalog,
+        ApplicationOptions? options,
+        CommandHandlerRegistry handlers)
+    {
+        _registry = registry;
+        _closedCatalog = closedCatalog;
         Options = options ?? new ApplicationOptions();
-        Handlers = new CommandHandlerRegistry();
+        Handlers = handlers;
         _parser = BuildParserOptions(Options);
 
         var resolver = Options.Handlers is null
@@ -89,7 +118,12 @@ public sealed class CommandLineApplication
     }
 
     /// <summary>Gets the registry each run takes its catalog snapshot from.</summary>
-    public CommandRegistry Registry { get; }
+    /// <remarks>
+    /// A <see cref="StaticCommandLineApplication"/> is backed by a closed catalog and has no
+    /// registry; it does not expose this object at all.
+    /// </remarks>
+    public CommandRegistry Registry => _registry
+        ?? throw new InvalidOperationException("This application has a closed command set and no registry.");
 
     /// <summary>Gets the options this application was built with.</summary>
     public ApplicationOptions Options { get; }
@@ -236,7 +270,8 @@ public sealed class CommandLineApplication
         ConsoleOutput? output,
         CancellationToken cancellationToken)
     {
-        var catalog = await Registry.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+        var catalog = _closedCatalog
+            ?? await _registry!.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
 
         if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
         {
@@ -315,7 +350,7 @@ public sealed class CommandLineApplication
 
                 if (flags.Help)
                 {
-                    EmitHelp(output, rootRequest);
+                    EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: true);
                     return Complete(output, [], null, ExitCodes.Success);
                 }
 
@@ -329,7 +364,7 @@ public sealed class CommandLineApplication
                     return Complete(output, [], null, ExitCodes.UsageError);
                 }
 
-                EmitHelp(output, rootRequest);
+                EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help);
                 return Complete(output, [], null, ExitCodes.Success);
             }
 
@@ -344,7 +379,7 @@ public sealed class CommandLineApplication
                 return Complete(output, [], null, ExitCodes.UsageError);
             }
 
-            EmitHelp(output, rootRequest);
+            EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help);
             return Complete(output, [], null, ExitCodes.Success);
         }
 
@@ -380,7 +415,7 @@ public sealed class CommandLineApplication
 
         if (flags.Help)
         {
-            EmitHelp(output, Request());
+            EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true);
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
         }
 
@@ -390,7 +425,7 @@ public sealed class CommandLineApplication
         // mistyping something needs the help, and printing both would bury it.
         if (Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name))
         {
-            EmitHelp(output, Request());
+            EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true);
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
         }
 
@@ -471,7 +506,7 @@ public sealed class CommandLineApplication
         return Complete(output, route.Path, command.Id, result.ExitCode);
     }
 
-    private static ParserOptions BuildParserOptions(ApplicationOptions options)
+    internal static ParserOptions BuildParserOptions(ApplicationOptions options)
     {
         var parser = options.Parser;
 
@@ -915,7 +950,12 @@ public sealed class CommandLineApplication
         };
     }
 
-    private void EmitHelp(ConsoleOutput output, HelpRequest request)
+    private void EmitHelp(
+        ConsoleOutput output,
+        HelpRequest request,
+        CommandCatalog catalog,
+        bool isRoot,
+        bool isExplicitHelp)
     {
         if (output.IsMachineReadable)
         {
@@ -923,8 +963,29 @@ public sealed class CommandLineApplication
             return;
         }
 
+        var model = HelpModel.For(request);
+
+        if (Options.Help.Renderer is { } renderer)
+        {
+            var context = new HelpRenderContext
+            {
+                Request = request,
+                Model = model,
+                Output = output,
+                Options = Options,
+                Catalog = catalog,
+                IsRoot = isRoot,
+                IsExplicitHelp = isExplicitHelp,
+            };
+
+            if (renderer(context))
+            {
+                return;
+            }
+        }
+
         output.Write(TextHelpRenderer.RenderWithOptions(
-            HelpModel.For(request), Options.Help.Resolve(output.Width, output.SupportsColor)));
+            model, Options.Help.Resolve(output.Width, output.SupportsColor)));
     }
 
     /// <summary>

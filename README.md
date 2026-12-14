@@ -42,9 +42,10 @@ apart:
   resolving a name collision never changes which code runs.
 - **Every surface shares one tree.** Routing, parsing, validation, help, completion, and `--json`
   all read the same catalog.
-- **Runtime extensibility is a seam, not the default.** A static CLI registers commands at startup
-  and stops there. A host that needs modules or plugins opts in to providers, immutable snapshots,
-  and deterministic conflict policies.
+- **Runtime extensibility is a seam, not the default.** A static CLI uses
+  `StaticCommandLineApplication`, whose command tree is sealed at build time and has no mutation
+  API. A host that needs modules or plugins opts in to `CommandLineApplication`, providers,
+  immutable snapshots, and deterministic conflict policies.
 - **Deployment stays boring.** The packages target .NET 10, depend only on the BCL, and are
   trimming-safe and Native AOT compatible. There is no reflection on the command path.
 
@@ -76,46 +77,34 @@ Replace `Program.cs` with:
 ```csharp
 using Respect.CommandLine;
 
-var build = CommandBuilder.Create("acme.build", "build")
-    .Summary("Compile a project.")
-    .Option("jobs", option => option
-        .Short('j')
-        .Takes(ValueTypeRef.Int32)
-        .Default(1)
-        .ValueName("N")
-        .Summary("Number of parallel jobs."))
-    .Argument("project", argument => argument
-        .Required()
-        .OfType(ValueTypeRef.Path)
-        .Summary("Project to compile.")
-        .CompletesFiles("*.csproj"))
+var application = StaticCommandLineApplication.Create("acme", "1.0.0", "Acme developer tools.")
+    .Command(
+        "acme.build",
+        build => build
+            .Summary("Compile a project.")
+            .Option("jobs", option => option
+                .Short('j')
+                .Takes(ValueTypeRef.Int32)
+                .Default(1)
+                .ValueName("N")
+                .Summary("Number of parallel jobs."))
+            .Argument("project", argument => argument
+                .Required()
+                .OfType(ValueTypeRef.Path)
+                .Summary("Project to compile.")
+                .CompletesFiles("*.csproj")),
+        context =>
+        {
+            var project = context.Values.GetValueOrDefault<string>("project");
+            var jobs = context.Values.GetValueOrDefault<int>("jobs");
+
+            context.Output.WriteLine($"Building {project} with {jobs} jobs.");
+            context.Output.AddData("project", project);
+            context.Output.AddData("jobs", jobs);
+
+            return 0;
+        })
     .Build();
-
-var registry = new CommandRegistry();
-using var registration = registry.Register(new CommandContribution
-{
-    Descriptor = build,
-    SourceId = "acme",
-});
-
-var application = new CommandLineApplication(registry, new ApplicationOptions
-{
-    Name = "acme",
-    Version = "1.0.0",
-    Summary = "Acme developer tools.",
-});
-
-application.Handlers.Add(build.Id, context =>
-{
-    var project = context.Values.GetValueOrDefault<string>("project");
-    var jobs = context.Values.GetValueOrDefault<int>("jobs");
-
-    context.Output.WriteLine($"Building {project} with {jobs} jobs.");
-    context.Output.AddData("project", project);
-    context.Output.AddData("jobs", jobs);
-
-    return 0;
-});
 
 return await application.RunAsync(args);
 ```
@@ -172,11 +161,14 @@ $ acme build src/App.csproj -j 4 --json | jq '.data'
 ```
 
 The same declaration also drives shell completion once you reference the optional completion
-package:
+package: add `.AddCompletion()` to the builder chain before `.Build()`.
 
-```csharp
-application.AddCompletion();
-```
+The static facade is closed by construction. `StaticCommandLineApplication` exposes only
+`Options`, the immutable `Catalog`, and `RunAsync`; it has no registry, handler registry, provider
+seam, or invoker list to attach to. `Build()` validates the whole tree, fails on declaration or
+name errors, copies the handlers, and seals the application. Mutating the builder afterwards cannot
+change what was built, and there is no ambient discovery or loading path for a plugin to find. For
+same-process code, reflection is still possible; process isolation remains the security boundary.
 
 Continue with [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md)
 for subcommands, environment and configuration fallbacks, custom validations, and completion.
@@ -216,10 +208,17 @@ when commands run in a worker process. There is no plugin loader or assembly dis
 
 ## Runtime-extensible hosts
 
-Runtime registration is optional. A normal static CLI registers its commands and never uses these
-APIs. A host that accepts modules or plugins references the same model through
-`Respect.CommandLine.Abstractions` in each plugin, receives descriptors from an
-`ICommandProvider`, and resolves handlers separately through `ICommandHandlerResolver`:
+`StaticCommandLineApplication` has no registration or provider surface at all. When a host wants
+modules or plugins, use the mutable `CommandLineApplication` and `CommandRegistry` directly:
+
+```csharp
+var registry = new CommandRegistry();
+var application = new CommandLineApplication(registry, options);
+```
+
+A plugin references the same model through `Respect.CommandLine.Abstractions`, receives
+descriptors from an `ICommandProvider`, and resolves handlers separately through
+`ICommandHandlerResolver`:
 
 ```csharp
 var commands = registry.RegisterSource(provider);

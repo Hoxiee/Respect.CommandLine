@@ -4,6 +4,15 @@ Respect.CommandLine has a small core for ordinary, statically composed CLIs. Run
 and plugins use the same seams, but are optional. The framework performs no discovery or dynamic
 loading; the catalog changes only when application code registers or removes contributions.
 
+There are two public application front doors over the same pipeline:
+
+- `StaticCommandLineApplication` is closed by construction. Its builder validates root descriptors
+  once, compiles an immutable `CommandCatalog`, copies the handlers, and returns an object with no
+  registry, provider, or invoker registration surface. It is the default choice for an ordinary
+  CLI.
+- `CommandLineApplication` is the open host. It owns a mutable `CommandRegistry`, exposes handlers
+  and invokers, and accepts providers for runtime modules and plugins.
+
 The central model is simple: **a command is data.** `CommandDescriptor` is an immutable record
 holding a name, options, arguments, help text, and metadata. It holds no delegate and no
 `System.Type`, so it can be serialized and inspected without loading executable code.
@@ -32,9 +41,11 @@ piece:
 args ─► catalog snapshot ─► route ─► parse ─► bind ─► validate ─► invoke ─► render ─► exit code
 ```
 
-- **Snapshot.** `CommandRegistry` is mutable and thread-safe; `CommandCatalog` is an immutable tree
-  taken from it. Routing, parsing, help, and execution work only on a snapshot. If an application
-  registers a module or plugin mid-run, the invocation already in progress keeps its original tree.
+- **Snapshot.** For a dynamic host, `CommandRegistry` is mutable and thread-safe and
+  `CommandCatalog` is an immutable tree taken from it. Routing, parsing, help, and execution work
+  only on a snapshot, so registering a plugin mid-run cannot change an invocation already in
+  progress. A `StaticCommandLineApplication` has no registry: its one catalog is compiled by the
+  builder and used for every run.
 - **Route** walks the tree consuming leading non-option tokens (`acme repo sync`), and returns the
   command plus the arguments left over.
 - **Parse** is a pure function: `(descriptor, args) → ParseResult`. No I/O, no environment, no
@@ -46,7 +57,8 @@ args ─► catalog snapshot ─► route ─► parse ─► bind ─► valida
   tell an explicit `--jobs 1` from a default of `1`.
 - **Invoke** goes through `ICommandInvoker`. `InProcessInvoker` looks the handler up by
   `CommandId`; the optional `Respect.CommandLine.Process` package supplies a stdio invoker that
-  speaks the same interface, and nothing above it changes.
+  speaks the same interface, and nothing above it changes. A static application installs its
+  in-process invoker at construction and exposes no API to append another.
 
 Handlers live in `CommandHandlerRegistry`, keyed by `CommandId`, entirely beside the descriptors.
 That separation is what lets a descriptor stay serializable — and it means a declared command with
@@ -60,7 +72,19 @@ Both exist because they answer different questions.
   what an out-of-process or non-.NET command needs.
 - `CommandContribution.ParentPath` **in the registry** mounts a command inside a command the
   contributor has never seen. `ParentPath = ["build"]` gives you `acme build wasm` without holding
-  `build`'s descriptor, or knowing who declared it.
+  `build`'s descriptor, or knowing who declared it. This is a dynamic-host mechanism; a static
+  application declares its trees inline and seals them.
+
+## Host hooks
+
+Two extension seams stay outside the command model:
+
+- `HelpOptions.Renderer` receives a `HelpRenderContext` (request, model, output, catalog, root and
+  explicit-help flags) and can replace the human-readable page without bypassing routing or the
+  machine-readable `--help --json` contract.
+- `GlobalOptionParser.Parse` reads the parser's declared global options before the catalog exists,
+  using the application parser's own option rules; the original arguments still go to
+  `CommandLineApplication.RunAsync`.
 
 ## Output
 

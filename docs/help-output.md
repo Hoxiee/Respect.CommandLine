@@ -91,6 +91,43 @@ A host that renders a `HelpModel` itself passes a `TextHelpOptions` (width, them
 to `TextHelpRenderer.Render`; `HelpOptions.Resolve(width, supportsColor)` produces one from the
 policy and the run's actual capability.
 
+## Custom renderer
+
+A host that wants its own terminal layout sets `HelpOptions.Renderer` once on
+`ApplicationOptions.Help`:
+
+```csharp
+var options = new ApplicationOptions
+{
+    Name = "acme",
+    Version = "1.0.0",
+    Help = HelpOptions.Compact with
+    {
+        Renderer = context =>
+        {
+            if (context.Catalog.HasErrors)
+                return false; // fall back to the built-in text renderer
+
+            context.Output.Write(MyLayout.Render(context.Model, context.Output.Width));
+            return true;
+        },
+    },
+};
+```
+
+The hook receives a `HelpRenderContext` with the resolved `HelpRequest`, the built `HelpModel`,
+the run's `IOutput`, application options, the immutable `CommandCatalog`, and two flags: `IsRoot`
+and `IsExplicitHelp`. The latter distinguishes a bare invocation's default root page from an
+explicit `--help`/`-h` request, so a host can draw a landing page or a directory page without
+re-routing the command line.
+
+Returning `true` means the renderer wrote the page; returning `false` falls back to
+`TextHelpRenderer` and the built-in `HelpOptions.Resolve` policy. The engine still owns routing,
+standard-option ownership, diagnostics, exit codes, and the bare-invocation rule. `--help --json`
+is a machine contract and never calls the custom renderer. `HelpRenderContext.Output.Width` and
+`SupportsColor` already reflect redirection, `--no-color`, and terminal capability, so a renderer
+does not need to probe the environment again.
+
 ## Usage on error
 
 A usage error prints its diagnostic and then the same `USAGE` block the help shows, on standard

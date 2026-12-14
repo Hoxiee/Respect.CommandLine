@@ -7,6 +7,16 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
 ### Added
 
+- **Closed static application facade (`StaticCommandLineApplication`).** `Create(...)` returns a
+  fluent `StaticCommandLineApplicationBuilder` with `Name`/`Version`/`Summary`/`Description`/
+  `Services`/`StandardOutput`/`StandardError`/`Configure`, `Command` and `Handler` overloads for
+  identifiers, descriptors, delegate handlers, and `ICommandHandler`, and `Build()`. The builder
+  validates the whole tree once, rejects invalid descriptors, duplicate identifiers, and name
+  conflicts, compiles an immutable catalog, and copies handlers into an application that exposes
+  only `Options`, `Catalog`, and `RunAsync` — no registry, provider, handler registry, or invoker
+  surface to extend. Changing the builder after `Build()` does not affect an application already
+  built. `Respect.CommandLine.Completion` adds `AddCompletion` for the static builder before it
+  is sealed.
 - **Out-of-process command transport (`Respect.CommandLine.Process`).** `ProcessCommandProvider`
   discovers a worker's descriptors over a versioned line-delimited JSON protocol on stdio,
   `ProcessInvoker` executes `process:<name>` targets, and `CommandWorker` serves descriptors and
@@ -16,6 +26,15 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   failures, crashes, malformed frames, and unsupported custom converter values report `RCL3006`.
   The transport runs one worker per invocation and does not pool or multiplex yet. See
   `docs/out-of-process.md` and `samples/Sample.Worker`.
+- **Host help renderer hook (`HelpOptions.Renderer`).** A host can render the human help page from
+  a `HelpRenderContext` containing the resolved request, `HelpModel`, output, options, immutable
+  catalog, and root/explicit-help flags. Returning `false` falls back to the built-in text
+  renderer; machine-readable help never calls the hook.
+- **Pre-routing global option scan (`GlobalOptionParser`).** Reads `ParserOptions.GlobalOptions`
+  with the application parser's resolution and value rules before a catalog exists, returning
+  parsed options, diagnostics that concern those options, and the remaining original tokens. Hosts
+  pass the original arguments on to the application; `GlobalOptionParseResult.Remaining` supports
+  early decisions such as lazy composition.
 
 ### Changed
 

@@ -64,6 +64,24 @@ public sealed record HelpOptions
     public HelpTheme Theme { get; init; } = HelpTheme.Default;
 
     /// <summary>
+    /// Gets a host renderer that replaces the built-in human-readable help page, or
+    /// <see langword="null"/> to keep the built-in renderer.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The application keeps routing, option ownership, diagnostics, exit codes, and the
+    /// <c>--help --json</c> contract. A renderer receives the resolved request and model, writes
+    /// through <see cref="HelpRenderContext.Output"/>, and returns <see langword="false"/> to
+    /// fall back to the built-in text renderer when it does not want to handle a request.
+    /// </para>
+    /// <para>
+    /// The renderer is host policy, like colour mode and hidden sections; it is not an end-user
+    /// switch.
+    /// </para>
+    /// </remarks>
+    public HelpRenderer? Renderer { get; init; }
+
+    /// <summary>
     /// Gets whether section headings are followed by a colon (<c>USAGE:</c> rather than
     /// <c>USAGE</c>). <see langword="false"/> by default.
     /// </summary>
@@ -106,6 +124,7 @@ public sealed record HelpOptions
                 && ColorMode == other.ColorMode
                 && Theme == other.Theme
                 && HeadingsEndWithColon == other.HeadingsEndWithColon
+                && Equals(Renderer, other.Renderer)
                 && HiddenSections.AsSpan().SequenceEqual(other.HiddenSections.AsSpan()));
 
     /// <inheritdoc/>
@@ -115,6 +134,7 @@ public sealed record HelpOptions
         hash.Add(ColorMode);
         hash.Add(Theme);
         hash.Add(HeadingsEndWithColon);
+        hash.Add(Renderer);
 
         foreach (var section in HiddenSections)
         {

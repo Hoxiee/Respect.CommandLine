@@ -318,7 +318,9 @@ public static class CompletionCommands
 
     /// <summary>Answers the question a shell script asks on every keypress.</summary>
     internal sealed class CompleteHandler(
-        CommandRegistry registry, ParserOptions parser, CompletionService service) : ICommandHandler
+        Func<CancellationToken, ValueTask<CommandCatalog>> catalogSource,
+        ParserOptions parser,
+        CompletionService service) : ICommandHandler
     {
         public async ValueTask<CommandResult> ExecuteAsync(
             CommandContext context, CancellationToken cancellationToken)
@@ -331,7 +333,7 @@ public static class CompletionCommands
                 : (int?)null;
 
             // A fresh snapshot per keypress, so a plugin that loaded a second ago is included.
-            var catalog = await registry.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+            var catalog = await catalogSource(cancellationToken).ConfigureAwait(false);
             var request = CompletionRequest.ForLine(catalog, line, position) with { Parser = parser };
 
             var result = await service.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
