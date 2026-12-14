@@ -82,6 +82,10 @@ internal sealed class ProcessMessage
     public Diagnostic[]? Diagnostics { get; init; }
 
     public string? Message { get; init; }
+
+    public string? Method { get; init; }
+
+    public JsonNode? Payload { get; init; }
 }
 
 internal sealed class ProcessOutputSettings

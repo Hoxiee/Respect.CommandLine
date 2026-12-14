@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
 
@@ -44,6 +45,17 @@ public sealed class ProcessInvoker : ICommandInvoker
 
     /// <summary>Gets the full invocation target this invoker answers to.</summary>
     public string Target { get; }
+
+    /// <summary>
+    /// Gets the callback that answers worker-to-host calls, or <see langword="null"/> when the
+    /// worker cannot call back into the host.
+    /// </summary>
+    /// <remarks>
+    /// A worker handler reaches this callback through <see cref="ProcessHost.CallAsync"/>.
+    /// The callback runs in the host while the worker waits, and its return value or error is sent
+    /// back over the same stdio session without ending the invocation.
+    /// </remarks>
+    public ProcessHostCallHandler? HostCallHandler { get; init; }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -104,7 +116,6 @@ public sealed class ProcessInvoker : ICommandInvoker
                 static state => ((WorkerProcess)state!).Kill(),
                 worker);
             worker.Write(request);
-            worker.CloseInput();
 
             while (true)
             {
@@ -165,6 +176,10 @@ public sealed class ProcessInvoker : ICommandInvoker
                         context.Output.SetData(message.Data);
                         break;
 
+                    case "hostCall":
+                        await AnswerHostCallAsync(worker, message, cancellationToken).ConfigureAwait(false);
+                        break;
+
                     case "error":
                         throw new ProcessProtocolException(message.Message ?? $"Worker '{Target}' reported an error.");
 
@@ -220,6 +235,8 @@ public sealed class ProcessInvoker : ICommandInvoker
         {
             if (worker is not null)
             {
+                worker.CloseInput();
+
                 if (!completed && !worker.HasExited)
                 {
                     worker.Kill();
@@ -229,6 +246,58 @@ public sealed class ProcessInvoker : ICommandInvoker
                 worker.Dispose();
             }
         }
+    }
+
+    private async ValueTask AnswerHostCallAsync(
+        WorkerProcess worker,
+        ProcessMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(message.Id) || string.IsNullOrWhiteSpace(message.Method))
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{Target}' sent a host call without an id or method.");
+        }
+
+        JsonNode? result = null;
+        string? error = null;
+        var handler = HostCallHandler;
+
+        if (handler is null)
+        {
+            error = $"Worker '{Target}' asked the host for '{message.Method}', but no host call handler is installed.";
+        }
+        else
+        {
+            try
+            {
+                result = await handler(message.Method, message.Payload, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                error = exception.Message;
+            }
+        }
+
+        worker.Write(error is null
+            ? new ProcessMessage
+            {
+                Protocol = ProcessProtocol.Version,
+                Type = "hostCallResult",
+                Id = message.Id,
+                Payload = result,
+            }
+            : new ProcessMessage
+            {
+                Protocol = ProcessProtocol.Version,
+                Type = "error",
+                Id = message.Id,
+                Message = error,
+            });
     }
 
     /// <summary>

@@ -77,13 +77,21 @@ process target fails with [`RCL3001`](diagnostics.md).
 
 ## Execution semantics
 
-- **One worker process per invocation.** The host starts the worker, writes one `invoke` frame,
-  closes the worker's standard input, and reads frames until the result. A worker serves requests
-  sequentially until its input closes, so it exits after the one request. Pooling and multiplexing
-  are not implemented yet; the `id` field is already carried on requests and results.
+- **One worker process per invocation.** The host starts the worker, writes one `invoke` frame, and
+  reads frames until the result while keeping the worker's input open for host call answers. It
+  closes that input after the result or on failure; a worker serves requests sequentially until its
+  input closes, so it exits after the one request. Pooling and multiplexing are not implemented
+  yet; the `id` field is already carried on requests and results.
 - **The host parses and binds.** The worker receives the command id, the resolved command path, the
   raw arguments, the bound values with their sources and occurrence counts, and the host's output
   settings. It does not re-parse the command line.
+- **Handlers can call back into the host.** While a handler runs, `ProcessHost.CallAsync(method,
+  payload, cancellationToken)` sends a request to the host's `ProcessHostCallHandler` and waits for
+  its JSON answer. The handler runs in the host process and can use host-only services or
+  interaction surfaces, such as the host's prompts. The callback is scoped to the current handler:
+  `ProcessHost.IsAvailable` is false outside it, and a late call fails. A host call failure is an
+  ordinary handler failure, not a transport failure. The host call is answered on the same stdio
+  session, so the host must keep the worker's input open until the result arrives.
 - **Output streams into the host's `IOutput`.** `Write`, `WriteLine`, `WriteError`,
   `WriteErrorLine`, `WriteDiagnostic`, and structured data become protocol events. The host applies
   them to the same `ConsoleOutput` it uses in process, so `--json` keeps prose on standard error and
@@ -202,6 +210,20 @@ The event types are `write`, `writeLine`, `writeError`, `writeErrorLine`, `diagn
 `setData`. `setData` carries the whole structured payload, replacing any previous payload, which is
 how `SetData` and `AddData` reach the host with the same object-or-null rules as in process.
 
+While a handler runs it may send a host call and wait for the matching answer:
+
+```json
+{"protocol":1,"type":"hostCall","id":"host-1","method":"prompt.ask","payload":{"label":"Name"}}
+{"protocol":1,"type":"hostCallResult","id":"host-1","payload":"Ada"}
+```
+
+The host answers a failed call with an `error` frame carrying the same `id`; the worker turns it
+into an exception inside the handler, so the invocation still ends normally with a result. Calls
+are serialized, and the `Error`/`hostCallResult` frame must match the pending `id`. Set
+`ProcessInvoker.HostCallHandler` to answer calls; without it the worker receives an error answer.
+Handlers call `ProcessHost.CallAsync` while `CommandWorker` invokes them; `ProcessHost.IsAvailable`
+reports whether a handler is active.
+
 The invocation ends with exactly one result:
 
 ```json
@@ -228,6 +250,7 @@ Current limits, kept deliberately small for version 1:
 
 - one worker process per invocation; no pool or multiplexing;
 - built-in converter value types only across the boundary;
-- a worker serves requests sequentially;
+- a worker serves requests sequentially, and host calls are serialized within one handler;
+- host call payloads and results use the same 1 MiB frame bound and are opaque to the transport;
 - descriptors are discovered at catalog materialization time, not hot-reloaded from a running
   worker.

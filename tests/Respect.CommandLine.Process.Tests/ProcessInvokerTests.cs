@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Xunit;
 
 namespace Respect.CommandLine.Process.Tests;
@@ -13,7 +14,7 @@ public sealed class ProcessInvokerTests
 
         var contributions = await provider.GetCommandsAsync(TestContext.Current.CancellationToken);
 
-        Assert.Equal(3, contributions.Count);
+        Assert.Equal(4, contributions.Count);
         Assert.All(contributions, contribution =>
         {
             Assert.Equal("sample-worker", contribution.SourceId);
@@ -23,6 +24,7 @@ public sealed class ProcessInvokerTests
             contribution.Descriptor.Id.Value == "worker.greet" && contribution.Descriptor.Name == "greet");
         Assert.Contains(contributions, contribution => contribution.Descriptor.Name == "fail");
         Assert.Contains(contributions, contribution => contribution.Descriptor.Name == "wait");
+        Assert.Contains(contributions, contribution => contribution.Descriptor.Name == "ask");
     }
 
     [Fact]
@@ -62,6 +64,42 @@ public sealed class ProcessInvokerTests
         Assert.True(workerPid > 0);
         Assert.NotEqual(Environment.ProcessId, workerPid);
         Assert.Equal("Hello Ada.\nHello Ada.\n", host.Error);
+    }
+
+    [Fact]
+    public async Task HostCallHandlerAnswersWorkerRequests()
+    {
+        var calls = new List<(string Method, JsonNode? Payload)>();
+        using var host = new Host(
+            targetName: "sample-worker",
+            startInfo: WorkerStartInfo(),
+            includeProvider: true,
+            hostCallHandler: (method, payload, _) =>
+            {
+                calls.Add((method, payload));
+                return ValueTask.FromResult<JsonNode?>(JsonValue.Create("Ada"));
+            });
+
+        var exit = await host.RunAsync(["ask", "Who are you?"], Token);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal("Ada\n", host.Output);
+        Assert.Equal(string.Empty, host.Error);
+        var call = Assert.Single(calls);
+        Assert.Equal("sample.answer", call.Method);
+        Assert.Equal("Who are you?", call.Payload!["question"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task WorkerCallWithoutAHandlerBecomesHandlerFailed()
+    {
+        using var host = CreateHost();
+
+        var exit = await host.RunAsync(["ask", "Who are you?"], Token);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.Contains(DiagnosticCodes.HandlerFailed, host.Error, StringComparison.Ordinal);
+        Assert.Contains("no host call handler", host.Error, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -143,8 +181,8 @@ public sealed class ProcessInvokerTests
         using var host = new Host(
             targetName: "bad",
             startInfo: ShellStartInfo(OperatingSystem.IsWindows()
-                ? "more >nul & echo not-json"
-                : "cat >/dev/null; printf 'not-json\\n'"),
+                ? "set /p _= >nul & echo not-json"
+                : "head -n 1 >/dev/null; printf 'not-json\\n'"),
             includeProvider: false,
             configureRegistry: registry => registry.Register(new CommandContribution
             {
@@ -167,8 +205,8 @@ public sealed class ProcessInvokerTests
         using var host = new Host(
             targetName: "crash",
             startInfo: ShellStartInfo(OperatingSystem.IsWindows()
-                ? "more >nul & exit 7"
-                : "cat >/dev/null; exit 7"),
+                ? "set /p _= >nul & exit 7"
+                : "head -n 1 >/dev/null; exit 7"),
             includeProvider: false,
             configureRegistry: registry => registry.Register(new CommandContribution
             {
@@ -323,7 +361,8 @@ public sealed class ProcessInvokerTests
             string targetName,
             ProcessStartInfo startInfo,
             bool includeProvider,
-            Action<CommandRegistry>? configureRegistry = null)
+            Action<CommandRegistry>? configureRegistry = null,
+            ProcessHostCallHandler? hostCallHandler = null)
         {
             var registry = new CommandRegistry();
 
@@ -344,7 +383,10 @@ public sealed class ProcessInvokerTests
                 StandardError = _error,
                 HandleConsoleCancellation = false,
             });
-            _registrations.Add(Application.AddInvoker(new ProcessInvoker(targetName, startInfo)));
+            _registrations.Add(Application.AddInvoker(new ProcessInvoker(targetName, startInfo)
+            {
+                HostCallHandler = hostCallHandler,
+            }));
         }
 
         public CommandLineApplication Application { get; }

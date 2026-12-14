@@ -188,6 +188,101 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task HandlerCallsTheHostThroughTheScopedChannel()
+    {
+        var command = CommandBuilder.Create("worker.ask", "ask")
+            .Argument("question", argument => argument.Required())
+            .Build();
+        var handlers = new CommandHandlerRegistry();
+        var available = false;
+        handlers.Add(command.Id, async (context, cancellationToken) =>
+        {
+            available = ProcessHost.IsAvailable;
+            var answer = await ProcessHost.CallAsync(
+                "host.answer",
+                new JsonObject { ["question"] = context.Values.GetValueOrDefault<string>("question") },
+                cancellationToken);
+            context.Output.WriteLine(answer is null ? "(no answer)" : answer.GetValue<string>());
+            return CommandResult.Success;
+        });
+
+        var worker = new CommandWorker([command], handlers);
+        var request = ProcessProtocol.Serialize(new ProcessMessage
+        {
+            Type = "invoke",
+            Id = "1",
+            CommandId = command.Id.Value,
+            CommandPath = ["ask"],
+            Values = ProcessValueCodec.Encode(
+                new TestValues().Add("question", ValueSource.CommandLine, 1, "Who?")),
+        });
+        var response = ProcessProtocol.Serialize(new ProcessMessage
+        {
+            Type = "hostCallResult",
+            Id = "host-1",
+            Payload = JsonValue.Create("Ada"),
+        });
+
+        Assert.False(ProcessHost.IsAvailable);
+        var (exit, frames) = await RunLinesAsync(worker, request, response);
+        Assert.False(ProcessHost.IsAvailable);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.True(available);
+        Assert.Equal(3, frames.Length);
+        Assert.Equal("hostCall", frames[0].Type);
+        Assert.Equal("host-1", frames[0].Id);
+        Assert.Equal("host.answer", frames[0].Method);
+        Assert.Equal("Who?", frames[0].Payload!["question"]!.GetValue<string>());
+        Assert.Equal("writeLine", frames[1].Type);
+        Assert.Equal("Ada", frames[1].Text);
+        Assert.Equal("result", frames[2].Type);
+        Assert.Equal(0, frames[2].ExitCode);
+    }
+
+    [Fact]
+    public async Task HostCallErrorFailsTheHandlerAndTheWorkerKeepsServing()
+    {
+        var command = CommandBuilder.Create("worker.ask", "ask").Build();
+        var handlers = new CommandHandlerRegistry();
+        handlers.Add(command.Id, async (context, cancellationToken) =>
+        {
+            await ProcessHost.CallAsync("host.answer", cancellationToken: cancellationToken);
+            return CommandResult.Success;
+        });
+
+        var worker = new CommandWorker([command], handlers);
+        var request = ProcessProtocol.Serialize(new ProcessMessage
+        {
+            Type = "invoke",
+            Id = "1",
+            CommandId = command.Id.Value,
+        });
+        var response = ProcessProtocol.Serialize(new ProcessMessage
+        {
+            Type = "error",
+            Id = "host-1",
+            Message = "the host refused the call",
+        });
+
+        var (exit, frames) = await RunLinesAsync(
+            worker,
+            request,
+            response,
+            ProcessProtocol.Serialize(new ProcessMessage { Type = "describe" }));
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal(3, frames.Length);
+        Assert.Equal("hostCall", frames[0].Type);
+        Assert.Equal("result", frames[1].Type);
+        Assert.Equal(ExitCodes.Failure, frames[1].ExitCode);
+        var diagnostic = Assert.Single(frames[1].Diagnostics!);
+        Assert.Equal(DiagnosticCodes.HandlerFailed, diagnostic.Code);
+        Assert.Contains("the host refused the call", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal("descriptors", frames[2].Type);
+    }
+
+    [Fact]
     public async Task AddDataAfterANonObjectPayloadFailsLikeConsoleOutput()
     {
         var command = CommandBuilder.Create("worker.data", "data").Summary("Data.").Build();

@@ -17,6 +17,8 @@ namespace Respect.CommandLine;
 /// <para>
 /// The loop serves requests sequentially until standard input closes. Each request is answered
 /// with zero or more output events followed by a single <c>result</c> or <c>error</c> frame.
+/// While a handler runs, <see cref="ProcessHost.CallAsync"/> lets it call back into the host;
+/// the host answers through <see cref="ProcessInvoker.HostCallHandler"/>.
 /// Framing, the message shapes, and the value encoding are documented in
 /// <c>docs/out-of-process.md</c>.
 /// </para>
@@ -142,7 +144,7 @@ public sealed class CommandWorker
                     break;
 
                 case "invoke":
-                    await InvokeAsync(message, writer, cancellationToken).ConfigureAwait(false);
+                    await InvokeAsync(message, reader, writer, cancellationToken).ConfigureAwait(false);
                     break;
 
                 default:
@@ -154,6 +156,7 @@ public sealed class CommandWorker
 
     private async ValueTask InvokeAsync(
         ProcessMessage message,
+        ProcessLineReader reader,
         ProcessFrameWriter writer,
         CancellationToken cancellationToken)
     {
@@ -211,6 +214,8 @@ public sealed class CommandWorker
         }
         else
         {
+            using var hostScope = ProcessHost.Enter(reader, writer, cancellationToken);
+
             try
             {
                 result = await handler.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);

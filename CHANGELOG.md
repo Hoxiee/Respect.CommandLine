@@ -26,6 +26,12 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   failures, crashes, malformed frames, and unsupported custom converter values report `RCL3006`.
   The transport runs one worker per invocation and does not pool or multiplex yet. See
   `docs/out-of-process.md` and `samples/Sample.Worker`.
+- **Worker-to-host calls.** A running worker handler can call `ProcessHost.CallAsync(method,
+  payload, cancellationToken)` to ask the host for work only the host can perform, such as
+  rendering an interactive prompt through the host's own surface. The host answers with
+  `ProcessInvoker.HostCallHandler`; the call is scoped to the handler, serialized, and failures
+  return to the worker as ordinary handler failures. `docs/out-of-process.md` documents the new
+  `hostCall`/`hostCallResult` frames and `samples/Sample.Worker` demonstrates the round trip.
 - **Host help renderer hook (`HelpOptions.Renderer`).** A host can render the human help page from
   a `HelpRenderContext` containing the resolved request, `HelpModel`, output, options, immutable
   catalog, and root/explicit-help flags. Returning `false` falls back to the built-in text

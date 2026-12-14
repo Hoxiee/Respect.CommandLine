@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Respect.CommandLine;
 
 // The worker half of the out-of-process sample. It owns its descriptors and handlers and speaks
@@ -32,6 +33,13 @@ var wait = CommandBuilder.Create("worker.wait", "wait")
         .Summary("How long to wait."))
     .Build();
 
+var ask = CommandBuilder.Create("worker.ask", "ask")
+    .Summary("Ask the host a question through the host channel.")
+    .Argument("question", argument => argument
+        .Required()
+        .Summary("The question to send to the host."))
+    .Build();
+
 var handlers = new CommandHandlerRegistry();
 
 handlers.Add(greet.Id, context =>
@@ -60,7 +68,22 @@ handlers.Add(wait.Id, async (context, cancellationToken) =>
     return CommandResult.Success;
 });
 
-var worker = new CommandWorker([greet, fail, wait], handlers);
+handlers.Add(ask.Id, async (context, cancellationToken) =>
+{
+    var question = context.Values.GetValueOrDefault<string>("question") ?? string.Empty;
+    var answer = await ProcessHost.CallAsync(
+        "sample.answer",
+        new JsonObject { ["question"] = question },
+        cancellationToken).ConfigureAwait(false);
+    var text = answer is JsonValue value && value.TryGetValue<string>(out var reply)
+        ? reply
+        : "(no answer)";
+    context.Output.WriteLine(text);
+    context.Output.AddData("answer", text);
+    return CommandResult.Success;
+});
+
+var worker = new CommandWorker([greet, fail, wait, ask], handlers);
 return await worker.RunAsync().ConfigureAwait(false);
 
 internal sealed class ThrowingHandler : ICommandHandler

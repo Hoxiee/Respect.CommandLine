@@ -17,3 +17,10 @@ Respect.CommandLine.ProcessInvoker.CanInvoke(Respect.CommandLine.CommandId comma
 Respect.CommandLine.ProcessInvoker.InvokeAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
 Respect.CommandLine.ProcessInvoker.ProcessInvoker(string! targetName, System.Diagnostics.ProcessStartInfo! startInfo) -> void
 Respect.CommandLine.ProcessInvoker.Target.get -> string!
+Respect.CommandLine.ProcessHost
+static Respect.CommandLine.ProcessHost.IsAvailable.get -> bool
+static Respect.CommandLine.ProcessHost.CallAsync(string! method, System.Text.Json.Nodes.JsonNode? payload = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Json.Nodes.JsonNode?>
+Respect.CommandLine.ProcessHostCallHandler
+virtual Respect.CommandLine.ProcessHostCallHandler.Invoke(string! method, System.Text.Json.Nodes.JsonNode? payload, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Text.Json.Nodes.JsonNode?>
+Respect.CommandLine.ProcessInvoker.HostCallHandler.get -> Respect.CommandLine.ProcessHostCallHandler?
+Respect.CommandLine.ProcessInvoker.HostCallHandler.init -> void
