@@ -252,7 +252,10 @@ public static class CompletionSnapshot
 
             if (application.Registry.Version != catalog.Version)
             {
-                return Reject(path);
+                // Another writer invalidated the registry while this snapshot was being staged.
+                // The candidate is stale, but the file at path may already hold that newer
+                // writer's snapshot, so discarding the temporary file is the whole failure.
+                return false;
             }
 
             File.Move(temp, path, overwrite: true);

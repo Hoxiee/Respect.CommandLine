@@ -15,6 +15,10 @@ The first non-preview release. Everything here came out of the first host built 
   and a fish cache path is quoted with the doubled backslashes fish actually unescapes. The
   bash-process suite reports skipped rather than failed on Windows, where POSIX file modes are not
   available.
+- **A stale concurrent snapshot writer no longer deletes the published snapshot.** When another
+  writer invalidated the catalog while a snapshot was being staged, the losing writer's rejection
+  deleted the file the winning writer had just moved into place. A stale catalog is now refused
+  without touching the path; a genuine catalog or input-state failure still clears it.
 - **The cached-completion writer cannot publish an old catalog under a new header.** `TryWriteAsync`
   resets the registry and providers after capturing the inputs, so an edit made after the host's
   first catalog build is visible instead of being masked by the registry cache. The same release

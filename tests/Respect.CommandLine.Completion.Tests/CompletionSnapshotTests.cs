@@ -294,6 +294,20 @@ public sealed class CompletionSnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task AStaleCatalogWriteLeavesThePublishedSnapshot()
+    {
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        var stale = await app.Registry.GetCatalogAsync(Token);
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, Cache, cancellationToken: Token));
+        Assert.False(await CompletionSnapshot.TryWriteCatalogAsync(
+            app, stale, Cache, inputs: null, cancellationToken: Token));
+        Assert.True(CompletionSnapshot.TryComplete(Cache, "app", "app build --kind=fa", out var response));
+        Assert.Contains("fast", response, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task ALargeCatalogRoundTrips()
     {
         const int count = 300;
