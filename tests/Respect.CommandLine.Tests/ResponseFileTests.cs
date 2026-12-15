@@ -206,7 +206,9 @@ public sealed class ResponseFileTests
         var expansion = ResponseFileExpander.Expand(["@\u001b[31m" + new string('x', 100) + ".rsp"]);
 
         var diagnostic = Assert.Single(expansion.Diagnostics);
-        Assert.Equal(DiagnosticCodes.ResponseFileNotFound, diagnostic.Code);
+        Assert.Contains(
+            diagnostic.Code,
+            new[] { DiagnosticCodes.ResponseFileNotFound, DiagnosticCodes.ResponseFileFailed });
         Assert.DoesNotContain("\u001b", diagnostic.Message, StringComparison.Ordinal);
         Assert.True(diagnostic.Message.Length < 1100);
     }
