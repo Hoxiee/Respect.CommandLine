@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -68,7 +69,10 @@ public sealed class CommandWorker
     /// <summary>
     /// Serves requests over the process's standard input and output until input closes.
     /// </summary>
-    /// <returns><see cref="ExitCodes.Success"/>, or <see cref="ExitCodes.UsageError"/> after a fatal framing error.</returns>
+    /// <returns>
+    /// <see cref="ExitCodes.Success"/>, <see cref="ExitCodes.Failure"/> when the output stream
+    /// cannot be written, or <see cref="ExitCodes.UsageError"/> after a fatal framing error.
+    /// </returns>
     public async ValueTask<int> RunAsync()
         => await RunAsync(Console.OpenStandardInput(), Console.OpenStandardOutput(), CancellationToken.None).ConfigureAwait(false);
 
@@ -78,7 +82,10 @@ public sealed class CommandWorker
     /// <param name="input">The request stream, one JSON frame per line.</param>
     /// <param name="output">The event stream, one JSON frame per line.</param>
     /// <param name="cancellationToken">Signalled to stop serving requests.</param>
-    /// <returns><see cref="ExitCodes.Success"/>, or <see cref="ExitCodes.UsageError"/> after a fatal framing error.</returns>
+    /// <returns>
+    /// <see cref="ExitCodes.Success"/>, <see cref="ExitCodes.Failure"/> when the output stream
+    /// cannot be written, or <see cref="ExitCodes.UsageError"/> after a fatal framing error.
+    /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="input"/> or <paramref name="output"/> is <see langword="null"/>.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public async ValueTask<int> RunAsync(
@@ -90,67 +97,84 @@ public sealed class CommandWorker
         ArgumentNullException.ThrowIfNull(output);
 
         var reader = new ProcessLineReader(input);
-        var writer = new ProcessFrameWriter(output);
+        using var writer = new ProcessFrameWriter(output);
 
-        while (true)
+        try
         {
-            string? line;
-
-            try
+            while (true)
             {
-                line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (ProcessProtocolException exception)
-            {
-                writer.Write(Error(null, exception.Message));
-                return ExitCodes.UsageError;
-            }
+                string? line;
 
-            if (line is null)
-            {
-                return ExitCodes.Success;
+                try
+                {
+                    line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (ProcessProtocolException exception)
+                {
+                    writer.Write(Error(null, exception.Message));
+                    return ExitCodes.UsageError;
+                }
+
+                if (line is null)
+                {
+                    return ExitCodes.Success;
+                }
+
+                ProcessMessage message;
+
+                try
+                {
+                    message = ProcessProtocol.Deserialize(line);
+                }
+                catch (ProcessProtocolException exception)
+                {
+                    writer.Write(Error(null, exception.Message));
+                    continue;
+                }
+
+                if (message.Protocol != ProcessProtocol.Version)
+                {
+                    writer.Write(Error(
+                        message.Id,
+                        $"Unsupported protocol version {message.Protocol}; this worker speaks {ProcessProtocol.Version}."));
+                    continue;
+                }
+
+                switch (message.Type)
+                {
+                    case "describe":
+                        try
+                        {
+                            writer.Write(new ProcessMessage
+                            {
+                                Protocol = ProcessProtocol.Version,
+                                Type = "descriptors",
+                                Id = message.Id,
+                                Commands = _commands,
+                            });
+                        }
+                        catch (Exception exception) when (exception is ProcessProtocolException or JsonException or NotSupportedException or InvalidOperationException)
+                        {
+                            writer.Write(Error(message.Id, "The descriptors could not be sent: " + exception.Message));
+                        }
+
+                        break;
+
+                    case "invoke":
+                        await InvokeAsync(message, reader, writer, cancellationToken).ConfigureAwait(false);
+                        break;
+
+                    default:
+                        writer.Write(Error(message.Id, $"Unknown message type '{message.Type}'."));
+                        break;
+                }
             }
-
-            ProcessMessage message;
-
-            try
-            {
-                message = ProcessProtocol.Deserialize(line);
-            }
-            catch (ProcessProtocolException exception)
-            {
-                writer.Write(Error(null, exception.Message));
-                continue;
-            }
-
-            if (message.Protocol != ProcessProtocol.Version)
-            {
-                writer.Write(Error(
-                    message.Id,
-                    $"Unsupported protocol version {message.Protocol}; this worker speaks {ProcessProtocol.Version}."));
-                continue;
-            }
-
-            switch (message.Type)
-            {
-                case "describe":
-                    writer.Write(new ProcessMessage
-                    {
-                        Protocol = ProcessProtocol.Version,
-                        Type = "descriptors",
-                        Id = message.Id,
-                        Commands = _commands,
-                    });
-                    break;
-
-                case "invoke":
-                    await InvokeAsync(message, reader, writer, cancellationToken).ConfigureAwait(false);
-                    break;
-
-                default:
-                    writer.Write(Error(message.Id, $"Unknown message type '{message.Type}'."));
-                    break;
-            }
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            // The peer closed the pipe. Nothing can be reported to it, and exiting cleanly is
+            // better than an unhandled exception that looks like a crash to the host.
+            return ExitCodes.Failure;
         }
     }
 
@@ -182,8 +206,8 @@ public sealed class CommandWorker
 
         try
         {
-            ImmutableArray<string> commandPath = message.CommandPath is null ? [] : [.. message.CommandPath];
-            ImmutableArray<string> rawArguments = message.RawArguments is null ? [] : [.. message.RawArguments];
+            var commandPath = ValidateStrings(message.CommandPath, "commandPath");
+            var rawArguments = ValidateStrings(message.RawArguments, "rawArguments");
             var values = ProcessValueCodec.Decode(message.Values);
             var output = new WorkerOutput(writer, message.Output ?? new ProcessOutputSettings());
 
@@ -243,14 +267,63 @@ public sealed class CommandWorker
             }
         }
 
-        writer.Write(new ProcessMessage
+        try
         {
-            Protocol = ProcessProtocol.Version,
-            Type = "result",
-            Id = message.Id,
-            ExitCode = result.ExitCode,
-            Diagnostics = result.Diagnostics.IsDefaultOrEmpty ? null : [.. result.Diagnostics],
-        });
+            writer.Write(new ProcessMessage
+            {
+                Protocol = ProcessProtocol.Version,
+                Type = "result",
+                Id = message.Id,
+                ExitCode = result.ExitCode,
+                Diagnostics = CleanDiagnostics(result.Diagnostics),
+            });
+        }
+        catch (Exception exception) when (exception is ProcessProtocolException or JsonException or NotSupportedException or InvalidOperationException)
+        {
+            writer.Write(Error(message.Id, "The result frame could not be sent: " + exception.Message));
+        }
+    }
+
+    private static ImmutableArray<string> ValidateStrings(string[]? values, string field)
+    {
+        if (values is null || values.Length == 0)
+        {
+            return [];
+        }
+
+        var builder = ImmutableArray.CreateBuilder<string>(values.Length);
+
+        foreach (var value in values)
+        {
+            if (value is null)
+            {
+                throw new ProcessProtocolException($"Invoke request '{field}' contains a null entry.");
+            }
+
+            builder.Add(value);
+        }
+
+        return builder.MoveToImmutable();
+    }
+
+    private static Diagnostic[]? CleanDiagnostics(ImmutableArray<Diagnostic> diagnostics)
+    {
+        if (diagnostics.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var cleaned = new List<Diagnostic>(diagnostics.Length);
+
+        foreach (var diagnostic in diagnostics)
+        {
+            if (diagnostic is not null)
+            {
+                cleaned.Add(diagnostic);
+            }
+        }
+
+        return cleaned.Count == 0 ? null : [.. cleaned];
     }
 
     private static ProcessMessage Error(string? id, string message)
@@ -258,8 +331,11 @@ public sealed class CommandWorker
         {
             Protocol = ProcessProtocol.Version,
             Type = "error",
-            Id = id,
-            Message = message,
+
+            // A peer-controlled id or error text close to the frame limit must not make the
+            // error frame itself too large to send; the transport turns that into a silent crash.
+            Id = id is null ? null : ProcessProtocol.Limit(id, 1024),
+            Message = ProcessProtocol.Limit(message, 16 * 1024),
         };
 
     private static Dictionary<CommandId, CommandDescriptor> Index(CommandDescriptor[] commands)
@@ -280,7 +356,10 @@ public sealed class CommandWorker
 
             foreach (var subcommand in command.Subcommands)
             {
-                pending.Push(subcommand);
+                pending.Push(subcommand
+                    ?? throw new ArgumentException(
+                        $"Command '{command.Id.Value}' contains a null subcommand.",
+                        nameof(commands)));
             }
         }
 
@@ -294,6 +373,11 @@ public sealed class CommandWorker
     /// </summary>
     private sealed class WorkerOutput(ProcessFrameWriter writer, ProcessOutputSettings settings) : IOutput
     {
+        // A single write event may not exceed the protocol's 1 MiB frame cap. Dividing prose into
+        // bounded chunks keeps a large print from turning into a transport failure; 64K UTF-16
+        // code units is at most ~384 KiB even when every character is JSON-escaped.
+        private const int MaxTextChunkChars = 64 * 1024;
+
         private readonly object _gate = new();
         private JsonNode? _data;
 
@@ -301,36 +385,36 @@ public sealed class CommandWorker
 
         public bool SupportsColor => settings.SupportsColor;
 
-        public int Width => settings.Width;
+        public int Width => settings.Width > 0 ? settings.Width : 80;
 
         public void Write(string text)
         {
             ArgumentNullException.ThrowIfNull(text);
-            writer.Write(new ProcessMessage { Type = "write", Text = text });
+            WriteText(text, "write", "write");
         }
 
         public void WriteLine(string text = "")
         {
             ArgumentNullException.ThrowIfNull(text);
-            writer.Write(new ProcessMessage { Type = "writeLine", Text = text });
+            WriteText(text, "write", "writeLine");
         }
 
         public void WriteError(string text)
         {
             ArgumentNullException.ThrowIfNull(text);
-            writer.Write(new ProcessMessage { Type = "writeError", Text = text });
+            WriteText(text, "writeError", "writeError");
         }
 
         public void WriteErrorLine(string text = "")
         {
             ArgumentNullException.ThrowIfNull(text);
-            writer.Write(new ProcessMessage { Type = "writeErrorLine", Text = text });
+            WriteText(text, "writeError", "writeErrorLine");
         }
 
         public void WriteDiagnostic(Diagnostic diagnostic)
         {
             ArgumentNullException.ThrowIfNull(diagnostic);
-            writer.Write(new ProcessMessage { Type = "diagnostic", Diagnostic = diagnostic });
+            WriteEvent(new ProcessMessage { Type = "diagnostic", Diagnostic = diagnostic });
         }
 
         public void SetData(JsonNode? payload)
@@ -343,7 +427,7 @@ public sealed class CommandWorker
                 copy = _data?.DeepClone();
             }
 
-            writer.Write(new ProcessMessage { Type = "setData", Data = copy });
+            WriteEvent(new ProcessMessage { Type = "setData", Data = copy });
         }
 
         public void AddData(string key, JsonNode? value)
@@ -369,7 +453,55 @@ public sealed class CommandWorker
                 copy = _data.DeepClone();
             }
 
-            writer.Write(new ProcessMessage { Type = "setData", Data = copy });
+            WriteEvent(new ProcessMessage { Type = "setData", Data = copy });
+        }
+
+        private void WriteText(string text, string prefixType, string finalType)
+        {
+            lock (_gate)
+            {
+                if (text.Length == 0)
+                {
+                    WriteEvent(new ProcessMessage { Type = finalType, Text = string.Empty });
+                    return;
+                }
+
+                var offset = 0;
+
+                while (offset < text.Length)
+                {
+                    var length = Math.Min(MaxTextChunkChars, text.Length - offset);
+
+                    // Never split a surrogate pair across two frames; each half would become a
+                    // replacement character in JSON and silently corrupt the handler's output.
+                    if (offset + length < text.Length && char.IsHighSurrogate(text[offset + length - 1]))
+                    {
+                        length--;
+                    }
+
+                    var isLast = offset + length >= text.Length;
+
+                    WriteEvent(new ProcessMessage
+                    {
+                        Type = isLast ? finalType : prefixType,
+                        Text = text.Substring(offset, length),
+                    });
+
+                    offset += length;
+                }
+            }
+        }
+
+        private void WriteEvent(ProcessMessage message)
+        {
+            try
+            {
+                writer.Write(message);
+            }
+            catch (ProcessProtocolException exception)
+            {
+                throw new InvalidOperationException(exception.Message, exception);
+            }
         }
     }
 }

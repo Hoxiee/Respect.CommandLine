@@ -391,6 +391,129 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task AHostCallThatOutlivesTheHandlerFailsWithAClosedChannelError()
+    {
+        var command = CommandBuilder.Create("worker.late", "late").Build();
+        var handlers = new CommandHandlerRegistry();
+        var availableAtStart = false;
+        Task<Exception?>? late = null;
+        handlers.Add(command.Id, (context, _) =>
+        {
+            availableAtStart = ProcessHost.IsAvailable;
+            late = Task.Run(async () =>
+            {
+                await Task.Delay(50, Token);
+                try
+                {
+                    await ProcessHost.CallAsync("late.call");
+                    return null;
+                }
+                catch (Exception exception)
+                {
+                    return exception;
+                }
+            });
+            return new ValueTask<CommandResult>(CommandResult.Success);
+        });
+        var worker = new CommandWorker([command], handlers);
+
+        var (exit, frames) = await RunAsync(worker, new ProcessMessage
+        {
+            Type = "invoke",
+            Id = "1",
+            CommandId = command.Id.Value,
+        });
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.True(availableAtStart);
+        Assert.Equal("result", frames[^1].Type);
+        var failure = await late!.WaitAsync(TimeSpan.FromSeconds(5), Token);
+        var invalid = Assert.IsType<InvalidOperationException>(failure);
+        Assert.Contains("closed", invalid.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task AnOversizedOutputEventIsSplitIntoProtocolSizedChunks()
+    {
+        const int length = 200_000;
+        var command = CommandBuilder.Create("worker.loud", "loud").Build();
+        var handlers = new CommandHandlerRegistry();
+        handlers.Add(command.Id, context =>
+        {
+            context.Output.WriteLine(new string('x', length));
+            return 0;
+        });
+        var worker = new CommandWorker([command], handlers);
+
+        var (exit, frames) = await RunAsync(worker, new ProcessMessage
+        {
+            Type = "invoke",
+            Id = "1",
+            CommandId = command.Id.Value,
+        });
+
+        Assert.Equal(ExitCodes.Success, exit);
+        var output = frames.Where(frame => frame.Type is "write" or "writeLine").ToArray();
+        Assert.True(output.Length > 1);
+        Assert.All(output, frame => Assert.True(frame.Text!.Length <= 64 * 1024));
+        Assert.Equal(length, output.Sum(frame => frame.Text!.Length));
+        Assert.Equal("writeLine", output[^1].Type);
+        Assert.Equal(0, frames[^1].ExitCode);
+    }
+
+    [Fact]
+    public async Task AWriteFailureOnTheWorkerOutputReturnsFailure()
+    {
+        var command = CommandBuilder.Create("worker.write", "write").Build();
+        var handlers = new CommandHandlerRegistry();
+        handlers.Add(command.Id, context =>
+        {
+            context.Output.WriteLine("hello");
+            return 0;
+        });
+        var worker = new CommandWorker([command], handlers);
+        var request = ProcessProtocol.Serialize(new ProcessMessage
+        {
+            Type = "invoke",
+            Id = "1",
+            CommandId = command.Id.Value,
+        });
+
+        using var input = new MemoryStream(Encoding.UTF8.GetBytes(request + "\n"));
+        using var output = new ThrowingWriteStream();
+        var exit = await worker.RunAsync(input, output, Token);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+    }
+
+    [Fact]
+    public void ProtocolRejectsMissingRequiredFieldsAndWhitespaceTypes()
+    {
+        Assert.Throws<ProcessProtocolException>(() => ProcessProtocol.Deserialize("{}"));
+        Assert.Throws<ProcessProtocolException>(() => ProcessProtocol.Deserialize("{\"type\":\"describe\"}"));
+        Assert.Throws<ProcessProtocolException>(() => ProcessProtocol.Deserialize("{\"protocol\":1,\"type\":\"  \"}"));
+    }
+
+    [Fact]
+    public void EncodingAcceptsAFrameExactlyAtTheLimitAndRejectsOneByteMore()
+    {
+        var empty = ProcessProtocol.Encode(new ProcessMessage { Type = "writeLine", Text = string.Empty });
+        var exactLength = ProcessProtocol.MaxFrameBytes - 1 - empty.Length;
+        var exact = ProcessProtocol.Encode(new ProcessMessage
+        {
+            Type = "writeLine",
+            Text = new string('x', exactLength),
+        });
+
+        Assert.Equal(ProcessProtocol.MaxFrameBytes - 1, exact.Length);
+        Assert.Throws<ProcessProtocolException>(() => ProcessProtocol.Encode(new ProcessMessage
+        {
+            Type = "writeLine",
+            Text = new string('x', exactLength + 1),
+        }));
+    }
+
+    [Fact]
     public async Task OversizedFrameStopsTheWorkerWithUsageError()
     {
         var command = CommandBuilder.Create("worker.ok", "ok").Summary("Ok.").Build();
@@ -435,5 +558,25 @@ public sealed class CommandWorkerTests
     private sealed class TestServices : IServiceProvider
     {
         public object? GetService(Type serviceType) => null;
+    }
+
+    private sealed class ThrowingWriteStream : Stream
+    {
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => 0;
+        public override long Position { get => 0; set { } }
+
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count)
+            => throw new IOException("worker output closed");
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+            => throw new IOException("worker output closed");
     }
 }

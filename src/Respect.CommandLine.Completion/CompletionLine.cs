@@ -24,6 +24,14 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed record CompletionLine
 {
+    /// <summary>The longest line the completion handlers will process in one keypress.</summary>
+    /// <remarks>
+    /// A shell line is bounded by the terminal and history in practice; an API caller is not.
+    /// Capping keeps a hostile or accidental multi-megabyte line from driving the parser and the
+    /// candidate builder on every Tab press.
+    /// </remarks>
+    internal const int MaxLineLength = 64 * 1024;
+
     private CompletionLine(ImmutableArray<string> words, char quote)
     {
         Words = words;

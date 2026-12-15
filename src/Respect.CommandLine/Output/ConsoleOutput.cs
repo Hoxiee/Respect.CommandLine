@@ -1,4 +1,6 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -23,12 +25,22 @@ namespace Respect.CommandLine;
 /// </remarks>
 public sealed class ConsoleOutput : IOutput
 {
+    // Writers are commonly shared by everything writing to the console. A gate per writer, rather
+    // than per ConsoleOutput, keeps two concurrent runs on one application from interleaving two
+    // JSON documents into a single invalid line.
+    private static readonly ConditionalWeakTable<TextWriter, object> WriterGates = new();
+
     private readonly TextWriter _standardOutput;
     private readonly TextWriter _standardError;
     private readonly TerminalCapabilities _capabilities;
     private readonly object _gate = new();
+    private readonly object _outputGate;
+    private readonly object _errorGate;
     private ImmutableArray<Diagnostic>.Builder? _diagnostics;
     private JsonNode? _data;
+    private int _outputFaulted;
+    private int _errorFaulted;
+    private int _suppressColor;
 
     /// <summary>
     /// Creates an output over the given writers.
@@ -47,6 +59,8 @@ public sealed class ConsoleOutput : IOutput
         IsMachineReadable = machineReadable;
         _standardOutput = standardOutput ?? Console.Out;
         _standardError = standardError ?? Console.Error;
+        _outputGate = WriterGateFor(_standardOutput);
+        _errorGate = WriterGateFor(_standardError);
     }
 
     /// <inheritdoc/>
@@ -54,7 +68,8 @@ public sealed class ConsoleOutput : IOutput
 
     /// <inheritdoc/>
     /// <remarks>Never in machine-readable mode: nothing is reading those escapes.</remarks>
-    public bool SupportsColor => !IsMachineReadable && _capabilities.SupportsColor;
+    public bool SupportsColor
+        => !IsMachineReadable && Volatile.Read(ref _suppressColor) == 0 && _capabilities.SupportsColor;
 
     /// <inheritdoc/>
     public int Width => _capabilities.Width;
@@ -96,13 +111,23 @@ public sealed class ConsoleOutput : IOutput
     public void Write(string text) => WriteTo(TextTarget, text);
 
     /// <inheritdoc/>
-    public void WriteLine(string text = "") => WriteTo(TextTarget, text + "\n");
+    public void WriteLine(string text = "")
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        WriteTo(TextTarget, text + "\n");
+    }
 
     /// <inheritdoc/>
     public void WriteError(string text) => WriteTo(_standardError, text);
 
     /// <inheritdoc/>
-    public void WriteErrorLine(string text = "") => WriteTo(_standardError, text + "\n");
+    public void WriteErrorLine(string text = "")
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        WriteTo(_standardError, text + "\n");
+    }
 
     /// <inheritdoc/>
     /// <remarks>
@@ -124,7 +149,7 @@ public sealed class ConsoleOutput : IOutput
 
             if (!IsMachineReadable && diagnostic.Severity != DiagnosticSeverity.Hidden)
             {
-                _standardError.Write(Format(diagnostic, SupportsColor));
+                WriteUnlocked(_standardError, Format(diagnostic, SupportsColor));
             }
         }
     }
@@ -132,9 +157,14 @@ public sealed class ConsoleOutput : IOutput
     /// <inheritdoc/>
     public void SetData(JsonNode? payload)
     {
+        // Snapshot the node the way the out-of-process worker does. A handler that reuses or
+        // mutates a node after handing it over must not be able to change the envelope that is
+        // already being assembled, nor reparent a node that is still in its own tree.
+        var copy = payload?.DeepClone();
+
         lock (_gate)
         {
-            _data = payload;
+            _data = copy;
         }
     }
 
@@ -161,7 +191,7 @@ public sealed class ConsoleOutput : IOutput
                     "AddData needs an object payload; this command already set one that is not an object.");
             }
 
-            payload[key] = value;
+            payload[key] = value?.DeepClone();
         }
     }
 
@@ -178,17 +208,24 @@ public sealed class ConsoleOutput : IOutput
     {
         ArgumentNullException.ThrowIfNull(envelope);
 
+        if (IsMachineReadable)
+        {
+            // Serialize before taking the locks so a serialization failure reaches the caller
+            // without any part of a second document being written.
+            var document = envelope.ToJsonString() + "\n";
+
+            lock (_gate)
+            {
+                // One write, one newline: a stream of runs stays a stream of JSON documents, and
+                // the writer gate keeps another run from inserting its document inside this one.
+                WriteUnlocked(_standardOutput, document);
+            }
+        }
+
         lock (_gate)
         {
-            if (IsMachineReadable)
-            {
-                // One line, then one newline: a stream of runs stays a stream of JSON documents.
-                _standardOutput.Write(envelope.ToJsonString());
-                _standardOutput.Write('\n');
-            }
-
-            _standardOutput.Flush();
-            _standardError.Flush();
+            FlushUnlocked(_standardOutput);
+            FlushUnlocked(_standardError);
         }
     }
 
@@ -196,10 +233,17 @@ public sealed class ConsoleOutput : IOutput
     {
         lock (_gate)
         {
-            _standardOutput.Flush();
-            _standardError.Flush();
+            FlushUnlocked(_standardOutput);
+            FlushUnlocked(_standardError);
         }
     }
+
+    /// <summary>Gets whether a write or flush to either output stream failed.</summary>
+    internal bool OutputFaulted
+        => Volatile.Read(ref _outputFaulted) != 0 || Volatile.Read(ref _errorFaulted) != 0;
+
+    /// <summary>Disables colour for later diagnostics and help.</summary>
+    internal void DisableColor() => Volatile.Write(ref _suppressColor, 1);
 
     /// <summary>
     /// Renders a diagnostic the way it appears on standard error.
@@ -235,12 +279,27 @@ public sealed class ConsoleOutput : IOutput
             _ => ("note", string.Empty),
         };
 
-        var head = color && style.Length > 0 ? style + severity + "[0m" : severity;
-        var text = $"{head} {diagnostic.Code}: {diagnostic.Message}\n";
+        var head = color && style.Length > 0 ? style + severity + "\u001b[0m" : severity;
+        var text = $"{head} {TextSanitizer.Escape(diagnostic.Code)}: {TextSanitizer.Escape(diagnostic.Message)}\n";
 
-        return diagnostic.Suggestions.IsEmpty
-            ? text
-            : text + "  did you mean: " + string.Join(", ", diagnostic.Suggestions) + "?\n";
+        if (diagnostic.Suggestions.IsEmpty)
+        {
+            return text;
+        }
+
+        var suggestions = new StringBuilder();
+
+        for (var index = 0; index < diagnostic.Suggestions.Length; index++)
+        {
+            if (index > 0)
+            {
+                suggestions.Append(", ");
+            }
+
+            suggestions.Append(TextSanitizer.Escape(diagnostic.Suggestions[index]));
+        }
+
+        return text + "  did you mean: " + suggestions + "?\n";
     }
 
     private void WriteTo(TextWriter writer, string text)
@@ -249,7 +308,71 @@ public sealed class ConsoleOutput : IOutput
 
         lock (_gate)
         {
-            writer.Write(text);
+            WriteUnlocked(writer, text);
         }
     }
+
+    // The helpers below assume _gate is held. A broken pipe is a normal way for a reader to stop
+    // a pipeline; letting IOException escape RunAsync would turn it into a stack trace and no
+    // exit code, and retrying would only fail again. The fault is recorded so Complete can report
+    // a failed run once instead.
+    private void WriteUnlocked(TextWriter writer, string text)
+    {
+        if (IsFaulted(writer))
+        {
+            return;
+        }
+
+        lock (GateFor(writer))
+        {
+            try
+            {
+                writer.Write(text);
+            }
+            catch (Exception exception) when (IsWriteFailure(exception))
+            {
+                MarkFaulted(writer);
+            }
+        }
+    }
+
+    private void FlushUnlocked(TextWriter writer)
+    {
+        if (IsFaulted(writer))
+        {
+            return;
+        }
+
+        lock (GateFor(writer))
+        {
+            try
+            {
+                writer.Flush();
+            }
+            catch (Exception exception) when (IsWriteFailure(exception))
+            {
+                MarkFaulted(writer);
+            }
+        }
+    }
+
+    private object GateFor(TextWriter writer)
+        => ReferenceEquals(writer, _standardOutput) ? _outputGate : _errorGate;
+
+    private bool IsFaulted(TextWriter writer)
+        => ReferenceEquals(writer, _standardOutput)
+            ? Volatile.Read(ref _outputFaulted) != 0
+            : Volatile.Read(ref _errorFaulted) != 0;
+
+    private void MarkFaulted(TextWriter writer)
+    {
+        ref var flag = ref (ReferenceEquals(writer, _standardOutput) ? ref _outputFaulted : ref _errorFaulted);
+        Volatile.Write(ref flag, 1);
+    }
+
+    private static bool IsWriteFailure(Exception exception)
+        => exception is IOException or ObjectDisposedException or EncoderFallbackException;
+
+    private static object WriterGateFor(TextWriter writer)
+        => WriterGates.GetValue(writer, static _ => new object());
 }

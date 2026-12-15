@@ -53,12 +53,26 @@ public sealed class InProcessInvoker : ICommandInvoker
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        if (!_resolver.TryResolve(context.Descriptor.Id, out var handler) || handler is null)
+        ICommandHandler? handler;
+
+        try
+        {
+            if (!_resolver.TryResolve(context.Descriptor.Id, out handler) || handler is null)
+            {
+                return CommandResult.Failure(
+                    Diagnostic.Error(
+                        DiagnosticCodes.NoHandler,
+                        $"No handler is registered for '{context.Descriptor.Id.Value}'.",
+                        context.Descriptor.Name));
+            }
+        }
+        catch (Exception exception) when (!RethrowExceptions)
         {
             return CommandResult.Failure(
                 Diagnostic.Error(
-                    DiagnosticCodes.NoHandler,
-                    $"No handler is registered for '{context.Descriptor.Id.Value}'.",
+                    DiagnosticCodes.HandlerFailed,
+                    $"Resolving a handler for '{context.Descriptor.Name}' failed: " +
+                    $"{exception.GetType().Name}: {exception.Message}",
                     context.Descriptor.Name));
         }
 

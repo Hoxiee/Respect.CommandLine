@@ -97,6 +97,22 @@ public sealed class CompletionProtocolTests
     }
 
     [Fact]
+    public void ControlCharactersInCandidatesSummariesAndPatternsAreFoldedToSpaces()
+    {
+        var text = CompletionProtocol.Write(new CompletionResult
+        {
+            Items = [CompletionItem.For("a\u001b[31m", "s\u0007")],
+            Directives = CompletionDirectives.Files,
+            FilePattern = "*.\u2028cs",
+        });
+
+        Assert.DoesNotContain('\u001b', text);
+        Assert.DoesNotContain('\u0007', text);
+        Assert.DoesNotContain('\u2028', text);
+        Assert.Equal("a [31m\ts \n:1\t*. cs\n", text);
+    }
+
+    [Fact]
     public void ACandidateThatInsertsNothingIsLeftOut()
     {
         var text = CompletionProtocol.Write(new CompletionResult

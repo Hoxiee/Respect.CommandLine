@@ -40,14 +40,17 @@ public static class ProcessHost
     private static readonly AsyncLocal<ProcessHostChannel?> Active = new();
 
     /// <summary>Gets whether the current handler can call back into its host.</summary>
-    public static bool IsAvailable => Active.Value is not null;
+    public static bool IsAvailable => Active.Value is { IsOpen: true };
 
     /// <summary>
     /// Calls a method on the host and waits for its answer.
     /// </summary>
     /// <param name="method">The method name to send; the host decides what methods it accepts.</param>
     /// <param name="payload">An opaque JSON payload, or <see langword="null"/>.</param>
-    /// <param name="cancellationToken">Cancels the wait for the host's answer.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the call. Once a request has been sent, its reply is drained from the shared stream
+    /// before cancellation is reported so a late answer cannot desynchronize the next call.
+    /// </param>
     /// <returns>The result supplied by the host, or <see langword="null"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="method"/> is empty or whitespace.</exception>
     /// <exception cref="InvalidOperationException">
@@ -100,6 +103,7 @@ internal sealed class ProcessHostChannel : IDisposable
     private readonly ProcessLineReader _reader;
     private readonly ProcessFrameWriter _writer;
     private readonly CancellationToken _invocationToken;
+    private readonly CancellationTokenSource _closedSource = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _nextId;
     private int _closed;
@@ -119,39 +123,106 @@ internal sealed class ProcessHostChannel : IDisposable
         JsonNode? payload,
         CancellationToken cancellationToken)
     {
+        EnsureOpen();
+
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken, _invocationToken);
+            cancellationToken, _invocationToken, _closedSource.Token);
         var token = linked.Token;
-        await _gate.WaitAsync(token).ConfigureAwait(false);
 
         try
         {
-            if (Volatile.Read(ref _closed) != 0)
-            {
-                throw new InvalidOperationException(
-                    "The host call channel is closed after its command handler completed.");
-            }
+            await _gate.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (IsClosedCancellation(cancellationToken))
+        {
+            throw Closed();
+        }
+
+        try
+        {
+            EnsureOpen();
+
+            cancellationToken.ThrowIfCancellationRequested();
+            _invocationToken.ThrowIfCancellationRequested();
 
             var id = "host-" + (++_nextId).ToString(CultureInfo.InvariantCulture);
-            _writer.Write(new ProcessMessage
+
+            try
             {
-                Protocol = ProcessProtocol.Version,
-                Type = "hostCall",
-                Id = id,
-                Method = method,
-                Payload = payload,
-            });
+                var frame = ProcessProtocol.Encode(new ProcessMessage
+                {
+                    Protocol = ProcessProtocol.Version,
+                    Type = "hostCall",
+                    Id = id,
+                    Method = method,
+                    Payload = payload,
+                });
+                using var send = CancellationTokenSource.CreateLinkedTokenSource(
+                    _invocationToken, _closedSource.Token);
+                await _writer.WriteFrameAsync(frame, send.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (IsClosedCancellation(cancellationToken))
+            {
+                throw Closed();
+            }
+            catch (ProcessProtocolException exception)
+            {
+                throw new InvalidOperationException(exception.Message, exception);
+            }
+            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+            {
+                throw new InvalidOperationException(
+                    $"The host call channel closed while sending {method}: {exception.Message}", exception);
+            }
+
+            // Once the request is on the wire the host will answer exactly once. A per-call
+            // cancellation token must not abandon that reply on the shared stream: the answer
+            // would become the next request's response. Keep draining with only the channel's
+            // own lifetime tokens, then surface the caller's cancellation after the reply has
+            // been consumed. The host invocation timeout kills the worker if no reply comes.
+            using var drain = CancellationTokenSource.CreateLinkedTokenSource(_closedSource.Token);
+            var drainToken = drain.Token;
 
             while (true)
             {
-                var line = await _reader.ReadLineAsync(token).ConfigureAwait(false);
+                string? line;
+
+                try
+                {
+                    line = await _reader.ReadLineAsync(drainToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (IsClosedCancellation(cancellationToken))
+                {
+                    throw Closed();
+                }
+                catch (ProcessProtocolException exception)
+                {
+                    throw new InvalidOperationException(exception.Message, exception);
+                }
+                catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+                {
+                    throw new InvalidOperationException(
+                        $"The host call channel closed while awaiting {method}: {exception.Message}", exception);
+                }
+
+                EnsureOpen();
+
                 if (line is null)
                 {
                     throw new InvalidOperationException(
                         $"The host closed its output while answering {method}.");
                 }
 
-                var message = ProcessProtocol.Deserialize(line);
+                ProcessMessage message;
+
+                try
+                {
+                    message = ProcessProtocol.Deserialize(line);
+                }
+                catch (ProcessProtocolException exception)
+                {
+                    throw new InvalidOperationException(exception.Message, exception);
+                }
 
                 if (message.Protocol != ProcessProtocol.Version)
                 {
@@ -165,6 +236,9 @@ internal sealed class ProcessHostChannel : IDisposable
                         $"The host answered '{message.Id ?? "<no id>"}' while this worker waited for '{id}'.");
                 }
 
+                cancellationToken.ThrowIfCancellationRequested();
+                _invocationToken.ThrowIfCancellationRequested();
+
                 if (message.Type == "error")
                 {
                     throw new InvalidOperationException(
@@ -177,6 +251,7 @@ internal sealed class ProcessHostChannel : IDisposable
                         $"The host sent a '{message.Type}' frame while this worker waited for a host call result.");
                 }
 
+                EnsureOpen();
                 return message.Payload;
             }
         }
@@ -186,9 +261,32 @@ internal sealed class ProcessHostChannel : IDisposable
         }
     }
 
+    internal bool IsOpen => Volatile.Read(ref _closed) == 0;
+
     public void Dispose()
     {
-        Interlocked.Exchange(ref _closed, 1);
-        _gate.Dispose();
+        // Do not dispose the semaphore or the token source: a background task that retained the
+        // AsyncLocal channel may still be waiting on them. Closing cancels any in-flight read and
+        // turns later calls into a clear InvalidOperationException instead of ObjectDisposedException.
+        if (Interlocked.Exchange(ref _closed, 1) == 0)
+        {
+            _closedSource.Cancel();
+        }
+    }
+
+    private bool IsClosedCancellation(CancellationToken cancellationToken)
+        => Volatile.Read(ref _closed) != 0
+            && !cancellationToken.IsCancellationRequested
+            && !_invocationToken.IsCancellationRequested;
+
+    private static InvalidOperationException Closed()
+        => new("The host call channel is closed after its command handler completed.");
+
+    private void EnsureOpen()
+    {
+        if (Volatile.Read(ref _closed) != 0)
+        {
+            throw Closed();
+        }
     }
 }

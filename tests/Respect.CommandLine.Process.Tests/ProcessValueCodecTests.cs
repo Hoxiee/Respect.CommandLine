@@ -137,5 +137,50 @@ public sealed class ProcessValueCodecTests
         Assert.Contains("mystery", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void DecodingRejectsNullDuplicateAndNegativeEntries()
+    {
+        var valid = new ProcessBoundValue
+        {
+            Name = "value",
+            Source = ValueSource.CommandLine,
+            Occurrences = 1,
+            Values = [new ProcessScalar { Kind = "string", Text = "x" }],
+        };
+
+        Assert.Throws<ProcessProtocolException>(() => ProcessValueCodec.Decode(
+            new ProcessBoundValues { Entries = [null!] }));
+        Assert.Throws<ProcessProtocolException>(() => ProcessValueCodec.Decode(
+            new ProcessBoundValues { Entries = [valid, valid] }));
+        Assert.Throws<ProcessProtocolException>(() => ProcessValueCodec.Decode(
+            new ProcessBoundValues
+            {
+                Entries =
+                [
+                    new ProcessBoundValue
+                    {
+                        Name = "value",
+                        Source = ValueSource.CommandLine,
+                        Occurrences = -1,
+                        Values = [new ProcessScalar { Kind = "string", Text = "x" }],
+                    },
+                ],
+            }));
+        Assert.Throws<ProcessProtocolException>(() => ProcessValueCodec.Decode(
+            new ProcessBoundValues
+            {
+                Entries =
+                [
+                    new ProcessBoundValue
+                    {
+                        Name = "value",
+                        Source = (ValueSource)999,
+                        Occurrences = 1,
+                        Values = [new ProcessScalar { Kind = "string", Text = "x" }],
+                    },
+                ],
+            }));
+    }
+
     private sealed record CustomValue;
 }

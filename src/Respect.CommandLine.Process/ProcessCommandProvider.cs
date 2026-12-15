@@ -49,15 +49,45 @@ public sealed class ProcessCommandProvider : ICommandProvider
     /// <summary>Gets the invocation target assigned to every contribution from this worker.</summary>
     public string Target { get; }
 
+    /// <summary>
+    /// Gets an optional wall-clock limit for the describe session, or <see langword="null"/> for
+    /// no limit. A non-positive value is treated as no limit.
+    /// </summary>
+    /// <remarks>
+    /// A worker that starts but never answers would otherwise hold catalog construction forever.
+    /// The registry turns the resulting failure into <see cref="DiagnosticCodes.ProviderFailed"/>.
+    /// </remarks>
+    public TimeSpan? Timeout { get; init; }
+
     /// <inheritdoc/>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     /// <exception cref="InvalidOperationException">
-    /// The worker could not be started, exited without describing its commands, or answered with a
-    /// protocol error.
+    /// The worker could not be started, exited without describing its commands, timed out, or
+    /// answered with a protocol error.
     /// </exception>
     public async ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(CancellationToken cancellationToken)
     {
-        var commands = await ProcessInvoker.DescribeAsync(_startInfo, Target, cancellationToken).ConfigureAwait(false);
+        using var timeoutSource = Timeout is { } declaredTimeout && declaredTimeout > TimeSpan.Zero
+            ? new CancellationTokenSource(declaredTimeout)
+            : null;
+        using var linkedSource = timeoutSource is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+        var token = linkedSource?.Token ?? cancellationToken;
+        CommandDescriptor[] commands;
+
+        try
+        {
+            commands = await ProcessInvoker.DescribeAsync(_startInfo, Target, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (
+            !cancellationToken.IsCancellationRequested
+            && timeoutSource?.IsCancellationRequested == true)
+        {
+            throw new InvalidOperationException(
+                $"Timed out describing worker '{Target}' after {Timeout}.");
+        }
+
         var contributions = new CommandContribution[commands.Length];
 
         for (var index = 0; index < commands.Length; index++)

@@ -20,9 +20,11 @@ execution. A frontend answers static completion without starting any of that.
 
 The snapshot records the host inputs and the resolved routes, aliases, qualified names,
 declaration order, parser options and candidate limit. It does not store handler bindings or
-provider results. Any request for a provider, a missing or changed input, an app mismatch, a
-corrupt file, or a frontend without a valid trailer falls back through
-`app completion complete`.
+provider results. The header binds the body with a SHA-256 digest and is checked before the body
+is parsed; declared inputs are checked before the read and again after it. Paths are normalized to
+an absolute path, and a symlinked snapshot file is rejected rather than followed. Any request for a
+provider, a missing or changed input, an app mismatch, a corrupt or spliced file, or a frontend
+without a valid trailer falls back through `app completion complete`.
 
 The frontend must be published ahead-of-time as a self-contained executable; a framework-dependent
 frontend starts slowly enough to erase the win. A miss costs the frontend start plus the host
@@ -78,7 +80,12 @@ a missing completion command, an oversized or unreadable projection — so an ol
 outlive the state it described.
 
 A snapshot is capped at 4 MiB including the header, the header at 256 KiB, and the input list at
-4096 entries. Exceeding a cap is a miss, never a wrong answer.
+4096 entries. The body parser also caps a snapshot at 10,000 command nodes and 32 levels of
+nesting, matching the live catalog limits. Exceeding a cap is a miss, never a wrong answer.
+Invalidation deletes the snapshot; if deletion is denied it returns false rather than following a
+potentially swapped path to truncate something else. A snapshot is local disposable data: the
+digest detects corruption and splicing, not an attacker who can rewrite both header and body, so
+keep the cache directory private.
 
 The host binary is recorded as the resolved executable path. A versioned install reached through a
 symlink can be retargeted without changing that path or the entry assembly; rewrite or invalidate

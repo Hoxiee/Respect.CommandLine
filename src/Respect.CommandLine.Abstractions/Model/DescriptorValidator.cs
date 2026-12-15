@@ -178,7 +178,48 @@ public static class DescriptorValidator
         ValidateIdentity(descriptor, path, ref state);
         ValidateOptions(descriptor, path, ref state);
         ValidateArguments(descriptor, path, ref state);
+        ValidateValueNameCollisions(descriptor, path, ref state);
+        ValidateExamples(descriptor, path, ref state);
         ValidateSubcommands(descriptor, path, ref state, depth);
+    }
+
+    private static void ValidateValueNameCollisions(
+        CommandDescriptor descriptor,
+        string path,
+        ref State state)
+    {
+        if (descriptor.Options.IsEmpty || descriptor.Arguments.IsEmpty)
+        {
+            return;
+        }
+
+        HashSet<string>? optionNames = null;
+
+        foreach (var option in descriptor.Options)
+        {
+            if (option is null)
+            {
+                continue;
+            }
+
+            (optionNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(option.Name);
+        }
+
+        if (optionNames is null)
+        {
+            return;
+        }
+
+        foreach (var argument in descriptor.Arguments)
+        {
+            if (argument is not null && optionNames.Contains(argument.Name))
+            {
+                state.Error(
+                    $"Command '{path}' declares option '--{argument.Name}' and argument '{argument.Name}' " +
+                    "with the same name; bound values are resolved by name, so one would shadow the other.",
+                    argument.Name);
+            }
+        }
     }
 
     private static void ValidateIdentity(
@@ -245,6 +286,17 @@ public static class DescriptorValidator
         {
             var option = options[index];
             var longNameCount = 0;
+
+            if (option is null)
+            {
+                state.Error($"Command '{path}' contains a null option declaration.", path);
+                continue;
+            }
+
+            ValidateStringEntries(option.AllowedValues, $"Option '{option.Name}' on '{path}'", "AllowedValues", option.Name, ref state);
+            ValidateStringEntries(option.ConflictsWith, $"Option '{option.Name}' on '{path}'", "ConflictsWith", option.Name, ref state);
+            ValidateStringEntries(option.DependsOn, $"Option '{option.Name}' on '{path}'", "DependsOn", option.Name, ref state);
+            ValidateCompletionHint(option.Completion, $"Option '{option.Name}' on '{path}'", option.Name, ref state);
 
             if (NameSyntax.Validate(option.Name) is { } nameProblem)
             {
@@ -348,7 +400,7 @@ public static class DescriptorValidator
         // does not decide whether a reference resolves.
         foreach (var option in options)
         {
-            if (!option.ConflictsWith.IsEmpty || !option.DependsOn.IsEmpty)
+            if (option is not null && (!option.ConflictsWith.IsEmpty || !option.DependsOn.IsEmpty))
             {
                 ValidateOptionReferences(descriptor, option, path, ref state);
             }
@@ -563,6 +615,11 @@ public static class DescriptorValidator
     {
         foreach (var other in option.ConflictsWith)
         {
+            if (other is null)
+            {
+                continue;
+            }
+
             if (string.Equals(other, option.Name, StringComparison.Ordinal))
             {
                 state.Error($"Option '{option.Name}' on '{path}' lists itself in ConflictsWith.", option.Name);
@@ -577,6 +634,11 @@ public static class DescriptorValidator
 
         foreach (var other in option.DependsOn)
         {
+            if (other is null)
+            {
+                continue;
+            }
+
             if (string.Equals(other, option.Name, StringComparison.Ordinal))
             {
                 state.Error($"Option '{option.Name}' on '{path}' lists itself in DependsOn.", option.Name);
@@ -610,6 +672,15 @@ public static class DescriptorValidator
         for (var i = 0; i < arguments.Length; i++)
         {
             var argument = arguments[i];
+
+            if (argument is null)
+            {
+                state.Error($"Command '{path}' contains a null argument declaration.", path);
+                continue;
+            }
+
+            ValidateStringEntries(argument.AllowedValues, $"Argument '{argument.Name}' on '{path}'", "AllowedValues", argument.Name, ref state);
+            ValidateCompletionHint(argument.Completion, $"Argument '{argument.Name}' on '{path}'", argument.Name, ref state);
 
             if (NameSyntax.Validate(argument.Name) is { } nameProblem)
             {
@@ -698,6 +769,12 @@ public static class DescriptorValidator
 
         foreach (var subcommand in subcommands)
         {
+            if (subcommand is null)
+            {
+                state.Error($"Command '{path}' contains a null subcommand declaration.", path);
+                continue;
+            }
+
             if (subcommands.Length > 1 || !subcommand.Aliases.IsEmpty)
             {
                 names ??= new HashSet<string>(StringComparer.Ordinal);
@@ -727,6 +804,59 @@ public static class DescriptorValidator
                 break;
             }
         }
+    }
+
+    private static void ValidateExamples(
+        CommandDescriptor descriptor,
+        string path,
+        ref State state)
+    {
+        foreach (var example in descriptor.Examples)
+        {
+            if (example is null)
+            {
+                state.Error($"Command '{path}' contains a null example declaration.", path);
+            }
+            else if (string.IsNullOrWhiteSpace(example.CommandLine))
+            {
+                state.Error($"Command '{path}' has an example without a command line.", path);
+            }
+        }
+    }
+
+    private static void ValidateStringEntries(
+        ImmutableArray<string> values,
+        string owner,
+        string member,
+        string target,
+        ref State state)
+    {
+        foreach (var value in values)
+        {
+            if (value is null)
+            {
+                state.Error($"{owner} {member} contains a null entry.", target);
+            }
+        }
+    }
+
+    private static void ValidateCompletionHint(
+        CompletionHint? hint,
+        string owner,
+        string target,
+        ref State state)
+    {
+        if (hint is null)
+        {
+            return;
+        }
+
+        if (!Enum.IsDefined(hint.Kind))
+        {
+            state.Error($"{owner} declares an unknown completion kind.", target);
+        }
+
+        ValidateStringEntries(hint.Values, $"{owner} completion hint", "Values", target, ref state);
     }
 
     private static void ReportDuplicateAllowedValues(

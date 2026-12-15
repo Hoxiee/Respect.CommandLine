@@ -20,9 +20,9 @@ diagnostic codes are additive; consumers should ignore fields they do not use.
 
 ## Preview features
 
-Preview features may change without a major version bump. PowerShell completion is preview because
-it has not been exercised against a live PowerShell completion session. Using it reports
-`RCL3005`; bash, zsh, and fish are tested against real shells and do not.
+A preview feature may change without a major version bump and reports `RCL3005` when used. No
+shipped feature is currently a preview: bash, zsh, fish, and PowerShell completion are all
+exercised against their real shells. The code remains reserved for a future preview.
 
 ## Plugin compatibility
 

@@ -80,6 +80,17 @@ public sealed class CompletionScriptsTests
         Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\r.json")));
         Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\t.json")));
         Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\0.json")));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\u2018.json")));
+        Assert.Throws<ArgumentException>(() => CompletionScripts.Render("bash", "app", "app-complete", System.IO.Path.Combine(root, "cache\u201d.json")));
+    }
+
+    [Fact]
+    public void PowerShellQuotesCandidatesThroughTheSharedHelper()
+    {
+        var script = CompletionScripts.Render("powershell", "app");
+
+        Assert.Contains("function __RespectCompletionQuote", script, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("__RespectCompletionQuote $value", script, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -105,6 +116,7 @@ public sealed class CompletionScriptsTests
     [Theory]
     [InlineData("app")]
     [InlineData("printf")]
+    [InlineData("PRINTF")]
     [InlineData("test")]
     [InlineData("command")]
     [InlineData("eval")]
@@ -167,6 +179,8 @@ public sealed class CompletionScriptsTests
     [InlineData(".app")]
     [InlineData("_app")]
     [InlineData("app\0null")]
+    [InlineData("app\n")]
+    [InlineData("app\r\n")]
     [InlineData("app\u2028sep")]
     [InlineData("")]
     [InlineData(" ")]

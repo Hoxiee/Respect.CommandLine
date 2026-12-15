@@ -116,7 +116,7 @@ public sealed class BashScriptTests
     }
 
     [Fact]
-    public async Task GlobMetacharactersInCandidatesAreNotExpandedByBash()
+    public async Task GlobMetacharactersInCandidatesAreEscapedRatherThanExpandedByBash()
     {
         var result = await CompleteAsync("a[1].txt\n:8\n", "stub a", directory =>
         {
@@ -124,7 +124,16 @@ public sealed class BashScriptTests
             File.WriteAllText(Path.Combine(directory, "a1.txt"), "");
         });
 
-        Assert.Contains("a[1].txt", result.Candidates);
+        Assert.Contains(@"a\[1\].txt", result.Candidates);
+    }
+
+    [Fact]
+    public async Task ShellMetacharactersInCandidatesAreInert()
+    {
+        const string candidate = "x$(touch pwned)";
+        var result = await CompleteAsync(candidate + "\n:8\n", "stub x");
+
+        Assert.Equal([@"x\$\(touch\ pwned\)"], result.Candidates);
     }
 
     [Fact]

@@ -81,6 +81,32 @@ public sealed class TextHelpRendererTests
     }
 
     [Fact]
+    public void ControlCharactersInDescriptorProseAreEscaped()
+    {
+        var command = CommandBuilder.Create("acme.tool", "tool")
+            .Summary("summary\u001b[31mRED\u001b[0m desc\u0007bell")
+            .Option("out", option => option
+                .Takes(ValueTypeRef.String)
+                .ValueName("V\u001b")
+                .Summary("opt\u001b]0;title\u0007\u2028s"))
+            .Argument("src", argument => argument
+                .Summary("arg\u2029x")
+                .CompletesFiles("*.cs"))
+            .Build();
+
+        var rendered = TextHelpRenderer.Render(ModelFor(command));
+
+        Assert.DoesNotContain('\u001b', rendered);
+        Assert.DoesNotContain('\u0007', rendered);
+        Assert.DoesNotContain('\u2028', rendered);
+        Assert.DoesNotContain('\u2029', rendered);
+        Assert.Contains("summary\\u001B[31mRED", rendered, StringComparison.Ordinal);
+        Assert.Contains("\\u0007bell", rendered, StringComparison.Ordinal);
+        Assert.Contains("\\u2028s", rendered, StringComparison.Ordinal);
+        Assert.Contains("\\u2029x", rendered, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NoLineCarriesTrailingWhitespace()
     {
         NoTrailingWhitespace(TextHelpRenderer.Render(ModelFor(Leaf())));

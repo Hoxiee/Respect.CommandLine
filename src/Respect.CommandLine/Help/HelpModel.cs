@@ -520,7 +520,7 @@ public sealed record HelpModel
 
         foreach (var option in request.Syntax.Options)
         {
-            if (!IsVisible(option, request.IncludeHidden))
+            if (option is null || !IsVisible(option, request.IncludeHidden))
             {
                 continue;
             }
@@ -540,7 +540,7 @@ public sealed record HelpModel
 
         foreach (var option in request.Syntax.Options)
         {
-            if (option.Required && IsVisible(option, request.IncludeHidden))
+            if (option is not null && option.Required && IsVisible(option, request.IncludeHidden))
             {
                 line.Append(' ').Append(SynopsisOption(option));
             }
@@ -548,7 +548,10 @@ public sealed record HelpModel
 
         foreach (var argument in command.Arguments)
         {
-            line.Append(' ').Append(SynopsisArgument(argument));
+            if (argument is not null)
+            {
+                line.Append(' ').Append(SynopsisArgument(argument));
+            }
         }
 
         // A group takes a subcommand, never operands (the validator forbids both), so the whole
@@ -556,7 +559,7 @@ public sealed record HelpModel
         // command that follows.
         foreach (var child in command.Subcommands)
         {
-            if (IsVisible(child, request.IncludeHidden))
+            if (child is not null && IsVisible(child, request.IncludeHidden))
             {
                 line.Append(" <COMMAND>");
                 break;
@@ -586,7 +589,7 @@ public sealed record HelpModel
 
         foreach (var child in command.Subcommands)
         {
-            if (!IsVisible(child, request.IncludeHidden))
+            if (child is null || !IsVisible(child, request.IncludeHidden))
             {
                 continue;
             }
@@ -610,7 +613,7 @@ public sealed record HelpModel
         foreach (var shadowed in request.Shadowed)
         {
             // Direct children only, matching what this section lists for unshadowed commands.
-            if (!shadowed.Path.IsEmpty)
+            if (shadowed is null || !shadowed.Path.IsEmpty)
             {
                 continue;
             }
@@ -659,6 +662,11 @@ public sealed record HelpModel
 
         foreach (var argument in command.Arguments)
         {
+            if (argument is null)
+            {
+                continue;
+            }
+
             ImmutableArray<string>.Builder? annotations = null;
 
             // An operand's requiredness is notation in the synopsis and a word here; nothing in
@@ -714,7 +722,7 @@ public sealed record HelpModel
 
         foreach (var option in options)
         {
-            if (!IsVisible(option, includeHidden))
+            if (option is null || !IsVisible(option, includeHidden))
             {
                 continue;
             }
@@ -786,7 +794,7 @@ public sealed record HelpModel
         // binder actually reads.
         foreach (var option in request.Syntax.Options)
         {
-            if (IsVisible(option, request.IncludeHidden) &&
+            if (option is not null && IsVisible(option, request.IncludeHidden) &&
                 option.EnvironmentVariable is { Length: > 0 } variable)
             {
                 (entries ??= ImmutableArray.CreateBuilder<HelpEntry>()).Add(new HelpEntry
@@ -811,7 +819,10 @@ public sealed record HelpModel
 
         foreach (var example in command.Examples)
         {
-            entries.Add(new HelpEntry { Term = example.CommandLine, Summary = example.Description });
+            if (example is not null)
+            {
+                entries.Add(new HelpEntry { Term = example.CommandLine ?? string.Empty, Summary = example.Description });
+            }
         }
 
         return entries.ToImmutable();
@@ -957,6 +968,11 @@ public sealed record HelpModel
         var width = option.AllowedValues.Length - 1;
         foreach (var value in option.AllowedValues)
         {
+            if (value is null)
+            {
+                return false;
+            }
+
             width += value.Length;
             if (width > MaxInlinedValueWidth)
             {
@@ -1007,7 +1023,10 @@ public sealed record HelpModel
 
         foreach (var alias in aliases)
         {
-            forms.Add(prefix + alias);
+            if (alias is not null)
+            {
+                forms.Add(prefix + alias);
+            }
         }
 
         (annotations ??= ImmutableArray.CreateBuilder<string>(3))

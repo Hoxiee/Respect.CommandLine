@@ -8,7 +8,7 @@ _respect_completion_%FUNCTION%()
     local IFS=$'\n'
     local line=${COMP_LINE:0:$COMP_POINT}
     local trailer directive pattern insertionPrefix item
-    local word prefix value stem index char wordQuote valueQuote
+    local word prefix value stem index char wordQuote valueQuote escaped
     local -a lines paths
 
     # COMP_POINT counts bytes and the truncation above counts characters, so a cursor placed
@@ -95,8 +95,18 @@ _respect_completion_%FUNCTION%()
 
         item=${item#"$prefix"}
 
-        if [[ -n $wordQuote && $item != "$wordQuote"* ]]; then
+        # Bash inserts COMPREPLY verbatim unless filename completion is doing the quoting, and
+        # candidate values come from descriptors, providers and snapshots rather than from the
+        # person typing. Escape every shell metacharacter before returning it: a value such as
+        # x$(command), a backtick or an embedded quote must arrive as inert text.
+        printf -v escaped '%q' "$item"
+
+        if [[ -n $wordQuote && $escaped == "$item" ]]; then
+            # Preserve the quote the user opened for an ordinary word. A candidate that needed
+            # escaping is already a complete shell word from printf %q.
             item=$wordQuote$item$wordQuote
+        else
+            item=$escaped
         fi
 
         COMPREPLY+=("$item")

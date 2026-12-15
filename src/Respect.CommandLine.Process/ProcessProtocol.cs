@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -20,21 +21,48 @@ internal static class ProcessProtocol
     /// <summary>One frame, including its terminating newline, may not exceed this many bytes.</summary>
     internal const int MaxFrameBytes = 1024 * 1024;
 
+    internal static byte[] Encode(ProcessMessage message)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(
+            message, ProcessProtocolJsonContext.Default.ProcessMessage);
+
+        // The limit covers the terminating newline as well, so a frame that would be rejected by
+        // the reader is never written by the writer.
+        if (bytes.Length + 1 > MaxFrameBytes)
+        {
+            throw new ProcessProtocolException(
+                $"Protocol frame exceeds the {MaxFrameBytes}-byte limit.");
+        }
+
+        return bytes;
+    }
+
     internal static string Serialize(ProcessMessage message)
-        => Encoding.UTF8.GetString(JsonSerializer.SerializeToUtf8Bytes(
-            message, ProcessProtocolJsonContext.Default.ProcessMessage));
+        => Encoding.UTF8.GetString(Encode(message));
+
+    internal static string Limit(string? text, int max)
+        => text is null || text.Length <= max ? text ?? string.Empty : text[..max] + "...";
 
     internal static ProcessMessage Deserialize(string line)
     {
+        ProcessMessage message;
+
         try
         {
-            return JsonSerializer.Deserialize(line, ProcessProtocolJsonContext.Default.ProcessMessage)
+            message = JsonSerializer.Deserialize(line, ProcessProtocolJsonContext.Default.ProcessMessage)
                 ?? throw new ProcessProtocolException("Expected a JSON object but found null.");
         }
         catch (JsonException exception)
         {
             throw new ProcessProtocolException($"Invalid JSON frame: {exception.Message}", exception);
         }
+
+        if (string.IsNullOrWhiteSpace(message.Type))
+        {
+            throw new ProcessProtocolException("Protocol frame is missing a message type.");
+        }
+
+        return message;
     }
 }
 
@@ -53,8 +81,10 @@ internal sealed class ProcessProtocolException(string message, Exception? innerE
 /// </remarks>
 internal sealed class ProcessMessage
 {
+    [JsonRequired]
     public int Protocol { get; init; } = ProcessProtocol.Version;
 
+    [JsonRequired]
     public string Type { get; init; } = string.Empty;
 
     public string? Id { get; init; }
@@ -154,7 +184,7 @@ internal sealed class ProcessLineReader(Stream stream)
 
             if (newline >= 0)
             {
-                if (line.Length + newline > ProcessProtocol.MaxFrameBytes)
+                if (line.Length + newline + 1 > ProcessProtocol.MaxFrameBytes)
                 {
                     throw new ProcessProtocolException(
                         $"Protocol frame exceeds the {ProcessProtocol.MaxFrameBytes}-byte limit.");
@@ -200,27 +230,79 @@ internal sealed class ProcessLineReader(Stream stream)
 /// Writes one protocol frame at a time and flushes it, so a host reading events sees them as they
 /// happen rather than at process exit.
 /// </summary>
-internal sealed class ProcessFrameWriter(Stream stream)
+internal sealed class ProcessFrameWriter(Stream stream) : IDisposable
 {
-    private readonly object _gate = new();
+    private static readonly byte[] NewLine = [(byte)'\n'];
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
-    internal void Write(ProcessMessage message)
+    internal void Write(ProcessMessage message) => WriteFrame(ProcessProtocol.Encode(message));
+
+    internal void WriteFrame(byte[] bytes)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            message, ProcessProtocolJsonContext.Default.ProcessMessage);
+        Validate(bytes);
+        _gate.Wait();
 
-        lock (_gate)
+        try
         {
             stream.Write(bytes);
             stream.WriteByte((byte)'\n');
             stream.Flush();
         }
+        finally
+        {
+            _gate.Release();
+        }
     }
+
+    internal async ValueTask WriteFrameAsync(byte[] bytes, CancellationToken cancellationToken)
+    {
+        Validate(bytes);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            // Cancellation is honoured until this writer owns the stream, never between the
+            // payload and its newline: a half-written frame would desynchronize every later
+            // frame on a pipe that survives the cancellation.
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var frame = ArrayPool<byte>.Shared.Rent(bytes.Length + 1);
+
+            try
+            {
+                Buffer.BlockCopy(bytes, 0, frame, 0, bytes.Length);
+                frame[bytes.Length] = (byte)'\n';
+                await stream.WriteAsync(frame.AsMemory(0, bytes.Length + 1), CancellationToken.None)
+                    .ConfigureAwait(false);
+                await stream.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(frame);
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private static void Validate(byte[] bytes)
+    {
+        if (bytes.Length + 1 > ProcessProtocol.MaxFrameBytes)
+        {
+            throw new ProcessProtocolException(
+                $"Protocol frame exceeds the {ProcessProtocol.MaxFrameBytes}-byte limit.");
+        }
+    }
+
+    public void Dispose() => _gate.Dispose();
 }
 
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    UseStringEnumConverter = true)]
+    UseStringEnumConverter = true,
+    MaxDepth = 128)]
 [JsonSerializable(typeof(ProcessMessage))]
 internal sealed partial class ProcessProtocolJsonContext : JsonSerializerContext;

@@ -181,8 +181,42 @@ public static class GlobalOptionParser
     private static bool ConcernsGlobal(
         Diagnostic diagnostic,
         ImmutableArray<OptionDescriptor> globals)
-        => !string.IsNullOrEmpty(diagnostic.Target)
-            && MatchesGlobalName(diagnostic.Target, globals);
+    {
+        if (diagnostic is null)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrEmpty(diagnostic.Target) && MatchesGlobalName(diagnostic.Target, globals))
+        {
+            return true;
+        }
+
+        // An ambiguous abbreviation reports the typed prefix as its target and the competing
+        // spellings as suggestions. It still concerns the globals when one of those spellings is
+        // one of them, otherwise the bootstrap scan silently drops an error the parser will report.
+        if (diagnostic.Code == DiagnosticCodes.AmbiguousOption)
+        {
+            foreach (var suggestion in diagnostic.Suggestions)
+            {
+                if (string.IsNullOrEmpty(suggestion))
+                {
+                    continue;
+                }
+
+                var name = suggestion.StartsWith("--", StringComparison.Ordinal)
+                    ? suggestion[2..]
+                    : suggestion;
+
+                if (MatchesGlobalName(name, globals))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static bool MatchesGlobalName(
         string name,
@@ -190,6 +224,11 @@ public static class GlobalOptionParser
     {
         foreach (var option in globals)
         {
+            if (option is null)
+            {
+                continue;
+            }
+
             if (string.Equals(option.Name, name, StringComparison.Ordinal))
             {
                 return true;

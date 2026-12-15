@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -58,13 +59,11 @@ public sealed class CommandLineApplication
     private readonly CommandCatalog? _closedCatalog;
     private BindingOptions? _bindingDefaults;
     private readonly object _invokerGate = new();
+    private readonly ConditionalWeakTable<CommandDescriptor, CommandSyntax>.CreateValueCallback _syntaxFactory;
     private ConditionalWeakTable<CommandDescriptor, CommandSyntax>? _syntaxCache;
-    private ConditionalWeakTable<CommandDescriptor, CommandSyntax>.CreateValueCallback? _syntaxFactory;
-    private CommandDescriptor? _lastSyntaxDescriptor;
-    private CommandSyntax? _lastSyntax;
+    private SyntaxSlot? _lastSyntax;
     private ImmutableArray<ICommandInvoker> _invokers;
-    private CommandCatalog? _rootSyntaxCatalog;
-    private CommandSyntax? _rootSyntax;
+    private RootSyntaxSlot? _rootSyntax;
 
     /// <summary>
     /// Creates an application over a registry.
@@ -107,6 +106,7 @@ public sealed class CommandLineApplication
         Options = options ?? new ApplicationOptions();
         Handlers = handlers;
         _parser = BuildParserOptions(Options);
+        _syntaxFactory = CreateSyntax;
 
         var resolver = Options.Handlers is null
             ? (ICommandHandlerResolver)Handlers
@@ -190,14 +190,13 @@ public sealed class CommandLineApplication
         ArgumentNullException.ThrowIfNull(arguments);
 
         var prescan = Prescan(arguments);
-        var terminal = Options.Terminal ?? TerminalCapabilities.Detect();
-        ConsoleOutput? output = null;
+        var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
+        var output = new OutputSlot();
 
         if (!prescan.Json && !prescan.NoColor)
         {
-            output = new ConsoleOutput(
+            output.Output = new ConsoleOutput(
                 terminal, machineReadable: false, Options.StandardOutput, Options.StandardError);
-            Report(output, Options.InitialDiagnostics);
         }
 
         CancellationTokenSource? cancellation = null;
@@ -227,9 +226,9 @@ public sealed class CommandLineApplication
         }
         catch (OperationCanceledException)
         {
-            var reportInitial = output is null;
+            var current = output.Output;
 
-            if (reportInitial)
+            if (current is null)
             {
                 // The run can be cancelled before routing has told us which command the line
                 // names. The root syntax is the most specific answer available then, and it is
@@ -239,18 +238,19 @@ public sealed class CommandLineApplication
                     terminal = terminal with { SupportsColor = false };
                 }
 
-                output = new ConsoleOutput(
+                current = new ConsoleOutput(
                     terminal,
                     prescan.Json && OwnsGlobal(JsonOption),
                     Options.StandardOutput,
                     Options.StandardError);
-                Report(output, Options.InitialDiagnostics);
+                output.Output = current;
             }
 
-            output!.WriteDiagnostic(Diagnostic.Error(
+            ReportInitialDiagnostics(output, current);
+            current.WriteDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
 
-            return Complete(output, [], null, ExitCodes.Cancelled);
+            return Complete(current, [], null, ExitCodes.Cancelled);
         }
         finally
         {
@@ -267,17 +267,19 @@ public sealed class CommandLineApplication
         IReadOnlyList<string> arguments,
         StandardFlags prescan,
         TerminalCapabilities terminal,
-        ConsoleOutput? output,
+        OutputSlot slot,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var catalog = _closedCatalog
             ?? await _registry!.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var output = slot.Output;
 
         if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
         {
-            var needsInitialReport = output is null;
-
-            if (needsInitialReport && prescan.NoColor && OwnsGlobal(NoColorOption))
+            if (output is null && prescan.NoColor && OwnsGlobal(NoColorOption))
             {
                 terminal = terminal with { SupportsColor = false };
             }
@@ -285,12 +287,9 @@ public sealed class CommandLineApplication
             var machineReadable = prescan.Json && OwnsGlobal(JsonOption);
             output ??= new ConsoleOutput(
                 terminal, machineReadable, Options.StandardOutput, Options.StandardError);
+            slot.Output = output;
 
-            if (needsInitialReport)
-            {
-                Report(output, Options.InitialDiagnostics);
-            }
-
+            ReportInitialDiagnostics(slot, output);
             Report(output, catalog.Diagnostics);
             return Complete(output, [], null, ExitCodes.ConfigurationError);
         }
@@ -307,24 +306,40 @@ public sealed class CommandLineApplication
             terminal = terminal with { SupportsColor = false };
         }
 
-        var reportInitial = output is null;
         output ??= new ConsoleOutput(terminal, flags.Json, Options.StandardOutput, Options.StandardError);
-
-        // What the host already knows goes out first: it happened first, and a plugin that failed
-        // to load is usually the explanation for a command the catalog does not have. If text output
-        // was known before catalog construction, RunAsync already emitted these to reduce latency.
-        if (reportInitial)
-        {
-            Report(output, Options.InitialDiagnostics);
-        }
-
-        // Registration problems are reported but do not by themselves fail the run: a conflict
-        // between two plugins is not a reason to refuse a command line that touches neither.
-        Report(output, catalog.Diagnostics);
+        slot.Output = output;
 
         if (!route.IsResolved)
         {
             var rootSyntax = syntax;
+            ParseResult? rootParse = null;
+
+            if (!route.Remaining.IsEmpty)
+            {
+                rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
+
+                // The prescan is intentionally value-blind and stops at the first `--`. When an
+                // option consumes that `--` as its value, a later --json/--no-color/--help/
+                // --version is a real option to the parser even though the prescan never saw it.
+                // Adopt those spellings from the actual parse before deciding the output mode.
+                if (Owns(rootSyntax, HelpOption) && rootParse.WasSpecified(HelpOption.Name))
+                {
+                    flags = flags with { HelpLong = true };
+                }
+
+                if (Owns(rootSyntax, VersionOption) && rootParse.WasSpecified(VersionOption.Name))
+                {
+                    flags = flags with { Version = true };
+                }
+
+                AdoptLateStandardFlags(ref output, terminal, rootSyntax, rootParse);
+                slot.Output = output;
+            }
+
+            // Deferred until after late standard flags are adopted: what the host already knows
+            // belongs on stderr in text mode, but inside the envelope once --json is recognised.
+            ReportInitialDiagnostics(slot, output);
+            Report(output, catalog.Diagnostics);
 
             if (flags.Version && !flags.Help)
             {
@@ -343,9 +358,8 @@ public sealed class CommandLineApplication
 
             var rootRequest = RootRequest(catalog, rootSyntax);
 
-            if (!route.Remaining.IsEmpty)
+            if (rootParse is not null)
             {
-                var rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
                 Report(output, WithoutDuplicatedUnknownCommands(rootParse.Diagnostics, route.Diagnostics));
 
                 if (flags.Help)
@@ -401,6 +415,18 @@ public sealed class CommandLineApplication
             Shadowed = ShadowedCommand.Within(command),
         };
 
+        // Parse before any diagnostic is written: a late --json/--no-color/--help/--version hidden
+        // behind an option that consumed `--` must change the output mode and the help decision
+        // before the first byte reaches standard error.
+        var parse = ArgumentParser.Parse(syntax, route.Remaining, _parser);
+        AdoptLateStandardFlags(ref output, terminal, syntax, parse);
+        slot.Output = output;
+
+        ReportInitialDiagnostics(slot, output);
+
+        // Registration problems are reported but do not by themselves fail the run: a conflict
+        // between two plugins is not a reason to refuse a command line that touches neither.
+        Report(output, catalog.Diagnostics);
         Report(output, syntax.Diagnostics);
 
         // The route's warnings — deprecations, chiefly — were collected while walking the whole
@@ -413,17 +439,12 @@ public sealed class CommandLineApplication
         // else in this method says it again.
         Report(output, Warnings(route.Diagnostics));
 
-        if (flags.Help)
-        {
-            EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true);
-            return Complete(output, route.Path, command.Id, ExitCodes.Success);
-        }
-
-        var parse = ArgumentParser.Parse(syntax, route.Remaining, _parser);
+        var helpRequested = flags.Help
+            || (Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name));
 
         // Checked before the parse diagnostics are reported: someone who asked for help while also
         // mistyping something needs the help, and printing both would bury it.
-        if (Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name))
+        if (helpRequested)
         {
             EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true);
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
@@ -457,7 +478,23 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
         }
 
-        var invoker = SelectInvoker(command);
+        cancellationToken.ThrowIfCancellationRequested();
+        ICommandInvoker? invoker;
+
+        try
+        {
+            invoker = SelectInvoker(command);
+        }
+        catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"Selecting an invoker for '{descriptor.Name}' failed: " +
+                $"{exception.GetType().Name}: {exception.Message}",
+                descriptor.Name));
+
+            return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+        }
 
         if (invoker is null)
         {
@@ -487,7 +524,7 @@ public sealed class CommandLineApplication
 
         for (var index = 0; index < rawArguments.Length; index++)
         {
-            rawArguments[index] = arguments[index];
+            rawArguments[index] = arguments[index] ?? string.Empty;
         }
 
         var context = new CommandContext
@@ -500,7 +537,37 @@ public sealed class CommandLineApplication
             RawArguments = ImmutableCollectionsMarshal.AsImmutableArray(rawArguments),
         };
 
-        var result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
+        CommandResult? result;
+
+        try
+        {
+            result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"{descriptor.Name} failed in its invoker: " +
+                $"{exception.GetType().Name}: {exception.Message}",
+                descriptor.Name));
+
+            return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+        }
+
+        if (result is null)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"{descriptor.Name} returned a null result.",
+                descriptor.Name));
+
+            return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+        }
+
         Report(output, result.Diagnostics);
 
         return Complete(output, route.Path, command.Id, result.ExitCode);
@@ -510,11 +577,23 @@ public sealed class CommandLineApplication
     {
         var parser = options.Parser;
 
-        if (options.HonorPosixlyCorrect
-            && !parser.PosixlyCorrect
-            && options.EnvironmentVariableReader("POSIXLY_CORRECT") is not null)
+        if (options.HonorPosixlyCorrect && !parser.PosixlyCorrect)
         {
-            parser = parser with { PosixlyCorrect = true };
+            string? posixlyCorrect;
+
+            try
+            {
+                posixlyCorrect = options.EnvironmentVariableReader("POSIXLY_CORRECT");
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                posixlyCorrect = null;
+            }
+
+            if (posixlyCorrect is not null)
+            {
+                parser = parser with { PosixlyCorrect = true };
+            }
         }
 
         var enabled = options.InjectStandardOptions ? options.StandardOptions : StandardOptions.None;
@@ -724,7 +803,7 @@ public sealed class CommandLineApplication
 
         foreach (var diagnostic in diagnostics)
         {
-            if (diagnostic.Severity == DiagnosticSeverity.Error)
+            if (diagnostic is not null && diagnostic.Severity == DiagnosticSeverity.Error)
             {
                 return true;
             }
@@ -751,7 +830,7 @@ public sealed class CommandLineApplication
 
         foreach (var diagnostic in diagnostics)
         {
-            if (diagnostic.Severity == DiagnosticSeverity.Warning)
+            if (diagnostic is not null && diagnostic.Severity == DiagnosticSeverity.Warning)
             {
                 warnings.Add(diagnostic);
             }
@@ -790,7 +869,8 @@ public sealed class CommandLineApplication
 
         foreach (var diagnostic in routed)
         {
-            if (diagnostic.Code == DiagnosticCodes.UnknownCommand
+            if (diagnostic is not null
+                && diagnostic.Code == DiagnosticCodes.UnknownCommand
                 && diagnostic.Severity == DiagnosticSeverity.Error
                 && diagnostic.Target is { } target)
             {
@@ -808,6 +888,11 @@ public sealed class CommandLineApplication
 
         foreach (var diagnostic in parsed)
         {
+            if (diagnostic is null)
+            {
+                continue;
+            }
+
             if (diagnostic.Code == DiagnosticCodes.UnknownCommand
                 && diagnostic.Target is { } target
                 && targets.Contains(target))
@@ -821,6 +906,17 @@ public sealed class CommandLineApplication
         return kept.ToImmutable();
     }
 
+    private void ReportInitialDiagnostics(OutputSlot slot, ConsoleOutput output)
+    {
+        if (slot.InitialDiagnosticsReported)
+        {
+            return;
+        }
+
+        Report(output, Options.InitialDiagnostics);
+        slot.InitialDiagnosticsReported = true;
+    }
+
     private static void Report(ConsoleOutput output, ImmutableArray<Diagnostic> diagnostics)
     {
         if (diagnostics.IsDefaultOrEmpty)
@@ -830,7 +926,10 @@ public sealed class CommandLineApplication
 
         foreach (var diagnostic in diagnostics)
         {
-            output.WriteDiagnostic(diagnostic);
+            if (diagnostic is not null)
+            {
+                output.WriteDiagnostic(diagnostic);
+            }
         }
     }
 
@@ -856,33 +955,34 @@ public sealed class CommandLineApplication
 
     private CommandSyntax GetSyntax(CommandDescriptor descriptor)
     {
-        if (ReferenceEquals(_lastSyntaxDescriptor, descriptor) && _lastSyntax is { } cached)
+        // One immutable slot, read and written as a unit: two plain fields let a concurrent run
+        // observe one command's descriptor paired with another command's syntax and parse the
+        // wrong option table.
+        var last = Volatile.Read(ref _lastSyntax);
+
+        if (last is not null && ReferenceEquals(last.Descriptor, descriptor))
         {
-            return cached;
+            return last.Syntax;
         }
 
-        if (_syntaxCache is null)
+        var cache = Volatile.Read(ref _syntaxCache);
+
+        if (cache is null)
         {
-            if (_lastSyntax is null)
+            if (last is null)
             {
                 var first = CreateSyntax(descriptor);
-                _lastSyntaxDescriptor = descriptor;
-                _lastSyntax = first;
+                Volatile.Write(ref _lastSyntax, new SyntaxSlot(descriptor, first));
                 return first;
             }
 
-            var previous = _lastSyntax;
-            var previousDescriptor = _lastSyntaxDescriptor!;
-            var cache = new ConditionalWeakTable<CommandDescriptor, CommandSyntax>();
-            cache.GetValue(previousDescriptor, _ => previous);
-            _syntaxFactory = CreateSyntax;
-            Volatile.Write(ref _syntaxCache, cache);
+            var created = new ConditionalWeakTable<CommandDescriptor, CommandSyntax>();
+            created.GetValue(last.Descriptor, _ => last.Syntax);
+            cache = Interlocked.CompareExchange(ref _syntaxCache, created, null) ?? created;
         }
 
-        var existing = Volatile.Read(ref _syntaxCache)!;
-        var syntax = existing.GetValue(descriptor, _syntaxFactory!);
-        _lastSyntaxDescriptor = descriptor;
-        _lastSyntax = syntax;
+        var syntax = cache.GetValue(descriptor, _syntaxFactory);
+        Volatile.Write(ref _lastSyntax, new SyntaxSlot(descriptor, syntax));
         return syntax;
     }
 
@@ -891,35 +991,33 @@ public sealed class CommandLineApplication
 
     private BindingOptions BindingDefaults()
     {
-        if (_bindingDefaults is not null)
+        if (Volatile.Read(ref _bindingDefaults) is { } cached)
         {
-            return _bindingDefaults;
+            return cached;
         }
 
-        if (Options.ConfigurationSources.IsEmpty
+        var defaults = Options.ConfigurationSources.IsEmpty
             && ReferenceEquals(Options.Converters, ValueConverterRegistry.Default)
-            && Options.EnvironmentVariableReader == BindingOptions.DefaultEnvironmentVariableReader)
-        {
-            _bindingDefaults = ValueBinder.DefaultBindingOptions;
-            return _bindingDefaults;
-        }
+            && Options.EnvironmentVariableReader == BindingOptions.DefaultEnvironmentVariableReader
+            ? ValueBinder.DefaultBindingOptions
+            : new BindingOptions
+            {
+                Converters = Options.Converters,
+                ConfigurationSources = Options.ConfigurationSources,
+                EnvironmentVariableReader = Options.EnvironmentVariableReader,
+            };
 
-        _bindingDefaults = new BindingOptions
-        {
-            Converters = Options.Converters,
-            ConfigurationSources = Options.ConfigurationSources,
-            EnvironmentVariableReader = Options.EnvironmentVariableReader,
-        };
-
-        return _bindingDefaults;
+        Volatile.Write(ref _bindingDefaults, defaults);
+        return defaults;
     }
 
     private CommandSyntax RootSyntax(CommandCatalog catalog)
     {
-        if (ReferenceEquals(Volatile.Read(ref _rootSyntaxCatalog), catalog)
-            && Volatile.Read(ref _rootSyntax) is { } cached)
+        var cached = Volatile.Read(ref _rootSyntax);
+
+        if (cached is not null && ReferenceEquals(cached.Catalog, catalog))
         {
-            return cached;
+            return cached.Syntax;
         }
 
         var root = new CommandDescriptor
@@ -932,8 +1030,7 @@ public sealed class CommandLineApplication
         };
 
         var syntax = CommandSyntax.Create(root, _parser);
-        Volatile.Write(ref _rootSyntax, syntax);
-        Volatile.Write(ref _rootSyntaxCatalog, catalog);
+        Volatile.Write(ref _rootSyntax, new RootSyntaxSlot(catalog, syntax));
         return syntax;
     }
 
@@ -1026,18 +1123,20 @@ public sealed class CommandLineApplication
             }
 
             output.WriteErrorLine();
-            output.WriteErrorLine(theme.Style(theme.Heading, colon ? section.Heading + ":" : section.Heading));
+            output.WriteErrorLine(theme.Style(
+                theme.Heading,
+                TextSanitizer.Escape(colon ? section.Heading + ":" : section.Heading)));
 
             foreach (var line in section.Paragraphs)
             {
-                output.WriteErrorLine("  " + line);
+                output.WriteErrorLine("  " + TextSanitizer.Escape(line));
             }
         }
 
         if (hasFrameworkHelp)
         {
             output.WriteErrorLine();
-            output.WriteErrorLine($"Try '{model.InvocationName} --help' for more information.");
+            output.WriteErrorLine($"Try '{TextSanitizer.Escape(model.InvocationName)} --help' for more information.");
         }
     }
 
@@ -1057,7 +1156,44 @@ public sealed class CommandLineApplication
             return;
         }
 
-        output.WriteLine($"{Options.Name} {Options.Version}");
+        output.WriteLine(TextSanitizer.Escape($"{Options.Name} {Options.Version}"));
+    }
+
+    private void AdoptLateStandardFlags(
+        ref ConsoleOutput output,
+        TerminalCapabilities terminal,
+        CommandSyntax syntax,
+        ParseResult parse)
+    {
+        if (Owns(syntax, NoColorOption) && parse.WasSpecified(NoColorOption.Name))
+        {
+            output.DisableColor();
+            terminal = terminal with { SupportsColor = false };
+        }
+
+        if (output.IsMachineReadable
+            || !Owns(syntax, JsonOption)
+            || !parse.WasSpecified(JsonOption.Name))
+        {
+            return;
+        }
+
+        // The line asked for --json but the prescan missed it because an option consumed the `--`
+        // that stood before it. Diagnostics are deferred until after adoption, so replace the
+        // output with the machine-readable one and carry any diagnostics already recorded into
+        // its envelope.
+        var machine = new ConsoleOutput(
+            terminal with { SupportsColor = false },
+            machineReadable: true,
+            Options.StandardOutput,
+            Options.StandardError);
+
+        foreach (var diagnostic in output.Diagnostics)
+        {
+            machine.WriteDiagnostic(diagnostic);
+        }
+
+        output = machine;
     }
 
     private static int Complete(
@@ -1068,22 +1204,76 @@ public sealed class CommandLineApplication
     {
         if (output.IsMachineReadable)
         {
-            output.WriteEnvelope(new OutputEnvelope
+            var command = path.IsDefaultOrEmpty ? null : string.Join(' ', path);
+            var diagnostics = output.Diagnostics;
+
+            try
             {
-                Command = path.IsDefaultOrEmpty ? null : string.Join(' ', path),
-                CommandId = commandId,
-                Status = OutputEnvelope.StatusFor(exitCode),
-                ExitCode = exitCode,
-                Data = output.Data,
-                Diagnostics = output.Diagnostics,
-            });
+                output.WriteEnvelope(new OutputEnvelope
+                {
+                    Command = command,
+                    CommandId = commandId,
+                    Status = OutputEnvelope.StatusFor(exitCode),
+                    ExitCode = exitCode,
+                    Data = output.Data,
+                    Diagnostics = diagnostics,
+                });
+            }
+            catch (Exception exception) when (IsSerializationFailure(exception))
+            {
+                // The promise is one parseable document on standard output. A handler (or a
+                // worker's setData event) can hand over a node the serializer refuses — too deep,
+                // unsupported by the mode, or otherwise invalid. Keep the promise: replace the
+                // payload with null, report why, and fail the run instead of letting the
+                // exception escape with a stack trace and no envelope.
+                var failedExit = exitCode == ExitCodes.Success ? ExitCodes.Failure : exitCode;
+
+                output.WriteEnvelope(new OutputEnvelope
+                {
+                    Command = command,
+                    CommandId = commandId,
+                    Status = ExecutionStatus.Failure,
+                    ExitCode = failedExit,
+                    Data = null,
+                    Diagnostics =
+                    [
+                        .. diagnostics,
+                        Diagnostic.Error(
+                            DiagnosticCodes.HandlerFailed,
+                            $"The command produced structured output that could not be serialized as JSON: " +
+                            $"{exception.GetType().Name}: {exception.Message}",
+                            commandId?.Value),
+                    ],
+                });
+
+                return failedExit;
+            }
         }
         else
         {
             output.Flush();
         }
 
-        return exitCode;
+        return output.OutputFaulted && exitCode == ExitCodes.Success
+            ? ExitCodes.Failure
+            : exitCode;
+    }
+
+    private static bool IsSerializationFailure(Exception exception)
+        => exception is JsonException
+            or NotSupportedException
+            or InvalidOperationException
+            or ArgumentException;
+
+    private sealed record SyntaxSlot(CommandDescriptor Descriptor, CommandSyntax Syntax);
+
+    private sealed record RootSyntaxSlot(CommandCatalog Catalog, CommandSyntax Syntax);
+
+    private sealed class OutputSlot
+    {
+        public ConsoleOutput? Output { get; set; }
+
+        public bool InitialDiagnosticsReported { get; set; }
     }
 
     private readonly record struct StandardFlags(

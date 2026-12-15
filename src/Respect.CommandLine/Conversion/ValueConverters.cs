@@ -213,7 +213,10 @@ internal static class BuiltInConverters
 
         new FunctionConverter(ValueTypeNames.Double, "a number", static (string raw, out object? value) =>
         {
-            var parsed = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var result);
+            // JSON has no representation for NaN or Infinity; accepting them here would make a
+            // value that binds successfully but cannot be serialized into --json output later.
+            var parsed = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
+                && double.IsFinite(result);
             value = parsed ? result : null;
             return parsed;
         }),
@@ -242,8 +245,10 @@ internal static class BuiltInConverters
         new FunctionConverter(ValueTypeNames.DateTimeOffset, "a date and time such as 2026-08-20T14:30:00Z",
             static (string raw, out object? value) =>
             {
+                // AssumeUniversal makes an offset-less timestamp deterministic (UTC) instead of
+                // silently adopting the local timezone of whichever machine runs the command.
                 var parsed = DateTimeOffset.TryParse(
-                    raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var result);
+                    raw, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var result);
                 value = parsed ? result : null;
                 return parsed;
             }),

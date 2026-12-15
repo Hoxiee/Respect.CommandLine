@@ -180,7 +180,13 @@ public static class CommandModelJson
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    UseStringEnumConverter = true)]
+    UseStringEnumConverter = true,
+
+    // A valid tree may nest 32 commands deep; each level costs an object, a subcommands array and
+    // an option/hint object that can sit another few levels down, and the envelope adds wrappers
+    // above it. The serializer's default of 64 would turn a legal descriptor into a crash when
+    // help or an envelope was rendered.
+    MaxDepth = 128)]
 [JsonSerializable(typeof(CommandDescriptor))]
 [JsonSerializable(typeof(CommandContribution))]
 [JsonSerializable(typeof(ImmutableArray<CommandDescriptor>))]

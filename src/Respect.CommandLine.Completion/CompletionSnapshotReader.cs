@@ -17,6 +17,12 @@ namespace Respect.CommandLine;
 /// </remarks>
 internal sealed class CompletionSnapshotReader : IDisposable
 {
+    // The live catalog builder allows at most 10,000 commands and 32 levels of nesting. A
+    // snapshot claiming more than that cannot have come from a valid catalog and must not be able
+    // to turn a keypress into an unbounded walk.
+    private const int MaxNodes = 10_000;
+    private const int MaxDepth = 32;
+
     private readonly ReadOnlyMemory<byte> _body;
     private readonly NodeInfo[] _nodes;
     private readonly NameEntry[] _names;
@@ -67,7 +73,7 @@ internal sealed class CompletionSnapshotReader : IDisposable
         {
             return TryParseCore(body, out reader);
         }
-        catch (Exception exception) when (CompletionSnapshot.IsCacheFailure(exception))
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return false;
         }
@@ -315,7 +321,7 @@ internal sealed class CompletionSnapshotReader : IDisposable
 
                     nodeCount++;
 
-                    if (!json.Read())
+                    if (nodes.Count > MaxNodes || !json.Read())
                     {
                         return false;
                     }
@@ -443,7 +449,7 @@ internal sealed class CompletionSnapshotReader : IDisposable
             {
                 if (childScope >= 0
                     || !json.Read() || json.TokenType != JsonTokenType.StartObject
-                    || depth >= 128)
+                    || depth >= MaxDepth)
                 {
                     return false;
                 }
@@ -525,12 +531,21 @@ internal sealed class CompletionSnapshotReader : IDisposable
             }
             else if (json.ValueTextEquals("visibility"u8))
             {
-                if (!json.Read() || json.TokenType != JsonTokenType.Number)
+                if (!json.Read()
+                    || json.TokenType != JsonTokenType.Number
+                    || !json.TryGetInt32(out var visibility)
+                    || visibility < (int)CommandVisibility.Normal
+                    || visibility > (int)CommandVisibility.Deprecated)
                 {
                     return false;
                 }
-
-                _ = json.GetInt32();
+            }
+            else if (json.ValueTextEquals("aliases"u8))
+            {
+                if (!json.Read() || !ValidateStringArray(ref json, nonEmpty: true))
+                {
+                    return false;
+                }
             }
             else if (json.ValueTextEquals("subcommands"u8))
             {
@@ -596,11 +611,13 @@ internal sealed class CompletionSnapshotReader : IDisposable
 
     private static bool ValidateParameterObject(ref Utf8JsonReader json, bool aliases)
     {
+        var hasName = false;
+
         while (json.Read())
         {
             if (json.TokenType == JsonTokenType.EndObject)
             {
-                return true;
+                return hasName;
             }
 
             if (json.TokenType != JsonTokenType.PropertyName)
@@ -614,6 +631,8 @@ internal sealed class CompletionSnapshotReader : IDisposable
                 {
                     return false;
                 }
+
+                hasName = true;
             }
             else if (aliases && json.ValueTextEquals("aliases"u8))
             {

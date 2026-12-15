@@ -34,7 +34,11 @@ These seven keys are always present, including `null` and empty arrays:
 | `diagnostics` | Warnings and errors in reporting order. |
 
 The usual exit codes are `0` success, `1` command failure, `2` usage error, and `130` interrupted.
-The envelope's `contractVersion` is independent of the plugin ABI version.
+The envelope's `contractVersion` is independent of the plugin ABI version. Output writes are
+best-effort against a closed pipe: a write or flush failure is recorded instead of escaping
+`RunAsync`, stops further writes, and turns an otherwise-successful run into exit `1`. If handler
+data cannot be serialized, the engine emits one fallback envelope with `data: null` and an
+`RCL3002` diagnostic instead of a second document.
 
 ## Errors use the same format
 

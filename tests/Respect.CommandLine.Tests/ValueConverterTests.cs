@@ -224,6 +224,32 @@ public sealed class ValueConverterTests
         Assert.Null(error);
     }
 
+    [Theory]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("-Infinity")]
+    [InlineData("1e500")]
+    public void DoubleRejectsNonFiniteValues(string raw)
+    {
+        var (ok, value, error) = Convert("double", raw);
+
+        Assert.False(ok);
+        Assert.Null(value);
+        Assert.False(string.IsNullOrEmpty(error));
+    }
+
+    [Fact]
+    public void DateTimeOffsetWithoutAnOffsetIsUtc()
+    {
+        var (ok, value, error) = Convert("datetime", "2026-12-15T12:00:00");
+
+        Assert.True(ok);
+        Assert.Null(error);
+        var timestamp = Assert.IsType<DateTimeOffset>(value);
+        Assert.Equal(System.TimeSpan.Zero, timestamp.Offset);
+        Assert.Equal(new System.DateTimeOffset(2026, 12, 15, 12, 0, 0, System.TimeSpan.Zero), timestamp);
+    }
+
     [Fact]
     public void BoolRejectsAnythingElse()
     {

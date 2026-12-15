@@ -131,9 +131,10 @@ public sealed class CommandContext
     /// <c>context.Output.AddData("values", context.DescribeValues())</c>.
     /// </para>
     /// <para>
-    /// A value with no values of its own is <see langword="true"/>: that is a flag, and its presence
-    /// is the whole of what it says. Several values become an array, so a repeatable option reports
-    /// what it collected rather than only its last word.
+    /// A flag with no values of its own is <see langword="true"/>: its presence is the whole of
+    /// what it says. An option that takes a value but was given only its bare optional form has
+    /// <see langword="null"/> — it is not a boolean. Several values become an array, so a repeatable
+    /// option reports what it collected rather than only its last word.
     /// </para>
     /// </remarks>
     public JsonNode DescribeValues()
@@ -143,10 +144,11 @@ public sealed class CommandContext
         foreach (var name in Values.Names)
         {
             var values = Values.GetRawValues(name);
+            var option = Descriptor.FindOption(name);
 
             JsonNode? value = values.Count switch
             {
-                0 => JsonValue.Create(true),
+                0 => option is { Arity.IsFlag: false } ? null : JsonValue.Create(true),
                 1 => ToNode(values[0]),
                 _ => new JsonArray([.. values.Select(ToNode)]),
             };

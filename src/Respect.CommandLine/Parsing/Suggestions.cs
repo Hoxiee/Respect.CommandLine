@@ -13,6 +13,16 @@ namespace Respect.CommandLine;
 internal static class Suggestions
 {
     /// <summary>
+    /// The longest string worth comparing with edit distance.
+    /// </summary>
+    /// <remarks>
+    /// Names a person is likely to mistype are short. Without a bound, a huge unknown token
+    /// compared against a catalog of long names turns "did you mean" into quadratic work driven
+    /// entirely by untrusted command-line input. Very long input simply gets no suggestion.
+    /// </remarks>
+    private const int MaxComparableLength = 256;
+
+    /// <summary>
     /// Ranks the candidates that plausibly meant <paramref name="input"/>.
     /// </summary>
     /// <param name="input">What the user typed.</param>
@@ -21,7 +31,7 @@ internal static class Suggestions
     /// <returns>The closest candidates, nearest first, or empty when nothing is close.</returns>
     internal static ImmutableArray<string> For(string input, IEnumerable<string> candidates, int max)
     {
-        if (max <= 0 || string.IsNullOrEmpty(input))
+        if (max <= 0 || string.IsNullOrEmpty(input) || input.Length > MaxComparableLength)
         {
             return [];
         }
@@ -38,7 +48,9 @@ internal static class Suggestions
 
         foreach (var candidate in candidates)
         {
-            if (string.IsNullOrEmpty(candidate) || string.Equals(candidate, input, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(candidate)
+                || candidate.Length > MaxComparableLength
+                || string.Equals(candidate, input, StringComparison.Ordinal))
             {
                 continue;
             }

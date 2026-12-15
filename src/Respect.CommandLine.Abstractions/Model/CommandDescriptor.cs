@@ -182,6 +182,11 @@ public sealed record CommandDescriptor
     {
         foreach (var option in Options)
         {
+            if (option is null)
+            {
+                continue;
+            }
+
             if (string.Equals(option.Name, name, StringComparison.Ordinal))
             {
                 return option;
@@ -208,7 +213,7 @@ public sealed record CommandDescriptor
     {
         foreach (var option in Options)
         {
-            if (option.Short == shortName)
+            if (option is not null && option.Short == shortName)
             {
                 return option;
             }
@@ -231,7 +236,7 @@ public sealed record CommandDescriptor
 
         foreach (var alias in Aliases)
         {
-            if (string.Equals(alias, name, StringComparison.Ordinal))
+            if (alias is not null && string.Equals(alias, name, StringComparison.Ordinal))
             {
                 return true;
             }

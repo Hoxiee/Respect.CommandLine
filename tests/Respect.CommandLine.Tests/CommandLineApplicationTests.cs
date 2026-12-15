@@ -979,6 +979,184 @@ public sealed class CommandLineApplicationTests
         Assert.DoesNotContain("Try 'acme --help'", stderr.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task JsonAfterAnOptionConsumedTheSeparatorStillSelectsMachineOutput()
+    {
+        var (app, stdout, stderr, _) = BuildAcme();
+        string? outputValue = null;
+        app.Handlers.Add(new CommandId(BuildId), context =>
+        {
+            outputValue = context.Values.GetValue<string>("output");
+            context.Output.AddData("output", outputValue);
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["build", "proj", "--output", "--", "--json"], TestContext.Current.CancellationToken);
+
+        // The prescan stops at the literal `--`, but the parser consumes it as --output's value
+        // and then sees --json as a real option. Machine mode must follow the parse.
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal("--", outputValue);
+        Assert.Equal("", stderr.ToString());
+        var json = JsonNode.Parse(stdout.ToString());
+        Assert.Equal("Success", (string?)json?["status"]);
+        Assert.Equal("--", (string?)json?["data"]?["output"]);
+    }
+
+    [Fact]
+    public async Task LateJsonAdoptsInitialDiagnosticsIntoTheEnvelope()
+    {
+        var registry = new CommandRegistry();
+        var descriptor = CommandBuilder.Create("acme.work", "work")
+            .Option("output", option => option.Takes(ValueTypeRef.String))
+            .Build();
+        registry.Register(new CommandContribution { Descriptor = descriptor, SourceId = "acme" });
+        var stdout = new System.IO.StringWriter();
+        var stderr = new System.IO.StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+            HandleConsoleCancellation = false,
+            InitialDiagnostics = [Diagnostic.Warning(DiagnosticCodes.InvalidValue, "host warning")],
+        });
+        app.Handlers.Add(descriptor.Id, context =>
+        {
+            context.Output.AddData("output", context.Values.GetValue<string>("output"));
+            return 0;
+        });
+
+        var exit = await app.RunAsync(
+            ["work", "--output", "--", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal(string.Empty, stderr.ToString());
+        var json = JsonNode.Parse(stdout.ToString());
+        Assert.NotNull(json);
+        Assert.Equal("Success", (string?)json["status"]);
+        Assert.Equal("--", (string?)json["data"]?["output"]);
+        Assert.Contains(
+            json["diagnostics"]!.AsArray(),
+            diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.InvalidValue);
+    }
+
+    [Fact]
+    public async Task LateJsonHelpRemainsMachineReadable()
+    {
+        var registry = new CommandRegistry();
+        var descriptor = CommandBuilder.Create("acme.work", "work")
+            .Option("output", option => option.Takes(ValueTypeRef.String))
+            .Build();
+        registry.Register(new CommandContribution { Descriptor = descriptor, SourceId = "acme" });
+        var stdout = new System.IO.StringWriter();
+        var stderr = new System.IO.StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+            HandleConsoleCancellation = false,
+        });
+
+        var exit = await app.RunAsync(
+            ["work", "--help", "--output", "--", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal(string.Empty, stderr.ToString());
+        var json = JsonNode.Parse(stdout.ToString());
+        Assert.NotNull(json);
+        Assert.Equal("Success", (string?)json["status"]);
+        Assert.NotNull(json["data"]?["command"]);
+    }
+
+    [Fact]
+    public async Task CancellationAfterLateJsonWritesAnEnvelopeInsteadOfText()
+    {
+        var registry = new CommandRegistry();
+        var descriptor = CommandBuilder.Create("acme.work", "work")
+            .Option("output", option => option.Takes(ValueTypeRef.String))
+            .Build();
+        registry.Register(new CommandContribution { Descriptor = descriptor, SourceId = "acme" });
+        var stdout = new System.IO.StringWriter();
+        var stderr = new System.IO.StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+            HandleConsoleCancellation = false,
+            InitialDiagnostics = [Diagnostic.Warning(DiagnosticCodes.InvalidValue, "host warning")],
+            Invokers = [new CancelingInvoker()],
+        });
+
+        var exit = await app.RunAsync(
+            ["work", "--output", "--", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Cancelled, exit);
+        Assert.Equal(string.Empty, stderr.ToString());
+        var json = JsonNode.Parse(stdout.ToString());
+        Assert.NotNull(json);
+        Assert.Equal(130, (int?)json["exitCode"]);
+        var diagnostics = json["diagnostics"]!.AsArray();
+        Assert.Contains(diagnostics, diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.Cancelled);
+        Assert.Contains(diagnostics, diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.InvalidValue);
+    }
+
+    [Fact]
+    public async Task AThrowingEnvironmentReaderDoesNotEscapeRunAsync()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.ok", "ok").ToContribution("acme"));
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = new System.IO.StringWriter(),
+            StandardError = new System.IO.StringWriter(),
+            HandleConsoleCancellation = false,
+            EnvironmentVariableReader = _ => throw new System.IO.IOException("env unavailable"),
+        });
+        app.Handlers.Add(new CommandId("acme.ok"), _ => 0);
+
+        var exit = await app.RunAsync(["ok"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Success, exit);
+    }
+
+    [Fact]
+    public async Task AWriterThatThrowsOnStandardOutputBecomesAFailedRun()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.write", "write").ToContribution("acme"));
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = new ThrowingTextWriter(),
+            StandardError = new System.IO.StringWriter(),
+            HandleConsoleCancellation = false,
+        });
+        app.Handlers.Add(new CommandId("acme.write"), context =>
+        {
+            context.Output.WriteLine("hello");
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["write"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.Failure, exit);
+    }
+
     // ---- Fixtures --------------------------------------------------------------------------
 
     private static (CommandLineApplication App, System.IO.StringWriter Stdout, System.IO.StringWriter Stderr, Dictionary<string, string?> Env)
@@ -1039,5 +1217,27 @@ public sealed class CommandLineApplicationTests
         });
 
         return (app, stdout, stderr, env);
+    }
+
+    private sealed class CancelingInvoker : ICommandInvoker
+    {
+        public bool CanInvoke(CommandId commandId, string invocationTarget) => true;
+
+        public ValueTask<CommandResult> InvokeAsync(
+            CommandContext context, CancellationToken cancellationToken)
+            => ValueTask.FromException<CommandResult>(new OperationCanceledException(cancellationToken));
+    }
+
+    private sealed class ThrowingTextWriter : System.IO.TextWriter
+    {
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void Write(char value) => throw new System.IO.IOException("broken pipe");
+
+        public override void Write(string? value) => throw new System.IO.IOException("broken pipe");
+
+        public override void WriteLine(string? value) => throw new System.IO.IOException("broken pipe");
+
+        public override void Flush() => throw new System.IO.IOException("broken pipe");
     }
 }

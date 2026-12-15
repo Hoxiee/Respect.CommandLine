@@ -30,8 +30,8 @@ public sealed class CompletionCommandsTests
             Assert.DoesNotContain("%COMMAND%", script, StringComparison.Ordinal);
             Assert.DoesNotContain("%FUNCTION%", script, StringComparison.Ordinal);
 
-            // A preview shell warns, on stderr, so that the script on stdout stays usable
-            // verbatim. Everything else says nothing at all.
+            // A preview shell would warn on stderr so that the script on stdout stays usable
+            // verbatim. Every shipped shell is stable and says nothing at all.
             if (CompletionScripts.IsPreview(shell))
             {
                 Assert.Contains(DiagnosticCodes.Preview, stderr.ToString(), StringComparison.Ordinal);
@@ -131,22 +131,24 @@ public sealed class CompletionCommandsTests
     }
 
     [Fact]
-    public async Task APreviewShellIsMarkedInHelpAndInTheDescriptorTree()
+    public async Task EveryShellShipsStableAndCarriesNoPreviewWarning()
     {
-        foreach (var shell in CompletionScripts.PreviewShells)
+        Assert.Empty(CompletionScripts.PreviewShells);
+
+        foreach (var shell in CompletionScripts.ShellNames)
         {
-            var (app, stdout, _) = Build();
+            var (app, stdout, stderr) = Build();
 
             var exit = await app.RunAsync(["completion", shell, "--help"], Token);
 
             Assert.Equal(0, exit);
-            Assert.Contains("preview", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("preview", stdout.ToString(), StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(string.Empty, stderr.ToString());
+            Assert.Null(await Metadata(shell));
         }
 
-        // Stability is data, not just prose: a GUI palette badges the entry without reading English.
-        Assert.Equal("preview", await Metadata("powershell"));
-        Assert.Null(await Metadata("bash"));
-        Assert.Null(await Metadata("fish"));
+        // The code remains reserved for a future preview even while no shell uses it.
+        Assert.Equal("RCL3005", DiagnosticCodes.Preview);
 
         static async Task<string?> Metadata(string shell)
         {
@@ -384,6 +386,47 @@ public sealed class CompletionCommandsTests
             var path = CompletionScripts.InstallPath("bash", "app");
             Assert.True(File.Exists(path));
             Assert.Contains(frontend, await File.ReadAllTextAsync(path, Token), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task AnOversizedLineReturnsTheFallbackTrailer()
+    {
+        var (app, stdout, stderr) = Build();
+        var line = "app " + new string('x', 70_000);
+
+        var exit = await app.RunAsync(["completion", "complete", "--", line], Token);
+
+        Assert.Equal(ExitCodes.Success, exit);
+        Assert.Equal(":32\n", stdout.ToString());
+        Assert.Equal(string.Empty, stderr.ToString());
+    }
+
+    [Fact]
+    public async Task InstallReplacesTheScriptAtomicallyWithoutLeavingTemporaryFiles()
+    {
+        var root = Directory.CreateTempSubdirectory("respect-install-").FullName;
+        var previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", root);
+
+        try
+        {
+            var (first, _, _) = Build();
+            Assert.Equal(0, await first.RunAsync(["completion", "bash", "--install"], Token));
+            var path = CompletionScripts.InstallPath("bash", "app");
+            var firstText = await File.ReadAllTextAsync(path, Token);
+
+            var (second, _, _) = Build();
+            Assert.Equal(0, await second.RunAsync(["completion", "bash", "--install"], Token));
+
+            Assert.Equal(firstText, await File.ReadAllTextAsync(path, Token));
+            var directory = Path.GetDirectoryName(path)!;
+            Assert.Equal([path], Directory.GetFiles(directory));
         }
         finally
         {

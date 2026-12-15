@@ -271,4 +271,56 @@ public sealed class ConsoleOutputTests
 
         Assert.Equal(1, (int?)output.Data?["k"]);
     }
+
+    [Fact]
+    public void ControlCharactersInDiagnosticsAreEscaped()
+    {
+        var stderr = new System.IO.StringWriter();
+        var output = new ConsoleOutput(
+            standardOutput: new System.IO.StringWriter(), standardError: stderr);
+
+        output.WriteDiagnostic(Diagnostic.Error(
+            "RCL1001", "bad\u001b[31m\nforged\u2028line", "x\u0007"));
+
+        var text = stderr.ToString();
+        Assert.DoesNotContain('\u001b', text);
+        Assert.DoesNotContain('\u0007', text);
+        Assert.DoesNotContain('\u2028', text);
+        Assert.Contains("\\u001B[31m", text, StringComparison.Ordinal);
+        Assert.Contains("\\u000Aforged", text, StringComparison.Ordinal);
+        Assert.Contains("\\u2028line", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWriterThatThrowsDoesNotEscapeOutputCalls()
+    {
+        var writer = new ThrowingTextWriter();
+        var output = new ConsoleOutput(
+            capabilities: TerminalCapabilities.Plain,
+            machineReadable: true,
+            standardOutput: writer,
+            standardError: writer);
+
+        output.WriteLine("x");
+        output.WriteErrorLine("y");
+        output.WriteDiagnostic(Diagnostic.Error("RCL1001", "boom"));
+        output.WriteEnvelope(new OutputEnvelope
+        {
+            Command = "build",
+            CommandId = new CommandId("acme.build"),
+            Status = ExecutionStatus.Success,
+            ExitCode = 0,
+        });
+    }
+
+    private sealed class ThrowingTextWriter : System.IO.TextWriter
+    {
+        public override System.Text.Encoding Encoding => System.Text.Encoding.UTF8;
+
+        public override void Write(char value) => throw new System.IO.IOException("broken pipe");
+
+        public override void Write(string? value) => throw new System.IO.IOException("broken pipe");
+
+        public override void Flush() => throw new System.IO.IOException("broken pipe");
+    }
 }

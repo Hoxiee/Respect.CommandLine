@@ -55,7 +55,10 @@ brackets. Annotations such as `[required]`, `[default: 1]`, `[env: OUTPUT]`, `[v
 `[deprecated]` come from the descriptor.
 
 Text help is deterministic and suitable for snapshots. The renderer receives its width from the
-application and performs no terminal or environment I/O of its own.
+application and performs no terminal or environment I/O of its own. Descriptor prose, headings,
+annotations, usage/version text, and examples are escaped for terminal control characters as
+`\uXXXX` (including U+2028 and U+2029); only the theme's own ANSI styling is emitted raw, and
+handler-authored `IOutput` writes are left untouched.
 
 Hidden commands and options are omitted. Commands that lost a name conflict are shown under their
 qualified spelling, such as `vendor:build`, with a `[shadowed]` marker.

@@ -451,6 +451,81 @@ public sealed class ValueBinderTests
         Assert.Empty(result.Diagnostics);
     }
 
+    [Fact]
+    public void AnEnvironmentReaderFailureBecomesValueSourceFailed()
+    {
+        var result = Bind(Jobs(), string.Empty, environment: _ => throw new IOException("env unavailable"));
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticCodes.ValueSourceFailed, diagnostic.Code);
+        Assert.Contains("JOBS", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("env unavailable", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConfigurationSourceFailureBecomesValueSourceFailed()
+    {
+        var result = Bind(PlainJobs(), string.Empty, configuration: new ThrowingConfiguration());
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticCodes.ValueSourceFailed, diagnostic.Code);
+        Assert.Contains("ThrowingConfiguration", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("config unavailable", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARequiredOptionWithAnOptionalValueNeedsAnActualValue()
+    {
+        var command = CommandBuilder.Create("host.build", "build")
+            .Option("pager", option => option.TakesOptional(ValueTypeRef.String).Required())
+            .Build();
+
+        var result = Bind(command, "--pager");
+
+        Assert.True(result.HasErrors);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.MissingRequiredOption);
+    }
+
+    [Fact]
+    public void ADependencyOnAnOptionalValueOptionIsNotMetByABareOption()
+    {
+        var command = CommandBuilder.Create("host.build", "build")
+            .Option("a", option => option.TakesOptional(ValueTypeRef.String))
+            .Option("b", option => option.Takes(ValueTypeRef.String).DependsOn("a"))
+            .Build();
+
+        var result = Bind(command, "--a --b 1");
+
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.UnsatisfiedDependency);
+    }
+
+    [Fact]
+    public void ARequiredOptionWithAnInvalidValueReportsOnlyTheConversionFailure()
+    {
+        var command = CommandBuilder.Create("host.build", "build")
+            .Option("jobs", option => option.Takes(ValueTypeRef.Int32).Required())
+            .Build();
+
+        var result = Bind(command, "--jobs nope");
+
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.InvalidValue);
+        Assert.DoesNotContain(result.Diagnostics, diagnostic => diagnostic.Code == DiagnosticCodes.MissingRequiredOption);
+    }
+
+    [Fact]
+    public void ARequiredOptionWhoseSourceThrowsFallsThroughToItsDefaultWithoutMissingRequired()
+    {
+        var command = CommandBuilder.Create("host.build", "build")
+            .Option("jobs", option => option.Takes(ValueTypeRef.Int32).FromEnvironment("JOBS").Default("1").Required())
+            .Build();
+
+        var result = Bind(command, string.Empty, environment: _ => throw new IOException("env unavailable"));
+
+        var diagnostic = Assert.Single(result.Diagnostics);
+        Assert.Equal(DiagnosticCodes.ValueSourceFailed, diagnostic.Code);
+        Assert.Equal(1, result.Values.GetValueOrDefault<int>("jobs"));
+    }
+
     // ---- Fixtures --------------------------------------------------------------------------
 
     private static BindingResult Bind(
@@ -602,6 +677,12 @@ public sealed class ValueBinderTests
         => CommandBuilder.Create("host.build", "build")
             .Option("verbose", option => option.Takes(ValueTypeRef.Int32))
             .Build();
+
+    private sealed class ThrowingConfiguration : IConfigurationSource
+    {
+        public bool TryGetValue(ImmutableArray<string> commandPath, string optionName, out string? value)
+            => throw new InvalidOperationException("config unavailable");
+    }
 
     /// <summary>
     /// An in-memory <see cref="IConfigurationSource"/> answering a fixed set of option names,

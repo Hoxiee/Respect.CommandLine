@@ -32,6 +32,7 @@ public sealed class CommandSyntax
         CommandDescriptor command,
         ImmutableArray<OptionDescriptor> options,
         ImmutableArray<OptionDescriptor> globalOptions,
+        ImmutableArray<ArgumentDescriptor> arguments,
         Dictionary<string, LongForm> longForms,
         Dictionary<char, OptionDescriptor> shortForms,
         ImmutableArray<Diagnostic> diagnostics)
@@ -39,7 +40,7 @@ public sealed class CommandSyntax
         Command = command;
         Options = options;
         GlobalOptions = globalOptions;
-        Arguments = command.Arguments;
+        Arguments = arguments;
         Diagnostics = diagnostics;
         _longForms = longForms;
         _shortForms = shortForms;
@@ -90,6 +91,8 @@ public sealed class CommandSyntax
         ArgumentNullException.ThrowIfNull(command);
 
         var globals = (options ?? ParserOptions.Default).GlobalOptions;
+        ImmutableArray<Diagnostic>.Builder? diagnostics = null;
+        var arguments = FilterArguments(command.Arguments, ref diagnostics);
 
         if (command.Options.IsEmpty && globals.IsEmpty)
         {
@@ -97,28 +100,42 @@ public sealed class CommandSyntax
                 command,
                 ImmutableArray<OptionDescriptor>.Empty,
                 ImmutableArray<OptionDescriptor>.Empty,
+                arguments,
                 EmptyLongForms,
                 EmptyShortForms,
-                ImmutableArray<Diagnostic>.Empty);
+                diagnostics?.ToImmutable() ?? []);
         }
 
         var longForms = new Dictionary<string, LongForm>(
             command.Options.Length + globals.Length, StringComparer.Ordinal);
         Dictionary<char, OptionDescriptor>? shortForms = null;
-        ImmutableArray<Diagnostic>.Builder? diagnostics = null;
         var effective = ImmutableArray.CreateBuilder<OptionDescriptor>(command.Options.Length + globals.Length);
         ImmutableArray<OptionDescriptor>.Builder? acceptedGlobals = null;
 
         foreach (var option in command.Options)
         {
+            if (option is null)
+            {
+                AddInvalid(ref diagnostics, "A command contains a null option declaration; it was ignored.");
+                continue;
+            }
+
             // A command declaring the same option twice was rejected at registration; if one gets
             // here anyway, the first wins silently rather than the parse becoming unpredictable.
-            Add(option, longForms, ref shortForms, ref diagnostics, isGlobal: false);
-            effective.Add(option);
+            if (Add(option, longForms, ref shortForms, ref diagnostics, isGlobal: false))
+            {
+                effective.Add(option);
+            }
         }
 
         foreach (var global in globals)
         {
+            if (global is null)
+            {
+                AddInvalid(ref diagnostics, "A global option declaration was null; it was ignored.");
+                continue;
+            }
+
             if (Add(global, longForms, ref shortForms, ref diagnostics, isGlobal: true))
             {
                 effective.Add(global);
@@ -130,6 +147,7 @@ public sealed class CommandSyntax
             command,
             effective.ToImmutable(),
             acceptedGlobals?.ToImmutable() ?? [],
+            arguments,
             longForms,
             shortForms ?? EmptyShortForms,
             diagnostics?.ToImmutable() ?? []);
@@ -322,6 +340,15 @@ public sealed class CommandSyntax
     }
 
     /// <summary>
+    /// Determines whether a token has the shape of an option rather than an operand.
+    /// </summary>
+    /// <remarks>
+    /// Shared by the argument parser and the router so a multi-value option consumes the same
+    /// number of following tokens while routing and while parsing.
+    /// </remarks>
+    internal static bool LooksLikeOption(string text) => text.Length >= 2 && text[0] == '-';
+
+    /// <summary>
     /// Gets the long forms an unknown option could be compared against, hidden ones excluded.
     /// </summary>
     /// <returns>The advertised long forms.</returns>
@@ -358,7 +385,7 @@ public sealed class CommandSyntax
 
         foreach (var subcommand in subcommands)
         {
-            if (subcommand.Visibility != CommandVisibility.Hidden)
+            if (subcommand is not null && subcommand.Visibility != CommandVisibility.Hidden)
             {
                 names.Add(subcommand.Name);
             }
@@ -367,6 +394,52 @@ public sealed class CommandSyntax
         return names;
     }
 
+    private static ImmutableArray<ArgumentDescriptor> FilterArguments(
+        ImmutableArray<ArgumentDescriptor> arguments,
+        ref ImmutableArray<Diagnostic>.Builder? diagnostics)
+    {
+        if (arguments.IsEmpty)
+        {
+            return [];
+        }
+
+        var sawNull = false;
+
+        foreach (var argument in arguments)
+        {
+            if (argument is null)
+            {
+                sawNull = true;
+                break;
+            }
+        }
+
+        if (!sawNull)
+        {
+            return arguments;
+        }
+
+        AddInvalid(ref diagnostics, "A command contains a null argument declaration; it was ignored.");
+
+        var filtered = ImmutableArray.CreateBuilder<ArgumentDescriptor>(arguments.Length);
+
+        foreach (var argument in arguments)
+        {
+            if (argument is not null)
+            {
+                filtered.Add(argument);
+            }
+        }
+
+        return filtered.ToImmutable();
+    }
+
+    private static void AddInvalid(
+        ref ImmutableArray<Diagnostic>.Builder? diagnostics,
+        string message)
+        => (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(
+            Diagnostic.Error(DiagnosticCodes.InvalidDescriptor, message));
+
     private static bool Add(
         OptionDescriptor option,
         Dictionary<string, LongForm> longForms,
@@ -374,6 +447,12 @@ public sealed class CommandSyntax
         ref ImmutableArray<Diagnostic>.Builder? diagnostics,
         bool isGlobal)
     {
+        if (string.IsNullOrEmpty(option.Name))
+        {
+            AddInvalid(ref diagnostics, "An option without a name was ignored.");
+            return false;
+        }
+
         if (longForms.ContainsKey(option.Name))
         {
             if (isGlobal)
@@ -394,7 +473,10 @@ public sealed class CommandSyntax
         {
             // An alias never displaces a name: a plugin adding one must not be able to redirect an
             // option somebody else declared.
-            _ = longForms.TryAdd(alias, new LongForm(option, Negated: false));
+            if (!string.IsNullOrEmpty(alias))
+            {
+                _ = longForms.TryAdd(alias, new LongForm(option, Negated: false));
+            }
         }
 
         if (option.SupportsNegation)

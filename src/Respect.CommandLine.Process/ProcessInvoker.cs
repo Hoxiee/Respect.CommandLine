@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -57,6 +58,17 @@ public sealed class ProcessInvoker : ICommandInvoker
     /// </remarks>
     public ProcessHostCallHandler? HostCallHandler { get; init; }
 
+    /// <summary>
+    /// Gets an optional wall-clock limit for one invocation, or <see langword="null"/> for no
+    /// limit.
+    /// </summary>
+    /// <remarks>
+    /// A non-positive value is treated as no limit. When the limit expires the worker's process
+    /// tree is killed and the invocation fails with <see cref="DiagnosticCodes.TransportFailed"/>;
+    /// a caller's cancellation still reports <see cref="ExitCodes.Cancelled"/> instead.
+    /// </remarks>
+    public TimeSpan? Timeout { get; init; }
+
     /// <inheritdoc/>
     /// <remarks>
     /// Matches by target only. A command whose identifier the worker does not declare is caught by
@@ -75,6 +87,14 @@ public sealed class ProcessInvoker : ICommandInvoker
         {
             return Cancelled(context);
         }
+
+        using var timeoutSource = Timeout is { } declaredTimeout && declaredTimeout > TimeSpan.Zero
+            ? new CancellationTokenSource(declaredTimeout)
+            : null;
+        using var linkedSource = timeoutSource is null
+            ? null
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+        var token = linkedSource?.Token ?? cancellationToken;
 
         ProcessBoundValues values;
 
@@ -106,26 +126,44 @@ public sealed class ProcessInvoker : ICommandInvoker
             },
         };
 
+        byte[] requestFrame;
+
+        try
+        {
+            requestFrame = ProcessProtocol.Encode(request);
+        }
+        catch (Exception exception) when (exception is ProcessProtocolException or JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return Failure(
+                context.Descriptor.Name,
+                $"The command cannot be sent to worker '{Target}': {exception.Message}");
+        }
+
         WorkerProcess? worker = null;
         var completed = false;
 
         try
         {
             worker = WorkerProcess.Start(_startInfo);
-            using var cancellationRegistration = cancellationToken.Register(
+            using var cancellationRegistration = token.Register(
                 static state => ((WorkerProcess)state!).Kill(),
                 worker);
-            worker.Write(request);
+            await worker.WriteFrameAsync(requestFrame, token).ConfigureAwait(false);
 
             while (true)
             {
-                var line = await worker.ReadLineAsync(cancellationToken).ConfigureAwait(false);
+                var line = await worker.ReadLineAsync(token).ConfigureAwait(false);
 
                 if (line is null)
                 {
                     if (cancellationToken.IsCancellationRequested)
                     {
                         return Cancelled(context);
+                    }
+
+                    if (timeoutSource?.IsCancellationRequested == true)
+                    {
+                        return TimedOut(context);
                     }
 
                     var stderr = await worker.StopAsync().ConfigureAwait(false);
@@ -163,13 +201,7 @@ public sealed class ProcessInvoker : ICommandInvoker
                         break;
 
                     case "diagnostic":
-                        if (message.Diagnostic is null)
-                        {
-                            throw new ProcessProtocolException(
-                                $"Worker '{Target}' sent a diagnostic frame without a diagnostic.");
-                        }
-
-                        context.Output.WriteDiagnostic(message.Diagnostic);
+                        context.Output.WriteDiagnostic(ValidDiagnostic(message.Diagnostic));
                         break;
 
                     case "setData":
@@ -177,7 +209,7 @@ public sealed class ProcessInvoker : ICommandInvoker
                         break;
 
                     case "hostCall":
-                        await AnswerHostCallAsync(worker, message, cancellationToken).ConfigureAwait(false);
+                        await AnswerHostCallAsync(worker, message, token).ConfigureAwait(false);
                         break;
 
                     case "error":
@@ -190,23 +222,24 @@ public sealed class ProcessInvoker : ICommandInvoker
                                 $"Worker '{Target}' returned a result without an exit code.");
                         }
 
+                        var diagnostics = ValidDiagnostics(message.Diagnostics);
                         completed = true;
                         return new CommandResult
                         {
                             ExitCode = exitCode,
-                            Diagnostics = message.Diagnostics is { Length: > 0 } diagnostics ? [.. diagnostics] : [],
+                            Diagnostics = [.. diagnostics],
                         };
 
                     default:
                         throw new ProcessProtocolException(
-                            $"Worker '{Target}' sent a '{message.Type}' frame where an event or result was expected.");
+                            $"Worker '{Target}' sent a '{ProcessProtocol.Limit(message.Type, 128)}' frame where an event or result was expected.");
                 }
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
             worker?.Kill();
-            return Cancelled(context);
+            return cancellationToken.IsCancellationRequested ? Cancelled(context) : TimedOut(context);
         }
         catch (Exception exception)
         {
@@ -214,6 +247,12 @@ public sealed class ProcessInvoker : ICommandInvoker
             {
                 worker?.Kill();
                 return Cancelled(context);
+            }
+
+            if (timeoutSource?.IsCancellationRequested == true)
+            {
+                worker?.Kill();
+                return TimedOut(context);
             }
 
             var message = exception.Message;
@@ -259,19 +298,38 @@ public sealed class ProcessInvoker : ICommandInvoker
                 $"Worker '{Target}' sent a host call without an id or method.");
         }
 
+        if (message.Id.Length > 1024 || message.Method.Length > 4096)
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{Target}' sent a host call with an overlong id or method.");
+        }
+
+        var callId = message.Id;
+        var method = ProcessProtocol.Limit(message.Method, 256);
+
         JsonNode? result = null;
         string? error = null;
         var handler = HostCallHandler;
 
         if (handler is null)
         {
-            error = $"Worker '{Target}' asked the host for '{message.Method}', but no host call handler is installed.";
+            error = $"Worker '{Target}' asked the host for '{method}', but no host call handler is installed.";
         }
         else
         {
             try
             {
-                result = await handler(message.Method, message.Payload, cancellationToken).ConfigureAwait(false);
+                var pending = handler(message.Method, message.Payload, cancellationToken).AsTask();
+
+                // Observe a late fault if this invocation abandons the handler because its token
+                // fired. WaitAsync is what bounds a handler that ignores the token.
+                _ = pending.ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+
+                result = await pending.WaitAsync(cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -279,26 +337,95 @@ public sealed class ProcessInvoker : ICommandInvoker
             }
             catch (Exception exception)
             {
-                error = exception.Message;
+                error = $"{exception.GetType().Name}: {exception.Message}";
             }
         }
 
-        worker.Write(error is null
-            ? new ProcessMessage
+        byte[] frame;
+
+        if (error is null)
+        {
+            try
             {
-                Protocol = ProcessProtocol.Version,
-                Type = "hostCallResult",
-                Id = message.Id,
-                Payload = result,
+                frame = ProcessProtocol.Encode(new ProcessMessage
+                {
+                    Protocol = ProcessProtocol.Version,
+                    Type = "hostCallResult",
+                    Id = callId,
+                    Payload = result,
+                });
             }
-            : new ProcessMessage
+            catch (Exception exception) when (exception is ProcessProtocolException or JsonException or NotSupportedException or InvalidOperationException)
+            {
+                error = $"The host call result could not be serialized: {exception.Message}";
+                frame = [];
+            }
+        }
+        else
+        {
+            frame = [];
+        }
+
+        if (error is not null || frame.Length == 0)
+        {
+            var text = LimitMessage(error ?? "The host call result could not be serialized.");
+            frame = ProcessProtocol.Encode(new ProcessMessage
             {
                 Protocol = ProcessProtocol.Version,
                 Type = "error",
-                Id = message.Id,
-                Message = error,
+                Id = ProcessProtocol.Limit(callId, 1024),
+                Message = text,
             });
+        }
+
+        await worker.WriteFrameAsync(frame, cancellationToken).ConfigureAwait(false);
     }
+
+    private const int MaxDiagnosticFieldLength = 64 * 1024;
+
+    private static string LimitMessage(string message)
+        => message.Length <= MaxDiagnosticFieldLength
+            ? message
+            : message[..MaxDiagnosticFieldLength] + "...";
+
+    private Diagnostic ValidDiagnostic(Diagnostic? diagnostic)
+    {
+        if (diagnostic is null)
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{Target}' sent a diagnostic frame without a diagnostic.");
+        }
+
+        if (string.IsNullOrWhiteSpace(diagnostic.Code) || diagnostic.Message is null)
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{Target}' sent a diagnostic without a code or message.");
+        }
+
+        return diagnostic;
+    }
+
+    private Diagnostic[] ValidDiagnostics(Diagnostic[]? diagnostics)
+    {
+        if (diagnostics is null || diagnostics.Length == 0)
+        {
+            return [];
+        }
+
+        var validated = new Diagnostic[diagnostics.Length];
+
+        for (var index = 0; index < diagnostics.Length; index++)
+        {
+            validated[index] = ValidDiagnostic(diagnostics[index]);
+        }
+
+        return validated;
+    }
+
+    private CommandResult TimedOut(CommandContext context)
+        => Failure(
+            context.Descriptor.Name,
+            $"Worker '{Target}' did not finish within {Timeout}.");
 
     /// <summary>
     /// Asks a worker to describe its commands, using a one-shot stdio session.
@@ -318,11 +445,12 @@ public sealed class ProcessInvoker : ICommandInvoker
             using var cancellationRegistration = cancellationToken.Register(
                 static state => ((WorkerProcess)state!).Kill(),
                 worker);
-            worker.Write(new ProcessMessage
+            var describeFrame = ProcessProtocol.Encode(new ProcessMessage
             {
                 Protocol = ProcessProtocol.Version,
                 Type = "describe",
             });
+            await worker.WriteFrameAsync(describeFrame, cancellationToken).ConfigureAwait(false);
             worker.CloseInput();
 
             while (true)
@@ -358,7 +486,13 @@ public sealed class ProcessInvoker : ICommandInvoker
                         $"Worker '{target}' sent a '{message.Type}' frame where descriptors were expected.");
                 }
 
-                var commands = message.Commands ?? [];
+                if (message.Commands is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' sent a descriptors frame without commands.");
+                }
+
+                var commands = message.Commands;
 
                 foreach (var command in commands)
                 {

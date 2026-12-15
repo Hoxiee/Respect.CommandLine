@@ -21,6 +21,42 @@ public sealed class DescriptorValidatorTests
         => Assert.Throws<ArgumentNullException>(() => DescriptorValidator.Validate(null!));
 
     [Fact]
+    public void NullEntriesAreReportedAsDiagnosticsInsteadOfThrowing()
+    {
+        var result = DescriptorValidator.Validate(
+            new CommandDescriptor
+            {
+                Id = new CommandId("acme.broken"),
+                Name = "broken",
+                Options = [null!],
+                Arguments = [null!],
+                Subcommands = [null!],
+                Examples = [null!],
+            });
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("null option", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("null argument", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("null subcommand", StringComparison.Ordinal));
+        Assert.Contains(result.Diagnostics, d => d.Message.Contains("null example", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OptionAndArgumentSharingANameIsRejected()
+    {
+        var command = CommandBuilder.Create("acme.tool", "tool")
+            .Option("target", option => option.Takes(ValueTypeRef.String))
+            .Argument("target", argument => argument.Required())
+            .Build();
+
+        var result = DescriptorValidator.Validate(command);
+        var diagnostic = Assert.Single(result.Diagnostics, item => item.Code == DiagnosticCodes.InvalidDescriptor);
+
+        Assert.False(result.IsValid);
+        Assert.Contains("shadow", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void MinimalCommandIsValid()
     {
         var result = DescriptorValidator.Validate(

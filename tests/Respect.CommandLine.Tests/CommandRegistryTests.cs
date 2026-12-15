@@ -92,6 +92,34 @@ public sealed class CommandRegistryTests
     }
 
     [Fact]
+    public async Task AThrowingChangeListenerRollsBackTheWholeRegistration()
+    {
+        var registry = new CommandRegistry();
+        EventHandler<CatalogChangedEventArgs> failing = (_, _) => throw new InvalidOperationException("listener failed");
+        registry.CatalogChanged += failing;
+
+        try
+        {
+            Assert.Throws<InvalidOperationException>(() => registry.Register(
+            [
+                Command("acme.build", "build"),
+                Command("acme.test", "test"),
+            ]));
+        }
+        finally
+        {
+            registry.CatalogChanged -= failing;
+        }
+
+        // A caller that never got a token must not leave a contribution behind it cannot withdraw.
+        var afterFailure = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
+        Assert.Empty(afterFailure.Roots);
+        using var token = registry.Register(Command("acme.clean", "clean"));
+        var afterRetry = await registry.GetCatalogAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("clean", Assert.Single(afterRetry.Roots).Name);
+    }
+
+    [Fact]
     public void RegisteringNothingChangesNothing()
     {
         var registry = new CommandRegistry();

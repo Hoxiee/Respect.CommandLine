@@ -174,6 +174,86 @@ public sealed class CompletionSnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task ASymlinkedSnapshotIsAMiss()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows(), "Symbolic links need privileges on Windows.");
+
+        var real = Path.Combine(_directory.FullName, "real.json");
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, real, cancellationToken: Token));
+        File.CreateSymbolicLink(Cache, real);
+
+        Assert.False(CompletionSnapshot.TryComplete(Cache, "app", "app ", out _));
+        Assert.True(CompletionSnapshot.TryComplete(real, "app", "app ", out _));
+    }
+
+    [Fact]
+    public async Task ACachePathWithDotDotIsNormalizedBeforeReading()
+    {
+        var nested = Directory.CreateDirectory(Path.Combine(_directory.FullName, "nested")).FullName;
+        var unstable = Path.Combine(nested, "..", "normalized.json");
+        var stable = Path.GetFullPath(unstable);
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, unstable, cancellationToken: Token));
+        Assert.True(CompletionSnapshot.TryComplete(stable, "app", "app ", out _));
+        Assert.True(CompletionSnapshot.TryComplete(unstable, "app", "app ", out _));
+    }
+
+    [Fact]
+    public async Task MutatedSnapshotsNeverThrowOrChangeAValidAnswer()
+    {
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, Cache, cancellationToken: Token));
+        Assert.True(CompletionSnapshot.TryComplete(Cache, "app", "app ", out var baseline));
+        Assert.NotNull(baseline);
+
+        var valid = await File.ReadAllBytesAsync(Cache, Token);
+        var newline = Array.IndexOf(valid, (byte)'\n');
+        Assert.True(newline > 0);
+
+        var random = new Random(20261215);
+        var probe = new byte[valid.Length + 32];
+
+        for (var sample = 0; sample < 250; sample++)
+        {
+            Buffer.BlockCopy(valid, 0, probe, 0, valid.Length);
+            var length = valid.Length;
+
+            switch (random.Next(5))
+            {
+                case 0:
+                    probe[random.Next(length)] ^= (byte)(1 << random.Next(8));
+                    break;
+                case 1:
+                    length = random.Next(length);
+                    break;
+                case 2:
+                    probe[length++] = (byte)random.Next(256);
+                    break;
+                case 3:
+                    var insert = random.Next(length);
+                    Buffer.BlockCopy(probe, insert, probe, insert + 1, length - insert);
+                    probe[insert] = (byte)random.Next(256);
+                    length++;
+                    break;
+                default:
+                    probe[random.Next(newline)] = (byte)'x';
+                    break;
+            }
+
+            await File.WriteAllBytesAsync(Cache, probe[..length], Token);
+
+            var ok = CompletionSnapshot.TryComplete(Cache, "app", "app ", out var response);
+            Assert.Equal(ok ? baseline : null, response);
+        }
+    }
+
+    [Fact]
     public async Task ANullArgumentNameIsAMissRatherThanACrash()
     {
         using var stdout = new StringWriter();

@@ -175,6 +175,12 @@ public static class DiagnosticCodes
     /// <summary>A command that only groups subcommands was invoked without naming one.</summary>
     public const string MissingSubcommand = "RCL1013";
 
+    /// <summary>
+    /// A converter, environment reader, or configuration source threw while binding a value.
+    /// Nothing ran; the exception is reported as a diagnostic instead of escaping the run.
+    /// </summary>
+    public const string ValueSourceFailed = "RCL1014";
+
     /// <summary>A descriptor failed validation when it was contributed.</summary>
     public const string InvalidDescriptor = "RCL2001";
 

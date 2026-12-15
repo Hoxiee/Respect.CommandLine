@@ -117,7 +117,11 @@ public sealed class ArityJsonConverter : JsonConverter<Arity>
         // descriptor is a plausible source and "arity": 1 is the obvious thing to write.
         if (reader.TokenType == JsonTokenType.Number)
         {
-            var exact = reader.GetInt32();
+            if (!reader.TryGetInt32(out var exact) || exact < 0)
+            {
+                throw new JsonException("An arity must be a non-negative integer.");
+            }
+
             return new Arity(exact, exact);
         }
 

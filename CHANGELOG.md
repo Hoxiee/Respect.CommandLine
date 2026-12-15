@@ -23,9 +23,10 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   handlers from the worker. Output events stream into the host's `IOutput`, preserving `--json`,
   prose redirection, diagnostics, structured data, and exit codes; built-in bound values cross with
   their types, sources, and occurrence counts. Cancellation kills the worker's process tree; start
-  failures, crashes, malformed frames, and unsupported custom converter values report `RCL3006`.
-  The transport runs one worker per invocation and does not pool or multiplex yet. See
-  `docs/out-of-process.md` and `samples/Sample.Worker`.
+  failures, crashes, malformed frames, unsupported custom converter values, and invocations that
+  exceed `ProcessInvoker.Timeout` report `RCL3006`. `ProcessCommandProvider.Timeout` bounds a
+  describe session and reports `RCL2007` on expiry. The transport runs one worker per invocation
+  and does not pool or multiplex yet. See `docs/out-of-process.md` and `samples/Sample.Worker`.
 - **Worker-to-host calls.** A running worker handler can call `ProcessHost.CallAsync(method,
   payload, cancellationToken)` to ask the host for work only the host can perform, such as
   rendering an interactive prompt through the host's own surface. The host answers with
@@ -49,7 +50,46 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   abbreviation, file and directory completion, error trailers, frontend fallback, and cache-path
   quoting. Fish also validates that a frontend trailer starts with a numeric directive and strips
   carriage returns from frontend replies, matching bash and zsh; `completion fish` no longer emits
-  `RCL3005`. PowerShell completion remains a preview.
+  `RCL3005`.
+- **PowerShell completion is no longer a preview.** The generated script is now exercised live in
+  PowerShell 7 through a real native completion request, covering candidate quoting, directive
+  handling, file and directory completion, error trailers, frontend fallback, and cache paths.
+  The script now keeps command text up to the cursor from the root AST (preserving trailing
+  spaces), splits empty and trailing-separator paths safely, keeps directories descendable under a
+  file pattern, accepts Windows backslashes in plain candidates, quotes `@`-splatting and `--%`
+  tokens, and strips CR from live replies. Program and frontend names reject trailing-newline
+  anchor bypasses, and reserved shell builtins match case-insensitively.
+  `completion powershell` no longer emits `RCL3005`, and `CompletionScripts.PreviewShells` is empty.
+
+### Fixed
+
+- **Hardened parsing, binding, and terminal output.** Null or malformed descriptor entries are
+  reported as diagnostics instead of throwing out of validation, registration rolls back
+  all-or-nothing when a `CatalogChanged` listener throws, and syntax caching is race-free.
+  `ValueBinder` catches environment, configuration, and converter exceptions as the new `RCL1014`
+  diagnostic instead of escaping `RunAsync`; required and dependent options no longer accept a
+  bare optional-value option, and an invalid value reports only its conversion/source diagnostic
+  rather than a duplicate missing-required error. Non-finite `double` values are rejected and an
+  offset-less `DateTimeOffset` is bound as UTC. Descriptors also reject an option and argument
+  sharing a name, since bound values are resolved by name. Routing and parsing agree on variadic
+  option values; late `--json`/`--no-color`/`--help`/`--version` flags after a value consumed `--`
+  are adopted from the real parse before any diagnostic is printed, and cancellation preserves the
+  adopted machine output and recorded diagnostics. Diagnostics, help/usage/version text, and
+  completion protocol fields escape or fold control characters and U+2028/U+2029, and a broken
+  output pipe marks the run failed without throwing.
+- **Hardened completion and out-of-process boundaries.** Completion installs are atomic and leave
+  no temporary sibling; cache paths reject Unicode smart quotes and control characters, and snapshot reads
+  normalize paths, reject symlinks, bind header and body with SHA-256, recheck inputs and body
+  limits after opening/reading, and cap JSON nodes/depth. Invalidation no longer truncates through a
+  potentially swapped path. Oversized completion lines return the error trailer without loading the
+  catalog. Process frames require protocol and type fields, enforce the 1 MiB limit identically on
+  both sides, truncate bounded error/ID text, split large output events safely, validate bound
+  values and diagnostics, and bound worker shutdown. Async frame writes are atomic across
+  cancellation; a cancelled host-call waits for and drains its reply so the shared stream stays in
+  sync; host-call replies are written asynchronously under the invocation timeout; worker templates
+  preserve Windows credentials. `ProcessHost` closes late host-call channels with
+  `InvalidOperationException`, cancels in-flight host handlers on timeout, and rejects missing
+  descriptor arrays.
 
 ### Documentation
 

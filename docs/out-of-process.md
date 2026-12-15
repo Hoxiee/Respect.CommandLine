@@ -89,19 +89,32 @@ process target fails with [`RCL3001`](diagnostics.md).
   payload, cancellationToken)` sends a request to the host's `ProcessHostCallHandler` and waits for
   its JSON answer. The handler runs in the host process and can use host-only services or
   interaction surfaces, such as the host's prompts. The callback is scoped to the current handler:
-  `ProcessHost.IsAvailable` is false outside it, and a late call fails. A host call failure is an
-  ordinary handler failure, not a transport failure. The host call is answered on the same stdio
-  session, so the host must keep the worker's input open until the result arrives.
+  `ProcessHost.IsAvailable` is false outside it, and a late call fails with
+  `InvalidOperationException` even if a background task retained the channel. A host call failure
+  is an ordinary handler failure, not a transport failure. Cancelling the invocation interrupts a
+  callback that ignores its token. Cancelling a per-call token after the request is on the wire
+  surfaces after the host's reply has been drained, so a late answer cannot become the next
+  request's response. The host call is answered on the same stdio session, so the host must keep
+  the worker's input open until the result arrives.
 - **Output streams into the host's `IOutput`.** `Write`, `WriteLine`, `WriteError`,
-  `WriteErrorLine`, `WriteDiagnostic`, and structured data become protocol events. The host applies
-  them to the same `ConsoleOutput` it uses in process, so `--json` keeps prose on standard error and
-  puts data in the envelope, and diagnostics keep their normal rendering and envelope positions.
+  `WriteErrorLine`, `WriteDiagnostic`, and structured data become protocol events. Large text writes
+  are split into bounded frames without cutting a surrogate pair, and a frame that cannot be encoded
+  within 1 MiB becomes a handler failure instead of corrupting the stream. The host applies events
+  to the same `ConsoleOutput` it uses in process, so `--json` keeps prose on standard error and puts
+  data in the envelope, and diagnostics keep their normal rendering and envelope positions. A worker
+  whose output stream fails exits with code `1`.
 - **Exit codes and diagnostics return unchanged.** A handler that throws becomes `RCL3002`, a
   handler that reports failure keeps its exit code, and cancellation becomes exit `130` with
   `RCL3003`. The worker catches handler exceptions; a worker that crashes or violates the protocol
   is a transport failure.
-- **Cancellation kills the worker's process tree.** The host does not wait for a cooperative
-  handler when the invocation token is cancelled.
+- **Cancellation and timeouts kill the worker's process tree.** `ProcessInvoker.Timeout` bounds one
+  invocation; a non-positive or `null` value means no limit. Expiry kills the worker and reports
+  `RCL3006` (`did not finish within ...`), while caller cancellation still returns `130` with
+  `RCL3003`. `ProcessCommandProvider.Timeout` bounds a describe session and turns expiry into
+  `RCL2007`. The host does not wait for a cooperative handler when either limit fires.
+- **The worker template is cloned per invocation.** Arguments, working directory, environment, and
+  Windows user credentials configured on `ProcessStartInfo` are preserved; standard input, output,
+  and error are redirected to the protocol.
 - **The worker supplies its own services.** `CommandContext.Services` is the worker's
   `IServiceProvider` passed to `CommandWorker`, not the host's. `CommandContext.Descriptor` is the
   worker's descriptor for the command id.
@@ -114,16 +127,19 @@ provider's `SourceId` and `process:NAME` target. Inline subcommands travel insid
 the registry validates the descriptors as it does any provider's.
 
 The provider is asked again whenever the registry materializes it. A worker that cannot be started,
-exits before describing, or answers with an error makes the provider throw; the registry reports
-[`RCL2007`](diagnostics.md) and keeps the host's other commands. A running host fails an invocation
-with [`RCL3006`](diagnostics.md) when a worker cannot be started, crashes, sends an invalid frame, or
+exits before describing, times out under `ProcessCommandProvider.Timeout`, or answers with an error
+makes the provider throw; the registry reports [`RCL2007`](diagnostics.md) and keeps the host's
+other commands. A running host fails an invocation with [`RCL3006`](diagnostics.md) when a worker
+cannot be started, crashes, times out under `ProcessInvoker.Timeout`, sends an invalid frame, or
 reports a protocol error.
 
 ## Protocol version 1
 
 The transport is stdio: UTF-8 JSON, one object per line, terminated by `\n`. Every frame carries
-`"protocol": 1`; a peer with a different version is rejected. A frame, including its newline, may
-not exceed **1 MiB**. Both sides ignore unknown members, so additive optional fields stay
+`"protocol": 1` and a non-empty `"type"`; missing fields, a blank type, or a different protocol
+version are rejected. A frame, including its newline, may not exceed **1 MiB**; both the writer and
+the reader enforce the same bound. Error frames truncate peer-controlled ids and messages so a
+protocol failure still fits. Both sides ignore unknown members, so additive optional fields stay
 compatible.
 
 ### Requests
@@ -252,5 +268,9 @@ Current limits, kept deliberately small for version 1:
 - built-in converter value types only across the boundary;
 - a worker serves requests sequentially, and host calls are serialized within one handler;
 - host call payloads and results use the same 1 MiB frame bound and are opaque to the transport;
+- `ProcessInvoker.Timeout` and `ProcessCommandProvider.Timeout` are opt-in; `null` or a non-positive
+  value means no limit;
+- worker shutdown after a kill is bounded, so a stuck process or an inherited stderr pipe cannot
+  hold the host forever;
 - descriptors are discovered at catalog materialization time, not hot-reloaded from a running
   worker.

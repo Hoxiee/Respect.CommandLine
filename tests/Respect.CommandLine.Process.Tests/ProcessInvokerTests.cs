@@ -275,6 +275,72 @@ public sealed class ProcessInvokerTests
     }
 
     [Fact]
+    public async Task InvocationTimeoutKillsTheWorkerAndReportsTransportFailed()
+    {
+        using var host = new Host(
+            targetName: "sample-worker",
+            startInfo: WorkerStartInfo(),
+            includeProvider: true,
+            invocationTimeout: TimeSpan.FromMilliseconds(250));
+        var stopwatch = Stopwatch.StartNew();
+
+        var exit = await host.RunAsync(["wait", "--ms", "30000"], Token);
+
+        stopwatch.Stop();
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Timeout took {stopwatch.Elapsed}.");
+        Assert.Contains(DiagnosticCodes.TransportFailed, host.Error, StringComparison.Ordinal);
+        Assert.Contains("did not finish within", host.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AHostCallHandlerThatIgnoresCancellationCannotHoldTheInvocation()
+    {
+        using var host = new Host(
+            targetName: "sample-worker",
+            startInfo: WorkerStartInfo(),
+            includeProvider: true,
+            hostCallHandler: async (_, _, _) =>
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, CancellationToken.None);
+                return null;
+            },
+            invocationTimeout: TimeSpan.FromMilliseconds(250));
+        var stopwatch = Stopwatch.StartNew();
+
+        var exit = await host.RunAsync(["ask", "never answered"], Token);
+
+        stopwatch.Stop();
+        Assert.Equal(ExitCodes.Failure, exit);
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Timeout took {stopwatch.Elapsed}.");
+        Assert.Contains("did not finish within", host.Error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task DescribeTimeoutBecomesProviderFailed()
+    {
+        var registry = new CommandRegistry();
+        using var registration = registry.RegisterSource(new ProcessCommandProvider(
+            "slow-source",
+            "slow-worker",
+            ShellStartInfo(OperatingSystem.IsWindows()
+                ? "ping -n 30 127.0.0.1 >nul"
+                : "sleep 30"))
+        {
+            Timeout = TimeSpan.FromMilliseconds(250),
+        });
+        var stopwatch = Stopwatch.StartNew();
+
+        var catalog = await registry.GetCatalogAsync(Token);
+
+        stopwatch.Stop();
+        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"Describe timeout took {stopwatch.Elapsed}.");
+        var diagnostic = Assert.Single(catalog.Diagnostics, item => item.Code == DiagnosticCodes.ProviderFailed);
+        Assert.Equal("slow-source", diagnostic.Target);
+        Assert.Contains("Timed out describing worker", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ProcessInvocationTargetsValidateTheirNames()
     {
         Assert.Equal("process:git", ProcessInvocationTargets.For("git"));
@@ -362,14 +428,19 @@ public sealed class ProcessInvokerTests
             ProcessStartInfo startInfo,
             bool includeProvider,
             Action<CommandRegistry>? configureRegistry = null,
-            ProcessHostCallHandler? hostCallHandler = null)
+            ProcessHostCallHandler? hostCallHandler = null,
+            TimeSpan? invocationTimeout = null,
+            TimeSpan? providerTimeout = null)
         {
             var registry = new CommandRegistry();
 
             if (includeProvider)
             {
                 _registrations.Add(registry.RegisterSource(
-                    new ProcessCommandProvider(targetName, targetName, startInfo)));
+                    new ProcessCommandProvider(targetName, targetName, startInfo)
+                    {
+                        Timeout = providerTimeout,
+                    }));
             }
 
             configureRegistry?.Invoke(registry);
@@ -386,6 +457,7 @@ public sealed class ProcessInvokerTests
             _registrations.Add(Application.AddInvoker(new ProcessInvoker(targetName, startInfo)
             {
                 HostCallHandler = hostCallHandler,
+                Timeout = invocationTimeout,
             }));
         }
 

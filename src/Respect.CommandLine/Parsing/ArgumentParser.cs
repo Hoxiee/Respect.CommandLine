@@ -460,7 +460,7 @@ public static class ArgumentParser
             {
                 var next = tokens[_index + 1];
 
-                if (LooksLikeOption(next.Text))
+                if (CommandSyntax.LooksLikeOption(next.Text))
                 {
                     return;
                 }
@@ -469,8 +469,6 @@ public static class ArgumentParser
                 values.Add(new ParsedValue(next.Text, next.Index));
             }
         }
-
-        private static bool LooksLikeOption(string text) => text.Length >= 2 && text[0] == '-';
 
         private void Record(
             OptionDescriptor option,

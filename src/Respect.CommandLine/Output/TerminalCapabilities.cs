@@ -57,13 +57,28 @@ public sealed record TerminalCapabilities
     /// The only member here that touches the environment. It never throws: a console that
     /// refuses to report its width yields <see cref="DefaultWidth"/>.
     /// </remarks>
-    public static TerminalCapabilities Detect()
+    public static TerminalCapabilities Detect() => Detect(Environment.GetEnvironmentVariable);
+
+    /// <summary>
+    /// Detects capabilities while reading environment variables through the host's reader.
+    /// </summary>
+    /// <remarks>
+    /// A host that injects an environment reader is isolating itself from the process
+    /// environment everywhere else; colour and width decisions must come from the same view, not
+    /// from ambient <c>NO_COLOR</c>/<c>CLICOLOR_FORCE</c>/<c>COLUMNS</c>.
+    /// </remarks>
+    internal static TerminalCapabilities Detect(Func<string, string?> environmentVariableReader)
     {
+        ArgumentNullException.ThrowIfNull(environmentVariableReader);
+
         int? windowWidth = null;
+        var redirected = true;
 
         try
         {
-            if (!Console.IsOutputRedirected)
+            redirected = Console.IsOutputRedirected;
+
+            if (!redirected)
             {
                 windowWidth = Console.WindowWidth;
             }
@@ -77,7 +92,21 @@ public sealed record TerminalCapabilities
             // Likewise.
         }
 
-        return Detect(Environment.GetEnvironmentVariable, Console.IsOutputRedirected, windowWidth);
+        try
+        {
+            return Detect(environmentVariableReader, redirected, windowWidth);
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            // A host-injected reader is an external callback. Falling back to a plain, uncoloured
+            // terminal keeps a failing environment lookup from taking down the whole run.
+            return new TerminalCapabilities
+            {
+                Width = windowWidth ?? DefaultWidth,
+                SupportsColor = false,
+                IsInteractive = !redirected,
+            };
+        }
     }
 
     /// <summary>

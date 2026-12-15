@@ -182,11 +182,25 @@ public static class CommandRouter
                 // table, and one with ten options at the same level builds it once.
                 syntax ??= CommandSyntax.Create(current?.FullDescriptor ?? Unrouted, effective);
 
-                if (syntax.PendingValueOption(text, effective.AllowAbbreviations) is not null &&
-                    index < input.Length)
+                var pending = syntax.PendingValueOption(text, effective.AllowAbbreviations);
+
+                if (pending is not null && index < input.Length)
                 {
                     remainingBuilder.Add(input[index]);
                     index++;
+
+                    // A multi-value option takes further non-option tokens exactly as the parser
+                    // does. Stopping after one would make the next value look like a command name.
+                    var count = 1;
+
+                    while (count < pending.Arity.MaxValues
+                        && index < input.Length
+                        && !CommandSyntax.LooksLikeOption(input[index].Text))
+                    {
+                        remainingBuilder.Add(input[index]);
+                        index++;
+                        count++;
+                    }
                 }
 
                 continue;

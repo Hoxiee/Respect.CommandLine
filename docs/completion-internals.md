@@ -27,6 +27,12 @@ only when nothing was trimmed, since it completes the fragment readline split of
 the word being typed. A word quoted around a space is the one case this misreads; bash
 misreads it too.
 
+Candidates are shell syntax, not raw text: bash returns each program candidate through
+`printf %q`, so `$()`, backticks, glob brackets, and quotes arrive inert, and wraps an ordinary
+candidate in the quote the user already opened. PowerShell passes every inserted value through a
+single-quoting helper that rejects smart quotes and doubles embedded single quotes before a
+candidate, path, or command name reaches `$COMPREPLY`-equivalent output.
+
 ## zsh: three separate traps
 
 - `compadd -d array` replaces what is **listed**, not what is inserted, so the display strings
@@ -48,6 +54,9 @@ array rather than an empty one, so dropping the trailer needs an explicit `Count
 without it an answer that is nothing but a trailer offers the trailer as a candidate.
 
 fish rejects a frontend response whose trailer is not a numeric directive, just as bash and zsh
-do; accepting `:foo` would let an unrelated colon-prefixed line become a trailer. The verification
-status of each script, and what "preview" means for PowerShell, is in
-[completion.md](completion.md).
+do; accepting `:foo` would let an unrelated colon-prefixed line become a trailer. PowerShell
+also preserves the command text up to the cursor from the root AST (the command AST extent trims
+trailing spaces), splits an empty or trailing-separator path without `Split-Path` throwing, keeps
+directories descendable under a file pattern, accepts both Windows separators when splitting a
+path, and single-quotes `@`-splatting and `--%` stop-parsing candidates. The verification status of
+each script is in [completion.md](completion.md).

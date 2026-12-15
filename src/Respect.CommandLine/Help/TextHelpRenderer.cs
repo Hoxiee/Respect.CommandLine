@@ -265,13 +265,13 @@ public static class TextHelpRenderer
 
         foreach (var section in model.Sections)
         {
-            if (!hidden.IsEmpty && hidden.Contains(section.Id))
+            if (section is null || (!hidden.IsEmpty && hidden.Contains(section.Id)))
             {
                 continue;
             }
 
             var first = lines.Count;
-            RenderSection(section, lines, width, theme, colon);
+            RenderSection(Sanitize(section), lines, width, theme, colon);
 
             if (lines.Count > first && first > 0)
             {
@@ -288,6 +288,66 @@ public static class TextHelpRenderer
         // allocating a second copy of the whole document.
         lines.Add(string.Empty);
         return string.Join('\n', lines);
+    }
+
+    /// <summary>
+    /// Escapes control characters in model text before it reaches the terminal.
+    /// </summary>
+    /// <remarks>
+    /// A model can be built by a small host from descriptor prose or a manifest, so its strings are
+    /// not automatically trusted. Sanitizing here covers every path through the built-in renderer,
+    /// including the themed tokens, without touching handler-authored <c>IOutput</c> prose that may
+    /// intentionally contain ANSI styling.
+    /// </remarks>
+    private static HelpSection Sanitize(HelpSection section)
+    {
+        var paragraphs = ImmutableArray<string>.Empty;
+
+        if (!section.Paragraphs.IsDefault && !section.Paragraphs.IsEmpty)
+        {
+            var builder = ImmutableArray.CreateBuilder<string>(section.Paragraphs.Length);
+
+            foreach (var paragraph in section.Paragraphs)
+            {
+                builder.Add(TextSanitizer.Escape(paragraph));
+            }
+
+            paragraphs = builder.ToImmutable();
+        }
+
+        var entries = ImmutableArray<HelpEntry>.Empty;
+
+        if (!section.Entries.IsDefault && !section.Entries.IsEmpty)
+        {
+            var builder = ImmutableArray.CreateBuilder<HelpEntry>(section.Entries.Length);
+
+            foreach (var entry in section.Entries)
+            {
+                if (entry is null)
+                {
+                    continue;
+                }
+
+                builder.Add(entry with
+                {
+                    Term = TextSanitizer.Escape(entry.Term),
+                    ShortForm = entry.ShortForm is null ? null : TextSanitizer.Escape(entry.ShortForm),
+                    Summary = entry.Summary is null ? null : TextSanitizer.Escape(entry.Summary),
+                    Annotations = entry.Annotations.IsDefault
+                        ? []
+                        : [.. entry.Annotations.Select(TextSanitizer.Escape)],
+                });
+            }
+
+            entries = builder.ToImmutable();
+        }
+
+        return section with
+        {
+            Heading = TextSanitizer.Escape(section.Heading),
+            Paragraphs = paragraphs,
+            Entries = entries,
+        };
     }
 
     private static void RenderSection(

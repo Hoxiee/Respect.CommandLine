@@ -17,10 +17,17 @@ internal sealed class WorkerProcess : IDisposable
 {
     private const int MaxErrorCharacters = 4096;
 
+    private static readonly TimeSpan ExitGrace = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan KillWait = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ErrorDrainGrace = TimeSpan.FromSeconds(1);
+
     private readonly Process _process;
     private readonly ProcessFrameWriter _input;
     private readonly ProcessLineReader _output;
-    private readonly Task<string> _errorTask;
+    private readonly Task _errorDrain;
+    private readonly object _errorGate = new();
+    private readonly StringBuilder _error = new();
+    private bool _errorTruncated;
     private Task<string>? _stopTask;
 
     private WorkerProcess(Process process)
@@ -28,7 +35,7 @@ internal sealed class WorkerProcess : IDisposable
         _process = process;
         _input = new ProcessFrameWriter(process.StandardInput.BaseStream);
         _output = new ProcessLineReader(process.StandardOutput.BaseStream);
-        _errorTask = CaptureErrorAsync(process.StandardError.BaseStream);
+        _errorDrain = CaptureErrorAsync(process.StandardError.BaseStream);
     }
 
     internal static WorkerProcess Start(ProcessStartInfo template)
@@ -70,13 +77,18 @@ internal sealed class WorkerProcess : IDisposable
 
     internal void Write(ProcessMessage message) => _input.Write(message);
 
+    internal void WriteFrame(byte[] frame) => _input.WriteFrame(frame);
+
+    internal ValueTask WriteFrameAsync(byte[] frame, CancellationToken cancellationToken)
+        => _input.WriteFrameAsync(frame, cancellationToken);
+
     internal void CloseInput()
     {
         try
         {
             _process.StandardInput.Close();
         }
-        catch (IOException)
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
             // The worker may already have exited; the missing result is reported by the caller.
         }
@@ -94,7 +106,7 @@ internal sealed class WorkerProcess : IDisposable
                 _process.Kill(entireProcessTree: true);
             }
         }
-        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or NotSupportedException)
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception or NotSupportedException or ObjectDisposedException or AggregateException)
         {
             // The process exited or cannot be signalled; StopAsync still waits for what is left.
         }
@@ -106,13 +118,17 @@ internal sealed class WorkerProcess : IDisposable
     /// </summary>
     internal Task<string> StopAsync() => _stopTask ??= StopCoreAsync();
 
-    public void Dispose() => _process.Dispose();
+    public void Dispose()
+    {
+        _input.Dispose();
+        _process.Dispose();
+    }
 
     private async Task<string> StopCoreAsync()
     {
         if (!HasExited)
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            using var timeout = new CancellationTokenSource(ExitGrace);
 
             try
             {
@@ -122,13 +138,16 @@ internal sealed class WorkerProcess : IDisposable
             {
                 Kill();
 
+                using var killed = new CancellationTokenSource(KillWait);
+
                 try
                 {
-                    await _process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                    await _process.WaitForExitAsync(killed.Token).ConfigureAwait(false);
                 }
-                catch (InvalidOperationException)
+                catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException)
                 {
-                    // Already gone.
+                    // A process stuck beyond a kill is bounded rather than awaited forever; the
+                    // invocation still has to return to its caller.
                 }
             }
             catch (InvalidOperationException)
@@ -139,19 +158,31 @@ internal sealed class WorkerProcess : IDisposable
 
         try
         {
-            return await _errorTask.ConfigureAwait(false);
+            // A grandchild that inherited the stderr pipe can keep it open after the worker is
+            // gone, so waiting for EOF without a bound would hang the host forever.
+            await _errorDrain.WaitAsync(ErrorDrainGrace).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // Return whatever was captured so far below.
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
-            return string.Empty;
+            // The stream was closed underneath the drain; return what remains.
+        }
+
+        lock (_errorGate)
+        {
+            var text = _error.ToString().Trim();
+            return _errorTruncated && text.Length > 0 ? text + "..." : text;
         }
     }
 
-    private static async Task<string> CaptureErrorAsync(Stream stream)
+    private async Task CaptureErrorAsync(Stream stream)
     {
         var buffer = new byte[1024];
-        var builder = new StringBuilder();
-        var truncated = false;
+        var chars = new char[1024 * 2];
+        var decoder = Encoding.UTF8.GetDecoder();
 
         while (true)
         {
@@ -171,26 +202,28 @@ internal sealed class WorkerProcess : IDisposable
                 break;
             }
 
-            if (builder.Length >= MaxErrorCharacters)
-            {
-                truncated = true;
-                continue;
-            }
+            var count = decoder.GetChars(buffer, 0, read, chars, 0);
 
-            var keep = Math.Min(read, MaxErrorCharacters - builder.Length);
-            builder.Append(Encoding.UTF8.GetString(buffer, 0, keep));
-
-            if (keep < read)
+            lock (_errorGate)
             {
-                truncated = true;
+                if (_error.Length >= MaxErrorCharacters)
+                {
+                    _errorTruncated = true;
+                    continue;
+                }
+
+                var keep = Math.Min(count, MaxErrorCharacters - _error.Length);
+                _error.Append(chars, 0, keep);
+
+                if (keep < count)
+                {
+                    _errorTruncated = true;
+                }
             }
         }
-
-        var text = builder.ToString().Trim();
-        return truncated ? text + "..." : text;
     }
 
-    private static ProcessStartInfo Clone(ProcessStartInfo template)
+    internal static ProcessStartInfo Clone(ProcessStartInfo template)
     {
         var clone = new ProcessStartInfo
         {
@@ -201,7 +234,17 @@ internal sealed class WorkerProcess : IDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true,
+            UserName = template.UserName,
         };
+
+        if (OperatingSystem.IsWindows())
+        {
+            clone.Domain = template.Domain;
+            clone.Password = template.Password;
+            clone.PasswordInClearText = template.PasswordInClearText;
+            clone.LoadUserProfile = template.LoadUserProfile;
+            clone.UseCredentialsForNetworkingOnly = template.UseCredentialsForNetworkingOnly;
+        }
 
         // A template cannot legitimately set both; preserving the list when present leaves
         // Arguments empty, which is what Process.Start expects.

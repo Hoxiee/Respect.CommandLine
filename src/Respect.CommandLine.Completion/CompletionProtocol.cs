@@ -181,7 +181,23 @@ public static class CompletionProtocol
     /// </remarks>
     private static string? Flatten(string? text)
     {
-        if (text is null || text.AsSpan().IndexOfAny('\t', '\n', '\r') < 0)
+        if (text is null)
+        {
+            return null;
+        }
+
+        var needsFlattening = false;
+
+        foreach (var character in text)
+        {
+            if (char.IsControl(character) || character is '\u2028' or '\u2029')
+            {
+                needsFlattening = true;
+                break;
+            }
+        }
+
+        if (!needsFlattening)
         {
             return text;
         }
@@ -190,7 +206,10 @@ public static class CompletionProtocol
         {
             for (var i = 0; i < source.Length; i++)
             {
-                span[i] = source[i] is '\t' or '\n' or '\r' ? ' ' : source[i];
+                var character = source[i];
+                span[i] = char.IsControl(character) || character is '\u2028' or '\u2029'
+                    ? ' '
+                    : character;
             }
         });
     }

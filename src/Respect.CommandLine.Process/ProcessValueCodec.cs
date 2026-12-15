@@ -128,26 +128,71 @@ internal static class ProcessValueCodec
         internal ProcessValues(ProcessBoundValues payload)
         {
             var entries = payload.Entries ?? [];
-            var names = entries.Select(entry => entry.Name).ToArray();
+            var names = new string[entries.Length];
             var values = new Entry[entries.Length];
+            HashSet<string>? seen = null;
 
             for (var index = 0; index < entries.Length; index++)
             {
-                var entry = entries[index];
+                var entry = entries[index]
+                    ?? throw new ProcessProtocolException("Bound value entry is null.");
+
+                var name = entry.Name;
+
+                if (string.IsNullOrEmpty(name))
+                {
+                    throw new ProcessProtocolException("Bound value entry has no name.");
+                }
+
+                if (entry.Occurrences < 0)
+                {
+                    throw new ProcessProtocolException(
+                        $"Bound value '{name}' has a negative occurrence count.");
+                }
+
+                if (!Enum.IsDefined(entry.Source))
+                {
+                    throw new ProcessProtocolException(
+                        $"Bound value '{name}' has an unknown value source.");
+                }
+
+                seen ??= new HashSet<string>(StringComparer.Ordinal);
+
+                if (!seen.Add(name))
+                {
+                    throw new ProcessProtocolException(
+                        $"Bound value '{name}' appears more than once.");
+                }
+
                 var scalars = entry.Values ?? [];
                 var decoded = new object?[scalars.Length];
 
                 for (var valueIndex = 0; valueIndex < decoded.Length; valueIndex++)
                 {
-                    decoded[valueIndex] = DecodeScalar(scalars[valueIndex]);
+                    var scalar = scalars[valueIndex]
+                        ?? throw new ProcessProtocolException(
+                            $"Bound value '{name}' contains a null scalar.");
+
+                    decoded[valueIndex] = DecodeScalar(scalar);
                 }
 
-                values[index] = new Entry(entry.Name, entry.Source, entry.Occurrences, decoded);
+                names[index] = name;
+                values[index] = new Entry(name, entry.Source, entry.Occurrences, decoded);
+            }
+
+            var unparsed = payload.UnparsedTokens ?? [];
+
+            foreach (var token in unparsed)
+            {
+                if (token is null)
+                {
+                    throw new ProcessProtocolException("UnparsedTokens contains a null token.");
+                }
             }
 
             _entries = values;
             _names = names;
-            UnparsedTokens = payload.UnparsedTokens ?? [];
+            UnparsedTokens = unparsed;
         }
 
         public IReadOnlyList<string> Names => _names;

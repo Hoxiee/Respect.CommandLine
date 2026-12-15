@@ -305,11 +305,8 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 integration, and Native AOT build tests. The public API may still change before 1.0; breaking
 changes require a minor release and a changelog entry.
 
-Current previews and limits:
+Current limits:
 
-- PowerShell completion is preview: its generated script is syntax-checked in CI on Windows, but
-  it is not exercised against a live completion session; bash, zsh, and fish are tested against
-  the real shells;
 - the process transport runs one worker per invocation over stdio; it does not pool or multiplex
   workers, and custom converter value types do not cross the boundary;
 - the JSON Schema describes the descriptor wire shape, not the runtime validation rules;

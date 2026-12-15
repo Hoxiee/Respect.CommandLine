@@ -150,6 +150,7 @@ public static class ValueBinder
     private ref struct Binder
     {
         private ImmutableArray<Diagnostic>.Builder? _diagnostics;
+        private HashSet<string>? _valueSourceFailures;
         private readonly List<BoundValue> _bound;
         private readonly ImmutableArray<OptionDescriptor> _options;
         private readonly BindingOptions _settings;
@@ -188,6 +189,19 @@ public static class ValueBinder
             return new BindingResult(values, _diagnostics?.ToImmutable() ?? []);
         }
 
+        private bool HasValue(string name)
+        {
+            foreach (var bound in _bound)
+            {
+                if (string.Equals(bound.Name, name, StringComparison.Ordinal))
+                {
+                    return bound.HasValue;
+                }
+            }
+
+            return false;
+        }
+
         private bool HasBound(string name)
         {
             foreach (var bound in _bound)
@@ -200,6 +214,25 @@ public static class ValueBinder
 
             return false;
         }
+
+        private bool EmptyRequiresValue(string name)
+        {
+            foreach (var bound in _bound)
+            {
+                if (string.Equals(bound.Name, name, StringComparison.Ordinal))
+                {
+                    return bound.EmptyRequiresValue;
+                }
+            }
+
+            return false;
+        }
+
+        private bool HasValueSourceFailure(string name)
+            => _valueSourceFailures is not null && _valueSourceFailures.Contains(name);
+
+        private void MarkValueSourceFailure(string name)
+            => (_valueSourceFailures ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
 
         /// <summary>
         /// The options a command actually answers to: its own, then the global ones it does not
@@ -277,8 +310,22 @@ public static class ValueBinder
 
             if (option.EnvironmentVariable is { Length: > 0 } variable)
             {
-                var raw = _settings.EnvironmentVariableReader(variable);
-                if (!string.IsNullOrEmpty(raw))
+                string? raw = null;
+
+                try
+                {
+                    raw = _settings.EnvironmentVariableReader(variable);
+                }
+                catch (Exception exception)
+                {
+                    Report(DiagnosticCodes.ValueSourceFailed,
+                        $"Could not read environment variable '{variable}' for '--{option.Name}': " +
+                        $"{exception.GetType().Name}: {exception.Message}",
+                        option.Name);
+                    MarkValueSourceFailure(option.Name);
+                }
+
+                if (!HasValueSourceFailure(option.Name) && !string.IsNullOrEmpty(raw))
                 {
                     // One value, never split: what a delimiter means inside an environment
                     // variable is the host's convention, not this framework's, and guessing at
@@ -291,8 +338,33 @@ public static class ValueBinder
 
             foreach (var source in _settings.ConfigurationSources)
             {
-                if (source.TryGetValue(_settings.CommandPath, option.Name, out var configured) &&
-                    configured is not null)
+                if (source is null)
+                {
+                    Report(DiagnosticCodes.ValueSourceFailed,
+                        $"A configuration source was null while binding '--{option.Name}'.",
+                        option.Name);
+                    MarkValueSourceFailure(option.Name);
+                    continue;
+                }
+
+                string? configured;
+                bool found;
+
+                try
+                {
+                    found = source.TryGetValue(_settings.CommandPath, option.Name, out configured);
+                }
+                catch (Exception exception)
+                {
+                    Report(DiagnosticCodes.ValueSourceFailed,
+                        $"Configuration source '{source.GetType().Name}' failed while binding " +
+                        $"'--{option.Name}': {exception.GetType().Name}: {exception.Message}",
+                        option.Name);
+                    MarkValueSourceFailure(option.Name);
+                    continue;
+                }
+
+                if (found && configured is not null)
                 {
                     Add(option.Name, ConvertAll(option, [configured], ValueSource.Configuration, "configuration"),
                         ValueSource.Configuration, occurrences: 0);
@@ -329,11 +401,17 @@ public static class ValueBinder
                 // default answers "what value does this option have when its value is not given",
                 // which covers this as much as it covers absence — and WasSpecified still tells the
                 // two apart, since only one of them is something the user typed.
+                var hasDefault = option.DefaultValue is not null;
                 ImmutableArray<object?> fallback = option.DefaultValue is { } declared
                     ? ConvertAll(option, [declared], ValueSource.CommandLine, "its declared default")
                     : [];
 
-                Add(option.Name, fallback, ValueSource.CommandLine, parsed.Count);
+                Add(
+                    option.Name,
+                    fallback,
+                    ValueSource.CommandLine,
+                    parsed.Count,
+                    emptyRequiresValue: !hasDefault);
                 return;
             }
 
@@ -501,7 +579,32 @@ public static class ValueBinder
                 AllowedValues = allowedValues,
             };
 
-            if (converter.TryConvert(raw, context, out value, out var error))
+            bool converted;
+            string? error;
+
+            try
+            {
+                converted = converter.TryConvert(raw, context, out value, out error);
+            }
+            catch (Exception exception)
+            {
+                // A converter is host or plugin code. A bug in it must not be able to end the
+                // host process: the failure is reported like any other bad value, with the
+                // exception type kept because "Object reference not set" without it is not
+                // actionable.
+                Report(
+                    DiagnosticCodes.ValueSourceFailed,
+                    $"{Describe(target, source, origin)}: the '{valueType.Name}' converter failed: " +
+                    $"{exception.GetType().Name}: {exception.Message}",
+                    target,
+                    tokenIndex,
+                    []);
+
+                value = null;
+                return false;
+            }
+
+            if (converted)
             {
                 return true;
             }
@@ -537,14 +640,20 @@ public static class ValueBinder
 
         private void ValidateOption(OptionDescriptor option)
         {
-            if (option.Required && !HasBound(option.Name))
+            if (option.Required && !HasValue(option.Name))
             {
-                Report(
-                    DiagnosticCodes.MissingRequiredOption,
-                    $"Option '--{option.Name}' is required.",
-                    option.Name,
-                    tokenIndex: null,
-                    []);
+                var missing = EmptyRequiresValue(option.Name)
+                    || (!HasBound(option.Name) && !HasValueSourceFailure(option.Name));
+
+                if (missing)
+                {
+                    Report(
+                        DiagnosticCodes.MissingRequiredOption,
+                        $"Option '--{option.Name}' is required.",
+                        option.Name,
+                        tokenIndex: null,
+                        []);
+                }
             }
 
             if (!_parse.WasSpecified(option.Name))
@@ -574,7 +683,7 @@ public static class ValueBinder
 
             foreach (var other in option.DependsOn)
             {
-                if (!HasBound(other))
+                if (!HasValue(other))
                 {
                     // Satisfied from any source, not only from the command line: a dependency met
                     // by configuration is met, and demanding it be retyped would defeat the point
@@ -611,8 +720,16 @@ public static class ValueBinder
                 Suggestions = suggestions,
             });
 
-        private void Add(string name, ImmutableArray<object?> values, ValueSource source, int occurrences)
-            => _bound.Add(new BoundValue(name, values, source, occurrences));
+        private void Report(string code, string message, string target)
+            => Report(code, message, target, tokenIndex: null, suggestions: []);
+
+        private void Add(
+            string name,
+            ImmutableArray<object?> values,
+            ValueSource source,
+            int occurrences,
+            bool emptyRequiresValue = false)
+            => _bound.Add(new BoundValue(name, values, source, occurrences, emptyRequiresValue));
 
         private void AddSingle(string name, object? value, ValueSource source, int occurrences)
             => _bound.Add(BoundValue.Single(name, value, source, occurrences));
@@ -627,6 +744,7 @@ internal readonly struct BoundValue
     private readonly object? _single;
     private readonly ImmutableArray<object?> _values;
     private readonly bool _hasSingle;
+    private readonly bool _emptyRequiresValue;
 
     private BoundValue(
         string name,
@@ -634,7 +752,8 @@ internal readonly struct BoundValue
         ImmutableArray<object?> values,
         bool hasSingle,
         ValueSource source,
-        int occurrences)
+        int occurrences,
+        bool emptyRequiresValue = false)
     {
         Name = name;
         _single = single;
@@ -642,10 +761,23 @@ internal readonly struct BoundValue
         _hasSingle = hasSingle;
         Source = source;
         Occurrences = occurrences;
+        _emptyRequiresValue = emptyRequiresValue;
     }
 
-    internal BoundValue(string name, ImmutableArray<object?> values, ValueSource source, int occurrences)
-        : this(name, single: null, values.IsDefault ? [] : values, hasSingle: false, source, occurrences)
+    internal BoundValue(
+        string name,
+        ImmutableArray<object?> values,
+        ValueSource source,
+        int occurrences,
+        bool emptyRequiresValue = false)
+        : this(
+            name,
+            single: null,
+            values.IsDefault ? [] : values,
+            hasSingle: false,
+            source,
+            occurrences,
+            emptyRequiresValue)
     {
     }
 
@@ -659,6 +791,8 @@ internal readonly struct BoundValue
     internal int Occurrences { get; }
 
     internal bool HasValue => _hasSingle || !_values.IsEmpty;
+
+    internal bool EmptyRequiresValue => _emptyRequiresValue;
 
     internal object? FirstValue => _hasSingle ? _single : _values.IsEmpty ? null : _values[0];
 

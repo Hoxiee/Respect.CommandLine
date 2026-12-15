@@ -4,13 +4,32 @@
 # every keypress, so a command registered by a plugin at run time completes without this
 # file being regenerated.
 
+function __RespectCompletionQuote([string]$Value) {
+    # Candidate values are data from descriptors, providers and snapshots. PowerShell inserts
+    # CompletionResult text into the command line as syntax, so anything that is not a plain
+    # word is wrapped in a single-quoted string. Smart quotes are refused because PowerShell's
+    # parser treats them as quote delimiters too; no legitimate command value needs one here.
+    if ($Value -match '[\u2018-\u201F]') { return $null }
+    # Do not let `@name` splatting or `--%` stop-parsing syntax through unquoted.
+    if ($Value -match '^[A-Za-z0-9_./\\:+=\-]+$') { return $Value }
+    return "'" + $Value.Replace("'", "''") + "'"
+}
+
 Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
     param($wordToComplete, $commandAst, $cursorPosition)
 
     # The AST knows where the command starts, and the cursor is measured from the start of
     # the whole input, so one has to be expressed in terms of the other before the line can
     # be cut in the right place.
-    $text = $commandAst.Extent.Text
+    $root = $commandAst
+    while ($root.Parent) { $root = $root.Parent }
+    $rootText = $root.Extent.Text
+    $start = $commandAst.Extent.StartOffset - $root.Extent.StartOffset
+    $text = if ($start -ge 0 -and $start -le $rootText.Length) {
+        $rootText.Substring($start)
+    } else {
+        $commandAst.Extent.Text
+    }
     $offset = $cursorPosition - $commandAst.Extent.StartOffset
 
     if ($offset -ge 0 -and $offset -lt $text.Length) {
@@ -21,7 +40,7 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
 
     if ($lines.Count -eq 0) { return }
 
-    $trailer = $lines[-1]
+    $trailer = $lines[-1].TrimEnd([char]13)
 
     if (-not $trailer.StartsWith(':')) { return }
 
@@ -39,6 +58,7 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
     $items = if ($lines.Count -gt 1) { $lines[0..($lines.Count - 2)] } else { @() }
 
     foreach ($line in $items) {
+        $line = $line.TrimEnd([char]13)
         if (-not $line) { continue }
 
         $parts = $line -split "`t", 2
@@ -46,13 +66,9 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
         $tooltip = if ($parts.Count -gt 1) { $parts[1] } else { $value }
 
         # PowerShell inserts the completion text verbatim, so anything the shell would
-        # resplit has to arrive already quoted. The metacharacters are broader than whitespace:
-        # an unquoted semicolon or dollar sign is executable syntax.
-        $insert = if ($value -match '[\s'';&|$`(){}<>]') {
-            "'" + $value.Replace("'", "''") + "'"
-        } else {
-            $value
-        }
+        # resplit has to arrive already quoted. The quoting helper covers every candidate source.
+        $insert = __RespectCompletionQuote $value
+        if ($null -eq $insert) { continue }
 
         [System.Management.Automation.CompletionResult]::new(
             $insert, $value, 'ParameterValue', $tooltip)
@@ -77,13 +93,21 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
         # PowerShell falls back to path completion of its own accord when a native
         # completer returns nothing, and that fallback cannot be switched off from here.
         # What can be done is to make the wanted case explicit rather than incidental.
-        $directory = Split-Path -Parent $value
-        $leaf = Split-Path -Leaf $value
-        $glob = if ($directory) { Join-Path $directory "$leaf*" } else { "$leaf*" }
+        # Split the value without Split-Path: an empty value throws, and a trailing
+        # separator loses the leaf it was typed to keep.
+        $index = if ([System.IO.Path]::DirectorySeparatorChar -eq '\') {
+            $value.LastIndexOfAny([char[]]@('\', '/'))
+        } else {
+            $value.LastIndexOf('/')
+        }
+        $directory = if ($index -ge 0) { $value.Substring(0, $index + 1) } else { '' }
+        $leaf = $value.Substring($index + 1)
+        $glob = "$directory$leaf*"
         $found = Get-ChildItem -Path $glob -ErrorAction SilentlyContinue
 
         if ($directive -band 1 -and $pattern) {
-            $found = $found | Where-Object { $_.Name -like $pattern }
+            # Directories remain descendable even when the file pattern does not match their name.
+            $found = $found | Where-Object { $_.PSIsContainer -or $_.Name -like $pattern }
         }
 
         if ($directive -band 2) { $found = $found | Where-Object { $_.PSIsContainer } }
@@ -98,7 +122,8 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
             }
 
             $path = $stem + $relative
-            $insert = "'" + $path.Replace("'", "''") + "'"
+            $insert = __RespectCompletionQuote $path
+            if ($null -eq $insert) { continue }
 
             [System.Management.Automation.CompletionResult]::new(
                 $insert, $path, 'ProviderItem', $item.FullName)
@@ -108,8 +133,11 @@ Register-ArgumentCompleter -Native -CommandName '%COMMAND%' -ScriptBlock {
     if ($directive -band 4) {
         foreach ($command in Get-Command -Name "$value*" -ErrorAction SilentlyContinue) {
             $path = $stem + $command.Name
+            $insert = __RespectCompletionQuote $path
+            if ($null -eq $insert) { continue }
+
             [System.Management.Automation.CompletionResult]::new(
-                $path, $path, 'Command', $command.Name)
+                $insert, $path, 'Command', $command.Name)
         }
     }
 }

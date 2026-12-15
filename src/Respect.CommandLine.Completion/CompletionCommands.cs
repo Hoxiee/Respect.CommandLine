@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -276,13 +277,46 @@ public static class CompletionCommands
             }
 
             var path = CompletionScripts.InstallPath(shell, program);
+            string? temporary = null;
 
             try
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                File.WriteAllText(path, script);
+                var directory = Path.GetDirectoryName(path)!;
+                Directory.CreateDirectory(directory);
+
+                // Write a sibling temporary file with the final mode, then rename it into place.
+                // A crash or a full disk leaves either the old script or the new one, never a
+                // truncated script that the shell would load and then fail in.
+                temporary = Path.Combine(
+                    directory,
+                    "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
+
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                };
+
+                if (!OperatingSystem.IsWindows())
+                {
+                    options.UnixCreateMode =
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                        UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+                }
+
+                var bytes = Encoding.UTF8.GetBytes(script);
+
+                using (var stream = new FileStream(temporary, options))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                File.Move(temporary, path, overwrite: true);
+                temporary = null;
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
                 context.Output.WriteDiagnostic(Diagnostic.Error(
                     DiagnosticCodes.HandlerFailed,
@@ -290,6 +324,20 @@ public static class CompletionCommands
                     shell));
 
                 return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.Failure));
+            }
+            finally
+            {
+                if (temporary is not null)
+                {
+                    try
+                    {
+                        File.Delete(temporary);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        // Cleanup must not replace the useful diagnostic or the success result.
+                    }
+                }
             }
 
             context.Output.WriteLine($"Wrote {path}");
@@ -332,11 +380,20 @@ public static class CompletionCommands
                 ? context.Values.GetValueOrDefault<int>(PositionOption)
                 : (int?)null;
 
-            // A fresh snapshot per keypress, so a plugin that loaded a second ago is included.
-            var catalog = await catalogSource(cancellationToken).ConfigureAwait(false);
-            var request = CompletionRequest.ForLine(catalog, line, position) with { Parser = parser };
+            CompletionResult result;
 
-            var result = await service.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
+            if (line.Length > CompletionLine.MaxLineLength)
+            {
+                result = CompletionResult.Failed;
+            }
+            else
+            {
+                // A fresh snapshot per keypress, so a plugin that loaded a second ago is included.
+                var catalog = await catalogSource(cancellationToken).ConfigureAwait(false);
+                var request = CompletionRequest.ForLine(catalog, line, position) with { Parser = parser };
+
+                result = await service.CompleteAsync(request, cancellationToken).ConfigureAwait(false);
+            }
 
             // The prose lane carries the wire format, which is what the scripts read; the shells
             // never pass --json, so it is never suppressed on the path that matters. Under --json

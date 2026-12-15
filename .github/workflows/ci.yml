@@ -30,9 +30,9 @@ jobs:
         with:
           global-json-file: global.json
 
-      # bash is present on both runners. zsh and fish are installed below on Linux so the generated
-      # scripts are parsed and executed by the real shells in tests; PowerShell remains preview and
-      # is only syntax-checked on Windows — see docs/completion.md.
+      # bash is present on both runners. zsh and fish are installed below on Linux, and PowerShell
+      # is available on both hosted runners, so all four generated scripts are parsed and exercised
+      # by the real shells — see docs/completion.md.
 
       - run: dotnet restore Respect.CommandLine.slnx
       - run: dotnet build Respect.CommandLine.slnx --configuration Release --no-restore
@@ -69,7 +69,6 @@ jobs:
           fish -n "$script"
 
       - name: PowerShell completion script parses
-        if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $generated = Join-Path $env:RUNNER_TEMP 'acme.ps1'

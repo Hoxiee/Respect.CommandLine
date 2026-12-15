@@ -112,15 +112,7 @@ public sealed class CommandRegistry
         var validation = Validate(contribution);
 
         var entry = new Entry(contribution, validation);
-        long version;
-
-        lock (_gate)
-        {
-            _entries.Add(entry);
-            version = Invalidated();
-        }
-
-        RaiseChanged(version);
+        CommitEntries([entry]);
 
         return new RegistrationToken(this, entry);
     }
@@ -158,15 +150,7 @@ public sealed class CommandRegistry
             return NoOpRegistration.Instance;
         }
 
-        long version;
-
-        lock (_gate)
-        {
-            _entries.AddRange(entries);
-            version = Invalidated();
-        }
-
-        RaiseChanged(version);
+        CommitEntries(entries);
 
         return new RegistrationToken(this, entries);
     }
@@ -254,7 +238,15 @@ public sealed class CommandRegistry
                 removedAt = Invalidated();
             }
 
-            RaiseChanged(removedAt);
+            try
+            {
+                RaiseChanged(removedAt);
+            }
+            catch (Exception)
+            {
+                // Dispose must not throw: the provider is already removed, and a failing listener
+                // cannot undo that or be allowed to mask the caller's unload path.
+            }
         });
     }
 
@@ -410,19 +402,106 @@ public sealed class CommandRegistry
         return catalog;
     }
 
-    private static DescriptorValidationResult Validate(CommandContribution contribution)
+    /// <summary>
+    /// Adds entries and raises the change event as an all-or-nothing operation.
+    /// </summary>
+    /// <remarks>
+    /// A listener that throws must not leave a contribution registered without the caller
+    /// receiving its token, because nobody could then withdraw it. The rollback is itself a
+    /// change, so the listeners that remain are told; a listener failing on the rollback must not
+    /// replace the original exception.
+    /// </remarks>
+    private void CommitEntries(IReadOnlyList<Entry> entries)
     {
-        var validation = DescriptorValidator.ValidateUncached(contribution.Descriptor);
+        long version;
 
-        if (validation.IsValid)
+        lock (_gate)
         {
-            return validation;
+            foreach (var entry in entries)
+            {
+                _entries.Add(entry);
+            }
+
+            version = Invalidated();
         }
 
-        throw new CommandRegistrationException(
-            $"'{contribution.Descriptor.Name}' from '{contribution.SourceId}' is not a valid command." +
-            Environment.NewLine + validation.ToMessage(),
-            validation.Diagnostics);
+        try
+        {
+            RaiseChanged(version);
+        }
+        catch
+        {
+            long rolledBack = version;
+            var removed = false;
+
+            lock (_gate)
+            {
+                foreach (var entry in entries)
+                {
+                    removed |= _entries.Remove(entry);
+                }
+
+                if (removed)
+                {
+                    rolledBack = Invalidated();
+                }
+            }
+
+            if (removed)
+            {
+                try
+                {
+                    RaiseChanged(rolledBack);
+                }
+                catch
+                {
+                    // Preserve the registration failure below.
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static DescriptorValidationResult Validate(CommandContribution contribution)
+    {
+        if (contribution.Descriptor is null)
+        {
+            var diagnostic = Diagnostic.Error(
+                DiagnosticCodes.InvalidDescriptor,
+                $"A contribution from '{contribution.SourceId ?? "<unknown>"}' has no descriptor and was dropped.",
+                contribution.SourceId);
+
+            throw new CommandRegistrationException(
+                $"A contribution from '{contribution.SourceId ?? "<unknown>"}' is not a valid command." +
+                Environment.NewLine + "  RCL2001: " + diagnostic.Message,
+                [diagnostic]);
+        }
+
+        var validation = DescriptorValidator.ValidateUncached(contribution.Descriptor);
+
+        if (!validation.IsValid)
+        {
+            throw new CommandRegistrationException(
+                $"'{contribution.Descriptor.Name}' from '{contribution.SourceId}' is not a valid command." +
+                Environment.NewLine + validation.ToMessage(),
+                validation.Diagnostics);
+        }
+
+        if (string.IsNullOrWhiteSpace(contribution.SourceId))
+        {
+            var diagnostic = Diagnostic.Error(
+                DiagnosticCodes.InvalidDescriptor,
+                $"Command '{contribution.Descriptor.Name}' has no source identifier and was dropped.",
+                contribution.Descriptor.Name);
+
+            throw new CommandRegistrationException(
+                $"'{contribution.Descriptor.Name}' is not a valid contribution." +
+                Environment.NewLine + "  RCL2001: " + diagnostic.Message,
+                [diagnostic]);
+        }
+
+        return validation;
     }
 
     private void Remove(Entry entry)
@@ -439,7 +518,14 @@ public sealed class CommandRegistry
             version = Invalidated();
         }
 
-        RaiseChanged(version);
+        try
+        {
+            RaiseChanged(version);
+        }
+        catch (Exception)
+        {
+            // The entry is already gone; a listener failure must not escape a Dispose call.
+        }
     }
 
     private void Remove(List<Entry> entries)
@@ -463,7 +549,14 @@ public sealed class CommandRegistry
             version = Invalidated();
         }
 
-        RaiseChanged(version);
+        try
+        {
+            RaiseChanged(version);
+        }
+        catch (Exception)
+        {
+            // The entries are already gone; a listener failure must not escape a Dispose call.
+        }
     }
 
     /// <summary>
@@ -589,6 +682,13 @@ public sealed class CommandRegistry
             try
             {
                 var sourceId = provider.SourceId;
+
+                if (string.IsNullOrWhiteSpace(sourceId))
+                {
+                    throw new InvalidOperationException(
+                        "The command provider did not report a source identifier.");
+                }
+
                 var produced = await provider.GetCommandsAsync(cancellationToken).ConfigureAwait(false);
                 var result = ImmutableArray<CommandContribution>.Empty;
 
@@ -663,7 +763,8 @@ public sealed class CommandRegistry
         {
             try
             {
-                return provider.SourceId;
+                var sourceId = provider.SourceId;
+                return string.IsNullOrWhiteSpace(sourceId) ? provider.GetType().Name : sourceId;
             }
             catch (Exception)
             {

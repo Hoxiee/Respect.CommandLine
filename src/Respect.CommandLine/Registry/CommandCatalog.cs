@@ -342,7 +342,7 @@ public sealed class CommandCatalog
     private readonly FrozenDictionary<string, CatalogCommand>? _rootsByName;
     private readonly LazyCatalogRoots? _lazyRoots;
     private FrozenDictionary<CommandId, CatalogCommand>? _byId;
-    private readonly int _count;
+    private int _count;
     private ImmutableArray<CommandDescriptor> _descriptorProjection;
     private int _projectionBuilt;
 
@@ -377,8 +377,8 @@ public sealed class CommandCatalog
         Version = version;
         _roots = [];
         _lazyRoots = lazyRoots;
-        _byId = FrozenDictionary<CommandId, CatalogCommand>.Empty;
-        _count = 0;
+        _byId = null;
+        _count = -1;
         Diagnostics = [];
     }
 
@@ -436,7 +436,28 @@ public sealed class CommandCatalog
     internal bool HasShadowed { get; }
 
     /// <summary>Gets the number of commands in the tree, at every depth.</summary>
-    public int Count => _count;
+    public int Count
+    {
+        get
+        {
+            var count = Volatile.Read(ref _count);
+
+            if (count >= 0)
+            {
+                return count;
+            }
+
+            var computed = 0;
+
+            foreach (var _ in EnumerateAll())
+            {
+                computed++;
+            }
+
+            Volatile.Write(ref _count, computed);
+            return computed;
+        }
+    }
 
     /// <summary>
     /// Finds a top-level command by the token a user typed.
@@ -490,9 +511,10 @@ public sealed class CommandCatalog
 
     private FrozenDictionary<CommandId, CatalogCommand> BuildById()
     {
-        var map = new Dictionary<CommandId, CatalogCommand>(_count);
+        var roots = Roots;
+        var map = new Dictionary<CommandId, CatalogCommand>(roots.Length);
 
-        Add(_roots);
+        Add(roots);
 
         return FrozenDictionary.ToFrozenDictionary(
             map,

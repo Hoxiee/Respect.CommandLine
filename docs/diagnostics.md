@@ -4,6 +4,11 @@ A code printed in an error message is a promise that there is somewhere to look 
 place. Codes are stable strings and part of the semver contract; messages are for people and are
 reworded freely, so a script matches on the code and never on the text.
 
+Control characters and Unicode line/paragraph separators in rendered code, message, target, and
+suggestion text (including U+2028 and U+2029) are escaped as `\uXXXX`, so descriptor prose or a
+typed token cannot drive the terminal or forge an extra diagnostic line. JSON diagnostics keep the
+original string content.
+
 On standard error a diagnostic reads `severity CODE: message`, with near misses on a following
 indented line:
 
@@ -62,7 +67,8 @@ reaches the envelope and a host inspecting the run, and goes nowhere else.
 | `RCL1011` | Error | A non-repeatable option was supplied more than once. | Give it once. Only hosts that set `StrictRepeats` see this; the default is last-wins and silent. |
 | `RCL1012` | Error | A value was attached to an option that takes none, as in `--verbose=1`. | Drop the `=1`. If turning it off was the intent and the option is negatable, write `--no-verbose`. |
 | `RCL1013` | Error | A command that only groups subcommands was invoked without one. | Name a subcommand. The usage reminder beside this shows where it goes; `--help` on the same path lists them. |
-| `RCL2001` | Error, Warning | A contributed descriptor is malformed — two subcommands answering to one name, negation on an option that takes a value, subcommands nested past the depth limit — or legal but questionable. | Fix the declaration. An error from `CommandRegistry.Register` throws `CommandRegistrationException` and registers nothing from that call; provider contributions are dropped with the diagnostic. A warning is advice and registration continues. |
+| `RCL1014` | Error | A value source failed while binding an option: the environment reader or configuration source threw, or a converter threw instead of returning a failure. | Fix the host callback or its input; the message names the source and exception. Other options and later fallback sources still bind; a failing option with no fallback remains unbound. |
+| `RCL2001` | Error, Warning | A contributed descriptor is malformed — two subcommands answering to one name, an option and argument sharing a name, negation on an option that takes a value, subcommands nested past the depth limit — or legal but questionable. | Fix the declaration. An error from `CommandRegistry.Register` throws `CommandRegistrationException` and registers nothing from that call; provider contributions are dropped with the diagnostic. A warning is advice and registration continues. |
 | `RCL2002` | Error, or Info when `Replace` did it deliberately | Two contributions claim one `CommandId`. The second is dropped. When the second sets `Replace`, nothing is dropped — the replacement takes the original's place in help ordering, and an Info diagnostic names both sources. | Namespace IDs (`mytool.build`). Set `Replace` only when the host intentionally permits an override. |
 | `RCL2003` | Error, Warning, Hidden | Two sources claim one user-facing name at one path, or an alias somebody else already answers to. | Under the default policy the higher priority keeps the plain name and the loser stays invocable as `source:name`. `ConflictPolicy.Fail` makes it an error; `FirstWins` drops the newcomer and records it as `Hidden`. An alias is never taken from its existing holder. |
 | `RCL2004` | Error | A descriptor names a value type no converter is registered for. | Register a converter in `ApplicationOptions.Converters`, or use a type the host supports. The invocation reports the problem instead of throwing. |
@@ -74,8 +80,8 @@ reaches the envelope and a host inspecting the run, and goes nowhere else.
 | `RCL3002` | Error | A handler threw, or reported a failure of its own. Exit `1`. | The message carries the exception type and message; no stack trace, because printing one is not that layer's decision. Set `ApplicationOptions.RethrowHandlerExceptions` to let the exception escape and get a trace under a debugger. |
 | `RCL3003` | Error | The run was interrupted before it finished. Exit `130`. | Nothing to fix. Worth telling apart from failure in a script: `130` means somebody pressed Ctrl-C, not that the command is broken. |
 | `RCL3004` | Warning | A deprecated command was invoked — one whose `Visibility` says so, or one carrying a `DeprecationMessage`. Exit code unchanged. | Move to whatever the message names. If it names nothing, the author was told about that by `RCL2001`. Deprecation is a fact about a command; an option cannot carry one, and no code reports one. |
-| `RCL3005` | Warning | A preview feature was used, and its behaviour may change before it is stable. Exit code unchanged. | Nothing breaks now. Currently this is the PowerShell completion script: the script is still written in full, but it may change shape without a major version bump. Fish is tested against real fish and no longer reports it. |
-| `RCL3006` | Error | An out-of-process transport failed: the worker could not be started, exited before answering, sent a malformed or incompatible frame, reported a protocol error, or could not carry a bound value. Exit `1`. | Check that the worker executable exists and implements the stdio protocol in [out-of-process.md](out-of-process.md); a crash message includes up to 4,096 characters of the worker's standard error. A custom converter value type cannot cross the process boundary. |
+| `RCL3005` | Warning | A preview feature was used, and its behaviour may change before it is stable. Exit code unchanged. | Nothing breaks now. No shipped feature is currently a preview: all four completion scripts are tested against their real shells. The code remains reserved for a future preview. |
+| `RCL3006` | Error | An out-of-process transport failed: the worker could not be started, exited before answering, timed out, sent a malformed or incompatible frame, reported a protocol error, or could not carry a bound value. Exit `1`. | Check that the worker executable exists and implements the stdio protocol in [out-of-process.md](out-of-process.md); a crash message includes up to 4,096 characters of the worker's standard error. A custom converter value type cannot cross the process boundary. |
 
 Codes are never reused for a different meaning, and removing one or redefining one is a breaking
 change — see [versioning.md](versioning.md). They are declared in one place,

@@ -62,7 +62,7 @@ public static class CompletionSnapshot
     {
         ArgumentNullException.ThrowIfNull(application);
 
-        if (!UsablePath(path))
+        if (!TryNormalizePath(path, out path))
         {
             return false;
         }
@@ -72,7 +72,7 @@ public static class CompletionSnapshot
             return Reject(path);
         }
 
-        if (!TryBuildHeader(application, inputs, path, out var header, out var parsedHeader))
+        if (!TryBuildHeader(application, inputs, path, out var parsedHeader))
         {
             return false;
         }
@@ -84,7 +84,7 @@ public static class CompletionSnapshot
         application.Registry.Invalidate();
 
         var catalog = await application.Registry.GetCatalogAsync(cancellationToken).ConfigureAwait(false);
-        return await WriteAsync(application, catalog, path, header, parsedHeader, cancellationToken)
+        return await WriteAsync(application, catalog, path, parsedHeader, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -112,7 +112,7 @@ public static class CompletionSnapshot
         ArgumentNullException.ThrowIfNull(application);
         ArgumentNullException.ThrowIfNull(catalog);
 
-        if (!UsablePath(path))
+        if (!TryNormalizePath(path, out path))
         {
             return false;
         }
@@ -122,12 +122,12 @@ public static class CompletionSnapshot
             return Reject(path);
         }
 
-        if (!TryBuildHeader(application, inputs, path, out var header, out var parsedHeader))
+        if (!TryBuildHeader(application, inputs, path, out var parsedHeader))
         {
             return false;
         }
 
-        return await WriteAsync(application, catalog, path, header, parsedHeader, cancellationToken)
+        return await WriteAsync(application, catalog, path, parsedHeader, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -135,15 +135,13 @@ public static class CompletionSnapshot
         CommandLineApplication application,
         CompletionSnapshotInputs? inputs,
         string path,
-        out byte[] header,
         out SnapshotHeader parsedHeader)
     {
-        header = [];
         parsedHeader = null!;
 
         try
         {
-            header = JsonSerializer.SerializeToUtf8Bytes(
+            var header = JsonSerializer.SerializeToUtf8Bytes(
                 BuildHeader(application, inputs, path), CompletionSnapshotHeaderJson.Default.SnapshotHeader);
 
             if (header.Length + 1 > MaxHeaderBytes)
@@ -163,7 +161,7 @@ public static class CompletionSnapshot
             parsedHeader = parsed;
             return true;
         }
-        catch (Exception exception) when (IsCacheFailure(exception))
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return Reject(path);
         }
@@ -173,7 +171,6 @@ public static class CompletionSnapshot
         CommandLineApplication application,
         CommandCatalog catalog,
         string path,
-        byte[] header,
         SnapshotHeader parsedHeader,
         CancellationToken cancellationToken)
     {
@@ -185,6 +182,7 @@ public static class CompletionSnapshot
         }
 
         CompletionSnapshotData data;
+        byte[] header;
         byte[] body;
 
         try
@@ -196,8 +194,12 @@ public static class CompletionSnapshot
                 Capture(catalog.Roots, catalog.RootsByName));
 
             body = JsonSerializer.SerializeToUtf8Bytes(data, BodyType);
+            header = JsonSerializer.SerializeToUtf8Bytes(
+                parsedHeader with { BodyHash = Convert.ToHexString(SHA256.HashData(body)) },
+                CompletionSnapshotHeaderJson.Default.SnapshotHeader);
 
-            if (header.Length + 1L + body.Length > MaxFileBytes)
+            if (header.Length + 1 > MaxHeaderBytes
+                || header.Length + 1L + body.Length > MaxFileBytes)
             {
                 return Reject(path);
             }
@@ -214,7 +216,7 @@ public static class CompletionSnapshot
                 return Reject(path);
             }
         }
-        catch (Exception exception) when (IsCacheFailure(exception))
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             return Reject(path);
         }
@@ -246,6 +248,8 @@ public static class CompletionSnapshot
                 await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
                 await stream.WriteAsync(NewLine, cancellationToken).ConfigureAwait(false);
                 await stream.WriteAsync(body, cancellationToken).ConfigureAwait(false);
+                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+                stream.Flush(flushToDisk: true);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
@@ -262,7 +266,7 @@ public static class CompletionSnapshot
             temp = null;
             return true;
         }
-        catch (Exception exception) when (IsCacheFailure(exception))
+        catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             return false;
         }
@@ -295,7 +299,9 @@ public static class CompletionSnapshot
     {
         response = null;
 
-        if (!UsablePath(path) || line is null)
+        if (!TryNormalizePath(path, out path)
+            || line is null
+            || line.Length > CompletionLine.MaxLineLength)
         {
             return false;
         }
@@ -305,7 +311,7 @@ public static class CompletionSnapshot
             // Stat before open. A FIFO or device at this path reports zero length; opening it
             // without a writer would block the shell's keypress forever.
             var info = new FileInfo(path);
-            if (!info.Exists || info.Length is <= 0 or > MaxFileBytes)
+            if (!info.Exists || info.LinkTarget is not null || info.Length is <= 0 or > MaxFileBytes)
             {
                 return false;
             }
@@ -314,29 +320,57 @@ public static class CompletionSnapshot
                 path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096,
                 FileOptions.SequentialScan);
 
-            if (stream.Length is <= 0 or > MaxFileBytes
-                || !TryReadHeader(stream, out var header))
+            var openedLength = stream.Length;
+            var afterOpen = new FileInfo(path);
+            if (openedLength is <= 0 or > MaxFileBytes
+                || !afterOpen.Exists
+                || afterOpen.LinkTarget is not null
+                || afterOpen.Length != openedLength)
+            {
+                return false;
+            }
+
+            if (!TryReadHeader(stream, out var header))
             {
                 return false;
             }
             if (header.Format != Format
+                || string.IsNullOrEmpty(header.BodyHash)
+                || header.BodyHash.Length != 64
                 || (application is not null && !string.Equals(header.Application, application, StringComparison.Ordinal))
                 || !Matches(header, path))
             {
                 return false;
             }
 
-            var bodyLength = checked((int)(stream.Length - stream.Position));
-            if (bodyLength <= 0)
+            var remaining = stream.Length - stream.Position;
+            if (remaining <= 0 || remaining > MaxFileBytes)
             {
                 return false;
             }
+
+            var bodyLength = checked((int)remaining);
 
             var buffer = ArrayPool<byte>.Shared.Rent(bodyLength);
 
             try
             {
                 stream.ReadExactly(buffer.AsSpan(0, bodyLength));
+
+                if (!string.Equals(
+                        header.BodyHash,
+                        Convert.ToHexString(SHA256.HashData(buffer.AsSpan(0, bodyLength))),
+                        StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                // Re-check the inputs after the body was read: a module changed during the read
+                // must not be answered from the old body.
+                if (!Matches(header, path))
+                {
+                    return false;
+                }
 
                 if (!CompletionSnapshotReader.TryParse(
                         buffer.AsMemory(0, bodyLength), out var snapshot))
@@ -373,7 +407,7 @@ public static class CompletionSnapshot
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
-        catch (Exception exception) when (IsCacheFailure(exception))
+        catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             return false;
         }
@@ -382,12 +416,11 @@ public static class CompletionSnapshot
     /// <returns>Whether the snapshot no longer exists.</returns>
     /// <remarks>
     /// For snapshot paths only; this deletes whatever file is named, without checking its format.
-    /// If deletion is denied, the file is truncated to zero bytes, which the reader treats as a
-    /// miss. A file held without write access can remain; the reader's input check still applies.
+    /// A file held without delete access can remain; the reader's input check still applies.
     /// </remarks>
     public static bool Invalidate(string path)
     {
-        if (!UsablePath(path))
+        if (!TryNormalizePath(path, out path))
         {
             return false;
         }
@@ -402,20 +435,9 @@ public static class CompletionSnapshot
             File.Delete(path);
             return true;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            try
-            {
-                // A reader treats an empty file as a miss. Truncating is a weaker tombstone than
-                // deleting, but it still prevents the old body from being served.
-                using var stream = new FileStream(
-                    path, FileMode.Truncate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-                return true;
-            }
-            catch (Exception fallback) when (fallback is IOException or UnauthorizedAccessException)
-            {
-                return false;
-            }
+            return false;
         }
     }
 
@@ -538,7 +560,8 @@ public static class CompletionSnapshot
             application.Options.Name ?? string.Empty,
             [.. files.Values.OrderBy(file => file.Path, StringComparer.Ordinal)],
             [.. directories.Values.OrderBy(directory => directory.Path, StringComparer.Ordinal)],
-            [.. environment.Values.OrderBy(variable => variable.Name, StringComparer.Ordinal)]);
+            [.. environment.Values.OrderBy(variable => variable.Name, StringComparer.Ordinal)],
+            BodyHash: string.Empty);
 
         void AddFile(string? path)
         {
@@ -592,13 +615,27 @@ public static class CompletionSnapshot
                 return;
             }
 
-            var entries = info.EnumerateFileSystemInfos()
-                .Where(entry => !IsSnapshotArtifact(entry.FullName, snapshotPath))
-                .Select(FingerprintEntry)
-                .OrderBy(entry => entry.Name, StringComparer.Ordinal)
-                .ToImmutableArray();
+            var entries = new List<SnapshotEntry>();
 
-            directories[full] = new SnapshotDirectory(full, Exists: true, entries);
+            foreach (var entry in info.EnumerateFileSystemInfos())
+            {
+                if (IsSnapshotArtifact(entry.FullName, snapshotPath))
+                {
+                    continue;
+                }
+
+                if (entries.Count >= MaxInputs)
+                {
+                    throw new InvalidOperationException(
+                        $"Declared completion directory '{full}' has more than {MaxInputs} entries.");
+                }
+
+                entries.Add(FingerprintEntry(entry));
+            }
+
+            entries.Sort(static (left, right) => StringComparer.Ordinal.Compare(left.Name, right.Name));
+
+            directories[full] = new SnapshotDirectory(full, Exists: true, [.. entries]);
         }
     }
 
@@ -707,7 +744,7 @@ public static class CompletionSnapshot
 
     private static bool Matches(SnapshotFile file)
     {
-        if (file.Path is null)
+        if (!IsAbsoluteInputPath(file.Path))
         {
             return false;
         }
@@ -720,7 +757,7 @@ public static class CompletionSnapshot
 
     private static bool Matches(SnapshotDirectory directory, string snapshotPath)
     {
-        if (directory.Path is null)
+        if (!IsAbsoluteInputPath(directory.Path))
         {
             return false;
         }
@@ -742,23 +779,46 @@ public static class CompletionSnapshot
             return false;
         }
 
-        var actual = info.EnumerateFileSystemInfos()
-            .Where(entry => !IsSnapshotArtifact(entry.FullName, snapshotPath))
-            .Select(FingerprintEntry)
-            .OrderBy(entry => entry.Name, StringComparer.Ordinal)
-            .ToArray();
+        var expectedCount = directory.Entries.Length;
 
-        if (directory.Entries.IsDefaultOrEmpty)
-        {
-            return actual.Length == 0;
-        }
-
-        if (actual.Length != directory.Entries.Length)
+        if (expectedCount > MaxInputs)
         {
             return false;
         }
 
-        for (var index = 0; index < actual.Length; index++)
+        var actual = new List<SnapshotEntry>(Math.Min(expectedCount + 1, 64));
+
+        foreach (var entry in info.EnumerateFileSystemInfos())
+        {
+            if (IsSnapshotArtifact(entry.FullName, snapshotPath))
+            {
+                continue;
+            }
+
+            // Stop as soon as the directory has more entries than the header declares. Collecting
+            // the whole listing would let a large directory turn a freshness check into a memory
+            // spike proportional to the directory rather than to the declared input list.
+            if (actual.Count >= expectedCount)
+            {
+                return false;
+            }
+
+            actual.Add(FingerprintEntry(entry));
+        }
+
+        if (actual.Count != expectedCount)
+        {
+            return false;
+        }
+
+        if (expectedCount == 0)
+        {
+            return true;
+        }
+
+        actual.Sort(static (left, right) => StringComparer.Ordinal.Compare(left.Name, right.Name));
+
+        for (var index = 0; index < actual.Count; index++)
         {
             if (actual[index] != directory.Entries[index])
             {
@@ -985,8 +1045,47 @@ public static class CompletionSnapshot
         return true;
     }
 
-    private static bool UsablePath(string path)
-        => !string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path);
+    private static bool TryNormalizePath(string path, out string normalized)
+    {
+        normalized = path;
+
+        if (string.IsNullOrEmpty(path) || path.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!Path.IsPathFullyQualified(path))
+            {
+                return false;
+            }
+
+            normalized = Path.GetFullPath(path);
+            return true;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or IOException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsAbsoluteInputPath(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Path.IsPathFullyQualified(path);
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static bool Reject(string path)
     {
@@ -1085,7 +1184,8 @@ internal sealed record SnapshotHeader(
     string Application,
     ImmutableArray<SnapshotFile> Files,
     ImmutableArray<SnapshotDirectory> Directories,
-    ImmutableArray<SnapshotEnvironment> EnvironmentVariables);
+    ImmutableArray<SnapshotEnvironment> EnvironmentVariables,
+    string BodyHash);
 
 internal sealed record SnapshotFile(string Path, bool Exists, long Length, long Ticks);
 

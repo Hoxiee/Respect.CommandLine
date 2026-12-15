@@ -266,6 +266,37 @@ public sealed class CommandRouterTests
         Assert.False(CommandRouter.Route(CommandCatalog.Empty, ["build"]).IsResolved);
     }
 
+    [Fact]
+    public async Task AVariadicGlobalOptionConsumesValuesExactlyAsTheParserDoes()
+    {
+        var catalog = await Catalog(
+            CommandBuilder.Create("host.build", "build").ToContribution("host"),
+            CommandBuilder.Create("host.test", "test").ToContribution("host"));
+        var options = new ParserOptions
+        {
+            GlobalOptions =
+            [
+                new OptionDescriptor { Name = "include", Arity = Arity.OneOrMore },
+                new OptionDescriptor { Name = "pair", Arity = new Arity(1, 2) },
+            ],
+        };
+
+        // The parser takes every non-option token after a variadic option as its value until an
+        // option starts. `build` here is the second include value, so no command is named.
+        var swallowed = CommandRouter.Route(catalog, ["--include", "a", "build"], options);
+
+        Assert.False(swallowed.IsResolved);
+        Assert.Empty(swallowed.Diagnostics);
+        Assert.Equal("--include a build", Join(swallowed.Remaining));
+
+        // A bounded option stops taking values at its maximum; the next token is a command again.
+        var bounded = CommandRouter.Route(catalog, ["--pair", "a", "build", "test"], options);
+
+        Assert.True(bounded.IsResolved);
+        Assert.Equal("test", bounded.Command!.Name);
+        Assert.Equal("--pair a build", Join(bounded.Remaining));
+    }
+
     /// <summary>
     /// The tree every unqualified case here routes against.
     /// </summary>

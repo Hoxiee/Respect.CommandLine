@@ -32,10 +32,11 @@ acme completion bash|zsh|fish|powershell [--frontend NAME [--cache PATH]] [--ins
 acme completion complete [--position N] -- "<line>"
 ```
 
-`--install` writes a per-user completion file. It never writes to a system directory unless
-`XDG_DATA_HOME`, `XDG_CONFIG_HOME`, or `HOME` already points there. Bash and fish load the
-documented locations automatically; zsh and PowerShell may need the profile/fpath line printed by
-the command.
+`--install` writes a per-user completion file. It stages a sibling temporary file, flushes it to
+disk, and atomically renames it over the destination, so an interrupted install never leaves a
+truncated script. It never writes to a system directory unless `XDG_DATA_HOME`, `XDG_CONFIG_HOME`,
+or `HOME` already points there. Bash and fish load the documented locations automatically; zsh and
+PowerShell may need the profile/fpath line printed by the command.
 
 | Shell | User path |
 |---|---|
@@ -48,7 +49,8 @@ The generated script contains no command names. By default it asks the program f
 catalog on every completion request, so static and runtime commands never require regenerating the
 script. An application whose catalog is fixed by its build and declared inputs can install a
 [cached completion frontend](completion-cache.md) for every shell; `--cache PATH` bakes the
-snapshot path into the script and `--install` reports a frontend that is not on `PATH`.
+snapshot path into the script (absolute, without control characters or Unicode smart quotes), and
+`--install` reports a frontend that is not on `PATH`.
 
 ## What is completed
 
@@ -128,13 +130,20 @@ Each candidate is `value<TAB>description`. The final line is `:<directive-bits>`
 file pattern after a tab and, after a second tab, the literal option head the shell must put in
 front of a directive-produced candidate (`-o`, `--output=`). Empty middle fields are significant:
 a missing pattern with a present insertion prefix is written as two consecutive tabs. A missing or
-invalid trailer means `Error`, and the shell does nothing rather than using a partial list. Only the
-last non-empty line is a trailer, so a candidate value beginning with `:` remains a candidate.
+invalid trailer means `Error`: the shell uses no partial list. PowerShell offers its own file
+fallback when a native completer returns nothing and cannot disable that fallback from inside the
+completer, so on PowerShell an error trailer can still be followed by PowerShell's file matches;
+the script never turns a malformed answer into candidates. Only the last non-empty line is a
+trailer, so a candidate value beginning with `:` remains a candidate. Control characters and
+Unicode line/paragraph separators (U+2028/U+2029) in candidate values, summaries, file patterns,
+and insertion prefixes are folded to spaces so a descriptor or provider cannot inject extra
+protocol lines.
 
 The completion command passes the user line after `--` so tokens such as `--json` remain input to
-the completion request. It exits zero when the line is unfinished or has no candidates; the trailer
-communicates completion status. `--json` is also supported for tests and GUI clients and uses the
-normal output envelope.
+the completion request. A line longer than 65,536 UTF-16 code units returns the error trailer
+(`:32`) immediately without loading the catalog or running providers. It exits zero when the line
+is unfinished or has no candidates; the trailer communicates completion status. `--json` is also
+supported for tests and GUI clients and uses the normal output envelope.
 
 ## Shell support
 
@@ -143,6 +152,6 @@ normal output envelope.
 | bash | Tested by executing the generated script in real bash 4.3+. macOS system bash 3.2 is not supported; install a current bash. |
 | zsh | Tested by executing the generated function in zsh; interactive ZLE behavior is reviewed manually. |
 | fish | Tested by executing the generated function in real fish 4.9+ through `complete -C`; interactive behavior is reviewed manually. |
-| PowerShell | Preview: syntax-checked in CI on Windows, not yet exercised against a live PowerShell completion session. Using it reports `RCL3005`. |
+| PowerShell | Tested by executing the generated script in PowerShell 7 with a real native completion request, covering quoting, directives, path completion, error trailers, frontend fallback, and cache paths. |
 
 See [completion-internals.md](completion-internals.md) for shell-specific implementation notes.

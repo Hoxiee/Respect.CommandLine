@@ -174,7 +174,7 @@ public sealed class CompletionService
             // ignores the token return. WaitAsync is the independent bound a shell keypress needs.
             var items = await task.WaitAsync(timeout, cancellationToken).ConfigureAwait(false);
 
-            return items.IsDefault ? [] : items;
+            return RemoveNulls(items);
         }
         catch (TimeoutException)
         {
@@ -194,5 +194,41 @@ public sealed class CompletionService
             // integration of every other value on the line.
             return null;
         }
+    }
+
+    private static ImmutableArray<CompletionItem> RemoveNulls(ImmutableArray<CompletionItem> items)
+    {
+        if (items.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+
+        var sawNull = false;
+
+        foreach (var item in items)
+        {
+            if (item is null)
+            {
+                sawNull = true;
+                break;
+            }
+        }
+
+        if (!sawNull)
+        {
+            return items;
+        }
+
+        var cleaned = ImmutableArray.CreateBuilder<CompletionItem>(items.Length);
+
+        foreach (var item in items)
+        {
+            if (item is not null)
+            {
+                cleaned.Add(item);
+            }
+        }
+
+        return cleaned.ToImmutable();
     }
 }
