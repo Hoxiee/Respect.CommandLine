@@ -31,6 +31,7 @@ override Respect.CommandLine.McpOptions.ToString() -> string!
 static Respect.CommandLine.McpApplicationExtensions.AddMcp(this Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.CommandLineApplication!
 static Respect.CommandLine.McpApplicationExtensions.AddMcp(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
 static Respect.CommandLine.McpCommands.Describe() -> Respect.CommandLine.CommandDescriptor!
+static Respect.CommandLine.McpCommands.ConfigId.get -> Respect.CommandLine.CommandId
 static Respect.CommandLine.McpCommands.DescribeId.get -> Respect.CommandLine.CommandId
 static Respect.CommandLine.McpCommands.GroupId.get -> Respect.CommandLine.CommandId
 static Respect.CommandLine.McpCommands.ServeId.get -> Respect.CommandLine.CommandId

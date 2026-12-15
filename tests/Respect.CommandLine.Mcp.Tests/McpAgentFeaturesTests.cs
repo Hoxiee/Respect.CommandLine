@@ -169,6 +169,40 @@ public sealed class McpAgentFeaturesTests
     }
 
     [Fact]
+    public async Task ConfigCommandPrintsClientShapesForStdioLaunch()
+    {
+        var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+            .Command("acme.greet", command => command.Summary("Greet."), context => 0)
+            .AddMcp()
+            .Build();
+
+        var vscode = await application.ExecuteAsync(
+            ["mcp", "config", "--client", "vscode", "--command", "/opt/acme", "--name", "custom"],
+            TestContext.Current.CancellationToken);
+        Assert.True(vscode.IsSuccess, vscode.Text);
+
+        var vscodeConfig = vscode.Envelope.Data!;
+        var vscodeServer = vscodeConfig["servers"]!["custom"]!;
+        Assert.Equal("stdio", (string?)vscodeServer["type"]);
+        Assert.Equal("/opt/acme", (string?)vscodeServer["command"]);
+        Assert.Equal(["mcp", "serve"], vscodeServer["args"]!.AsArray().Select(node => (string?)node));
+
+        var claude = await application.ExecuteAsync(
+            ["mcp", "config", "--command", "/opt/acme"],
+            TestContext.Current.CancellationToken);
+        Assert.True(claude.IsSuccess, claude.Text);
+
+        var claudeServer = claude.Envelope.Data!["mcpServers"]!["acme"]!;
+        Assert.Equal("/opt/acme", (string?)claudeServer["command"]);
+        Assert.Equal(["mcp", "serve"], claudeServer["args"]!.AsArray().Select(node => (string?)node));
+        Assert.Null(claude.Envelope.Data!["servers"]);
+
+        var descriptor = McpCommands.Describe();
+        Assert.Contains(descriptor.Subcommands, command => command.Id == McpCommands.ConfigId);
+        Assert.True(DescriptorValidator.Validate(descriptor).IsValid);
+    }
+
+    [Fact]
     public async Task ServeCommandExposesAndResolvesSecurityFlags()
     {
         var serve = McpCommands.Describe().Subcommands.Single(command => command.Name == "serve");

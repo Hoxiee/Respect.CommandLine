@@ -33,7 +33,9 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   `tools/call` `progressToken` updates to `notifications/progress` notifications. Mutable
   `CommandLineApplication` hosts advertise `tools.listChanged` and emit
   `notifications/tools/list_changed` on registry changes. `mcp serve` gained `--read-only`,
-  `--allow`, `--deny`, `--confirm`, and `--audit FILE` runtime security flags.
+  `--allow`, `--deny`, `--confirm`, and `--audit FILE` runtime security flags. `mcp config`
+  prints a client configuration snippet for Claude/Cursor (`mcpServers`) or VS Code (`servers`),
+  resolving the current executable or an explicit `--command` path.
 - **Built-in observability.** `RespectDiagnostics` exposes a `Respect.CommandLine`
   `ActivitySource` (`respect.command` span with command id/path/status/exit code tags) and `Meter`
   (`respect.command.executions` counter and `respect.command.duration` histogram), with no

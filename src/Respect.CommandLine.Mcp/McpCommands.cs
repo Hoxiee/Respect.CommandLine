@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 namespace Respect.CommandLine;
 
 /// <summary>
-/// The built-in <c>mcp</c> command group: <c>mcp serve</c> and <c>mcp describe</c>.
+/// The built-in <c>mcp</c> command group: <c>mcp serve</c>, <c>mcp describe</c>, and
+/// <c>mcp config</c>.
 /// </summary>
 public static class McpCommands
 {
@@ -19,8 +20,11 @@ public static class McpCommands
     /// <summary>Gets the identifier of the <c>mcp describe</c> command.</summary>
     public static CommandId DescribeId { get; } = new("respect.mcp.describe");
 
+    /// <summary>Gets the identifier of the <c>mcp config</c> command.</summary>
+    public static CommandId ConfigId { get; } = new("respect.mcp.config");
+
     /// <summary>Builds the <c>mcp</c> descriptor tree.</summary>
-    /// <returns>The descriptor, with <c>serve</c> and <c>describe</c> subcommands.</returns>
+    /// <returns>The descriptor, with <c>serve</c>, <c>describe</c>, and <c>config</c> subcommands.</returns>
     public static CommandDescriptor Describe()
     {
         var serve = new CommandDescriptor
@@ -60,9 +64,49 @@ public static class McpCommands
                 "Serves the same command declarations that drive parsing, help, completion, and " +
                 "--json output as MCP tools and resources, with structured result envelopes and " +
                 "diagnostics preserved end to end.",
-            Subcommands = [serve, describe],
+            Subcommands = [serve, describe, CreateConfigDescriptor()],
         };
     }
+
+    private static CommandDescriptor CreateConfigDescriptor() => new()
+    {
+        Id = ConfigId,
+        Name = "config",
+        Summary = "Print a client configuration snippet for connecting to this MCP server.",
+        Description =
+            "Prints a JSON client configuration for a stdio MCP client. The generated command " +
+            "points at this executable and passes `mcp serve`. Use --client vscode for VS Code's " +
+            "servers shape; claude, cursor, and generic use mcpServers.",
+        Options =
+        [
+            new OptionDescriptor
+            {
+                Name = "client",
+                ValueType = ValueTypeRef.String,
+                Arity = Arity.ExactlyOne,
+                AllowedValues = ["claude", "cursor", "vscode", "generic"],
+                DefaultValue = "claude",
+                ValueName = "CLIENT",
+                Summary = "Client configuration shape: claude, cursor, vscode, or generic.",
+            },
+            new OptionDescriptor
+            {
+                Name = "name",
+                ValueType = ValueTypeRef.String,
+                Arity = Arity.ExactlyOne,
+                ValueName = "NAME",
+                Summary = "Server key in the generated configuration; defaults to the application name.",
+            },
+            new OptionDescriptor
+            {
+                Name = "command",
+                ValueType = ValueTypeRef.String,
+                Arity = Arity.ExactlyOne,
+                ValueName = "PATH",
+                Summary = "Override the executable path written to the configuration.",
+            },
+        ],
+    };
 }
 
 internal sealed class McpServeHandler(IMcpHost host, McpOptions options) : ICommandHandler

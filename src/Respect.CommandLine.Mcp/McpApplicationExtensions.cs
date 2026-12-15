@@ -31,6 +31,7 @@ public static class McpApplicationExtensions
         builder.Command(McpCommands.Describe());
         builder.Handler(McpCommands.ServeId, new McpServeHandler(host, resolved));
         builder.Handler(McpCommands.DescribeId, new McpDescribeHandler(host, resolved));
+        builder.Handler(McpCommands.ConfigId, new McpConfigHandler(host));
         builder.OnBuilt(host.Bind);
 
         return builder;
@@ -66,6 +67,7 @@ public static class McpApplicationExtensions
 
         application.Handlers.Add(McpCommands.ServeId, new McpServeHandler(host, resolved));
         application.Handlers.Add(McpCommands.DescribeId, new McpDescribeHandler(host, resolved));
+        application.Handlers.Add(McpCommands.ConfigId, new McpConfigHandler(host));
 
         return application;
     }

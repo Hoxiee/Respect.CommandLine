@@ -180,6 +180,31 @@ context.Progress?.Report(1, 3, "compiling");
 reporter is not created and no notification is sent. Ordinary CLI runs leave `Progress` null, so
 handlers treat progress as optional and never depend on it for correctness.
 
+### Client configuration
+
+`acme mcp config` prints a copy-paste stdio client snippet for this executable:
+
+```sh
+acme mcp config --client claude
+```
+
+```json
+{
+  "mcpServers": {
+    "acme": {
+      "command": "/usr/local/bin/acme",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+`--client vscode` uses VS Code's `servers` shape with `"type": "stdio"`; `claude`, `cursor`, and
+`generic` use `mcpServers`. `--name NAME` changes the server key (defaults to the application
+name), and `--command PATH` overrides the executable path (useful for containers or wrapper
+scripts). When invoked through the .NET host, the generated command and arguments include the
+entry assembly before `mcp serve`.
+
 ### Dynamic catalogs
 
 For a mutable `CommandLineApplication`, the server advertises `capabilities.tools.listChanged:

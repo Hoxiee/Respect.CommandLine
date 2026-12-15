@@ -170,6 +170,7 @@ jobs:
           "$typed" greet --help | grep -q 'Greet someone.'
           "$typed" mcp describe | grep -q '"name": *"sample.greet"'
           "$typed" mcp describe | grep -q '"message"'
+          "$typed" mcp config --command "$typed" | grep -q '"mcpServers"'
           discover="$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}' | "$typed" mcp serve)"
           printf '%s' "$discover" | grep -q '"supportedVersions"'
 
