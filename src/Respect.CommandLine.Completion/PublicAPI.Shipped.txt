@@ -81,6 +81,8 @@ override Respect.CommandLine.CompletionResult.GetHashCode() -> int
 override Respect.CommandLine.CompletionResult.ToString() -> string!
 static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null, int? maxItems = null) -> Respect.CommandLine.CommandLineApplication!
 static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.CommandLineApplication! application, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers, System.TimeSpan? providerTimeout) -> Respect.CommandLine.CommandLineApplication!
+static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers = null, System.TimeSpan? providerTimeout = null, int? maxItems = null) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+static Respect.CommandLine.CompletionApplicationExtensions.AddCompletion(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, System.Collections.Generic.IEnumerable<Respect.CommandLine.ICompletionProvider!>? providers, System.TimeSpan? providerTimeout) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
 static Respect.CommandLine.CompletionCommands.CompleteId.get -> Respect.CommandLine.CommandId
 static Respect.CommandLine.CompletionCommands.Describe(string! program) -> Respect.CommandLine.CommandDescriptor!
 static Respect.CommandLine.CompletionCommands.GroupId.get -> Respect.CommandLine.CommandId
@@ -111,4 +113,5 @@ static Respect.CommandLine.CompletionScripts.ShellNames.get -> System.Collection
 static Respect.CommandLine.CompletionSnapshot.Invalidate(string! path) -> bool
 static Respect.CommandLine.CompletionSnapshot.TryComplete(string! path, string? application, string! line, out string? response) -> bool
 static Respect.CommandLine.CompletionSnapshot.TryWriteAsync(Respect.CommandLine.CommandLineApplication! application, string! path, Respect.CommandLine.CompletionSnapshotInputs? inputs = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+static Respect.CommandLine.CompletionSnapshot.TryWriteCatalogAsync(Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.CommandCatalog! catalog, string! path, Respect.CommandLine.CompletionSnapshotInputs? inputs, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
 static readonly Respect.CommandLine.CompletionService.DefaultProviderTimeout -> System.TimeSpan

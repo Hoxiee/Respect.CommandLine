@@ -1,9 +1,8 @@
 # Versioning
 
-The current release is `0.1.0`, the first non-preview release. All packages ship in lockstep and
-the public API may still change before 1.0; a breaking change requires a minor release and a
-changelog entry. Previously released overloads are kept, not removed, so a compiled host keeps
-loading when the packages are updated.
+The current release is `0.2.0`. All packages ship in lockstep and the public API may still change
+before 1.0; a breaking change requires a minor release and a changelog entry. Previously released
+overloads are kept, not removed, so a compiled host keeps loading when the packages are updated.
 
 Respect has four compatibility contracts:
 

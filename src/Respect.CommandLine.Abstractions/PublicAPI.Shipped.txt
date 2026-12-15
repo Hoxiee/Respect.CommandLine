@@ -4,8 +4,10 @@ Respect.CommandLine.ArgumentBuilder.AllowedValues(params string![]! values) -> R
 Respect.CommandLine.ArgumentBuilder.Build() -> Respect.CommandLine.ArgumentDescriptor!
 Respect.CommandLine.ArgumentBuilder.CompletesDirectories() -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.CompletesFiles(string? filePattern = null) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.CompletesWith(string! providerName) -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.Completion(Respect.CommandLine.CompletionHint! completion) -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.Default(string! defaultValue) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Default<T>(T value) -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.Description(string! description) -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.Many(int minimum = 1, int maximum = 2147483647) -> Respect.CommandLine.ArgumentBuilder!
 Respect.CommandLine.ArgumentBuilder.OfType(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.ArgumentBuilder!
@@ -58,6 +60,7 @@ Respect.CommandLine.ArityJsonConverter
 Respect.CommandLine.ArityJsonConverter.ArityJsonConverter() -> void
 Respect.CommandLine.CommandBuilder
 Respect.CommandLine.CommandBuilder.Alias(params string![]! aliases) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.AllowUnmatchedTokens() -> Respect.CommandLine.CommandBuilder!
 Respect.CommandLine.CommandBuilder.Argument(string! name, System.Action<Respect.CommandLine.ArgumentBuilder!>? configure = null) -> Respect.CommandLine.CommandBuilder!
 Respect.CommandLine.CommandBuilder.Arguments(params Respect.CommandLine.ArgumentDescriptor![]! arguments) -> Respect.CommandLine.CommandBuilder!
 Respect.CommandLine.CommandBuilder.Build() -> Respect.CommandLine.CommandDescriptor!
@@ -82,6 +85,7 @@ Respect.CommandLine.CommandContext
 Respect.CommandLine.CommandContext.CommandContext() -> void
 Respect.CommandLine.CommandContext.CommandPath.get -> System.Collections.Immutable.ImmutableArray<string!>
 Respect.CommandLine.CommandContext.CommandPath.init -> void
+Respect.CommandLine.CommandContext.DescribeValues() -> System.Text.Json.Nodes.JsonNode!
 Respect.CommandLine.CommandContext.Descriptor.get -> Respect.CommandLine.CommandDescriptor!
 Respect.CommandLine.CommandContext.Descriptor.init -> void
 Respect.CommandLine.CommandContext.Output.get -> Respect.CommandLine.IOutput!
@@ -112,6 +116,8 @@ Respect.CommandLine.CommandDescriptor
 Respect.CommandLine.CommandDescriptor.<Clone>$() -> Respect.CommandLine.CommandDescriptor!
 Respect.CommandLine.CommandDescriptor.Aliases.get -> System.Collections.Immutable.ImmutableArray<string!>
 Respect.CommandLine.CommandDescriptor.Aliases.init -> void
+Respect.CommandLine.CommandDescriptor.AllowUnmatchedTokens.get -> bool
+Respect.CommandLine.CommandDescriptor.AllowUnmatchedTokens.init -> void
 Respect.CommandLine.CommandDescriptor.Arguments.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ArgumentDescriptor!>
 Respect.CommandLine.CommandDescriptor.Arguments.init -> void
 Respect.CommandLine.CommandDescriptor.CommandDescriptor() -> void
@@ -162,6 +168,23 @@ Respect.CommandLine.CommandResult.Equals(Respect.CommandLine.CommandResult? othe
 Respect.CommandLine.CommandResult.ExitCode.get -> int
 Respect.CommandLine.CommandResult.ExitCode.init -> void
 Respect.CommandLine.CommandResult.IsSuccess.get -> bool
+Respect.CommandLine.CommandValidationContext
+Respect.CommandLine.CommandValidationContext.AddDiagnostic(Respect.CommandLine.Diagnostic! diagnostic) -> void
+Respect.CommandLine.CommandValidationContext.AddError(string! message, string? target = null) -> void
+Respect.CommandLine.CommandValidationContext.AddWarning(string! message, string? target = null) -> void
+Respect.CommandLine.CommandValidationContext.CommandPath.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandValidationContext.CommandPath.init -> void
+Respect.CommandLine.CommandValidationContext.CommandValidationContext() -> void
+Respect.CommandLine.CommandValidationContext.Descriptor.get -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.CommandValidationContext.Descriptor.init -> void
+Respect.CommandLine.CommandValidationContext.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.CommandValidationContext.HasErrors.get -> bool
+Respect.CommandLine.CommandValidationContext.RawArguments.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CommandValidationContext.RawArguments.init -> void
+Respect.CommandLine.CommandValidationContext.Services.get -> System.IServiceProvider?
+Respect.CommandLine.CommandValidationContext.Services.init -> void
+Respect.CommandLine.CommandValidationContext.Values.get -> Respect.CommandLine.IParsedValues!
+Respect.CommandLine.CommandValidationContext.Values.init -> void
 Respect.CommandLine.CommandVisibility
 Respect.CommandLine.CommandVisibility.Deprecated = 2 -> Respect.CommandLine.CommandVisibility
 Respect.CommandLine.CommandVisibility.Hidden = 1 -> Respect.CommandLine.CommandVisibility
@@ -174,10 +197,14 @@ Respect.CommandLine.CompletionContext.CommandPath.get -> System.Collections.Immu
 Respect.CommandLine.CompletionContext.CommandPath.init -> void
 Respect.CommandLine.CompletionContext.CompletionContext() -> void
 Respect.CommandLine.CompletionContext.Equals(Respect.CommandLine.CompletionContext? other) -> bool
+Respect.CommandLine.CompletionContext.GetArgument(string! name) -> Respect.CommandLine.CompletionValue?
+Respect.CommandLine.CompletionContext.GetOption(string! name) -> Respect.CommandLine.CompletionValue?
 Respect.CommandLine.CompletionContext.OptionName.get -> string?
 Respect.CommandLine.CompletionContext.OptionName.init -> void
 Respect.CommandLine.CompletionContext.Provider.get -> string!
 Respect.CommandLine.CompletionContext.Provider.init -> void
+Respect.CommandLine.CompletionContext.Values.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionValue!>
+Respect.CommandLine.CompletionContext.Values.init -> void
 Respect.CommandLine.CompletionContext.Word.get -> string!
 Respect.CommandLine.CompletionContext.Word.init -> void
 Respect.CommandLine.CompletionHint
@@ -213,6 +240,19 @@ Respect.CommandLine.CompletionKind.Directory = 3 -> Respect.CommandLine.Completi
 Respect.CommandLine.CompletionKind.File = 2 -> Respect.CommandLine.CompletionKind
 Respect.CommandLine.CompletionKind.None = 0 -> Respect.CommandLine.CompletionKind
 Respect.CommandLine.CompletionKind.Values = 1 -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.CompletionValue
+Respect.CommandLine.CompletionValue.<Clone>$() -> Respect.CommandLine.CompletionValue!
+Respect.CommandLine.CompletionValue.CompletionValue() -> void
+Respect.CommandLine.CompletionValue.Equals(Respect.CommandLine.CompletionValue? other) -> bool
+Respect.CommandLine.CompletionValue.IsOption.get -> bool
+Respect.CommandLine.CompletionValue.IsOption.init -> void
+Respect.CommandLine.CompletionValue.Name.get -> string!
+Respect.CommandLine.CompletionValue.Name.init -> void
+Respect.CommandLine.CompletionValue.Negated.get -> bool
+Respect.CommandLine.CompletionValue.Negated.init -> void
+Respect.CommandLine.CompletionValue.Value.get -> string?
+Respect.CommandLine.CompletionValue.Values.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.CompletionValue.Values.init -> void
 Respect.CommandLine.ContractVersion
 Respect.CommandLine.DescriptorValidationResult
 Respect.CommandLine.DescriptorValidationResult.<Clone>$() -> Respect.CommandLine.DescriptorValidationResult!
@@ -264,6 +304,8 @@ Respect.CommandLine.ICommandInvoker.InvokeAsync(Respect.CommandLine.CommandConte
 Respect.CommandLine.ICommandProvider
 Respect.CommandLine.ICommandProvider.GetCommandsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandContribution!>!>
 Respect.CommandLine.ICommandProvider.SourceId.get -> string!
+Respect.CommandLine.ICommandValidator
+Respect.CommandLine.ICommandValidator.ValidateAsync(Respect.CommandLine.CommandValidationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
 Respect.CommandLine.ICompletionProvider
 Respect.CommandLine.ICompletionProvider.GetItemsAsync(Respect.CommandLine.CompletionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>>
 Respect.CommandLine.ICompletionProvider.Name.get -> string!
@@ -305,15 +347,18 @@ Respect.CommandLine.OptionBuilder.AllowedValues(params string![]! values) -> Res
 Respect.CommandLine.OptionBuilder.Build() -> Respect.CommandLine.OptionDescriptor!
 Respect.CommandLine.OptionBuilder.CompletesDirectories() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.CompletesFiles(string? filePattern = null) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.CompletesWith(string! providerName) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Completion(Respect.CommandLine.CompletionHint! completion) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.ConflictsWith(params string![]! optionNames) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Default(string! defaultValue) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Default<T>(T value) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.DependsOn(params string![]! optionNames) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Description(string! description) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.FromEnvironment(string! variableName) -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Hidden() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Negatable() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.OfType(Respect.CommandLine.ValueTypeRef valueType) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Recursive() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Repeatable() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Required() -> Respect.CommandLine.OptionBuilder!
 Respect.CommandLine.OptionBuilder.Short(char shortName) -> Respect.CommandLine.OptionBuilder!
@@ -353,6 +398,8 @@ Respect.CommandLine.OptionDescriptor.Hidden.init -> void
 Respect.CommandLine.OptionDescriptor.Name.get -> string!
 Respect.CommandLine.OptionDescriptor.Name.init -> void
 Respect.CommandLine.OptionDescriptor.OptionDescriptor() -> void
+Respect.CommandLine.OptionDescriptor.Recursive.get -> bool
+Respect.CommandLine.OptionDescriptor.Recursive.init -> void
 Respect.CommandLine.OptionDescriptor.Repeatable.get -> bool
 Respect.CommandLine.OptionDescriptor.Repeatable.init -> void
 Respect.CommandLine.OptionDescriptor.Required.get -> bool
@@ -369,6 +416,9 @@ Respect.CommandLine.OptionDescriptor.ValueName.get -> string?
 Respect.CommandLine.OptionDescriptor.ValueName.init -> void
 Respect.CommandLine.OptionDescriptor.ValueType.get -> Respect.CommandLine.ValueTypeRef
 Respect.CommandLine.OptionDescriptor.ValueType.init -> void
+Respect.CommandLine.PluginContractAttribute
+Respect.CommandLine.PluginContractAttribute.PluginContractAttribute(int version) -> void
+Respect.CommandLine.PluginContractAttribute.Version.get -> int
 Respect.CommandLine.ValueConversionContext
 Respect.CommandLine.ValueConversionContext.<Clone>$() -> Respect.CommandLine.ValueConversionContext!
 Respect.CommandLine.ValueConversionContext.AllowedValues.get -> System.Collections.Immutable.ImmutableArray<string!>
@@ -401,44 +451,63 @@ const Respect.CommandLine.ContractVersion.MinimumSupported = 1 -> int
 const Respect.CommandLine.DiagnosticCodes.AmbiguousOption = "RCL1003" -> string!
 const Respect.CommandLine.DiagnosticCodes.Cancelled = "RCL3003" -> string!
 const Respect.CommandLine.DiagnosticCodes.CommandNameConflict = "RCL2003" -> string!
+const Respect.CommandLine.DiagnosticCodes.CommandTreeTooLarge = "RCL2008" -> string!
 const Respect.CommandLine.DiagnosticCodes.ConflictingOptions = "RCL1009" -> string!
 const Respect.CommandLine.DiagnosticCodes.Deprecated = "RCL3004" -> string!
 const Respect.CommandLine.DiagnosticCodes.DuplicateCommandId = "RCL2002" -> string!
 const Respect.CommandLine.DiagnosticCodes.HandlerFailed = "RCL3002" -> string!
 const Respect.CommandLine.DiagnosticCodes.InvalidDescriptor = "RCL2001" -> string!
 const Respect.CommandLine.DiagnosticCodes.InvalidValue = "RCL1006" -> string!
+const Respect.CommandLine.DiagnosticCodes.MalformedCommandLine = "RCL1018" -> string!
 const Respect.CommandLine.DiagnosticCodes.MissingOptionValue = "RCL1005" -> string!
 const Respect.CommandLine.DiagnosticCodes.MissingRequiredArgument = "RCL1008" -> string!
 const Respect.CommandLine.DiagnosticCodes.MissingRequiredOption = "RCL1004" -> string!
 const Respect.CommandLine.DiagnosticCodes.MissingSubcommand = "RCL1013" -> string!
 const Respect.CommandLine.DiagnosticCodes.NoHandler = "RCL3001" -> string!
 const Respect.CommandLine.DiagnosticCodes.Preview = "RCL3005" -> string!
+const Respect.CommandLine.DiagnosticCodes.ProviderFailed = "RCL2007" -> string!
 const Respect.CommandLine.DiagnosticCodes.RepeatedOption = "RCL1011" -> string!
+const Respect.CommandLine.DiagnosticCodes.ResponseFileFailed = "RCL1016" -> string!
+const Respect.CommandLine.DiagnosticCodes.ResponseFileNotFound = "RCL1015" -> string!
 const Respect.CommandLine.DiagnosticCodes.ShadowedGlobalOption = "RCL2006" -> string!
 const Respect.CommandLine.DiagnosticCodes.TooManyArguments = "RCL1007" -> string!
+const Respect.CommandLine.DiagnosticCodes.TransportFailed = "RCL3006" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnexpectedOptionValue = "RCL1012" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnknownCommand = "RCL1001" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnknownOption = "RCL1002" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnknownParentPath = "RCL2005" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnknownValueType = "RCL2004" -> string!
 const Respect.CommandLine.DiagnosticCodes.UnsatisfiedDependency = "RCL1010" -> string!
+const Respect.CommandLine.DiagnosticCodes.ValidationFailed = "RCL1017" -> string!
+const Respect.CommandLine.DiagnosticCodes.ValueSourceFailed = "RCL1014" -> string!
 const Respect.CommandLine.ExitCodes.Cancelled = 130 -> int
+const Respect.CommandLine.ExitCodes.ConfigurationError = 78 -> int
 const Respect.CommandLine.ExitCodes.Failure = 1 -> int
 const Respect.CommandLine.ExitCodes.Success = 0 -> int
 const Respect.CommandLine.ExitCodes.UsageError = 2 -> int
 const Respect.CommandLine.InvocationTargets.InProcess = "inproc" -> string!
 const Respect.CommandLine.ValueTypeNames.Boolean = "bool" -> string!
+const Respect.CommandLine.ValueTypeNames.Byte = "byte" -> string!
+const Respect.CommandLine.ValueTypeNames.Char = "char" -> string!
 const Respect.CommandLine.ValueTypeNames.DateOnly = "dateonly" -> string!
 const Respect.CommandLine.ValueTypeNames.DateTimeOffset = "datetime" -> string!
 const Respect.CommandLine.ValueTypeNames.Decimal = "decimal" -> string!
 const Respect.CommandLine.ValueTypeNames.Double = "double" -> string!
 const Respect.CommandLine.ValueTypeNames.Guid = "guid" -> string!
+const Respect.CommandLine.ValueTypeNames.Int16 = "short" -> string!
 const Respect.CommandLine.ValueTypeNames.Int32 = "int" -> string!
 const Respect.CommandLine.ValueTypeNames.Int64 = "long" -> string!
 const Respect.CommandLine.ValueTypeNames.Path = "path" -> string!
+const Respect.CommandLine.ValueTypeNames.SByte = "sbyte" -> string!
+const Respect.CommandLine.ValueTypeNames.Single = "float" -> string!
 const Respect.CommandLine.ValueTypeNames.String = "string" -> string!
+const Respect.CommandLine.ValueTypeNames.TimeOnly = "timeonly" -> string!
 const Respect.CommandLine.ValueTypeNames.TimeSpan = "timespan" -> string!
+const Respect.CommandLine.ValueTypeNames.UInt16 = "ushort" -> string!
+const Respect.CommandLine.ValueTypeNames.UInt32 = "uint" -> string!
+const Respect.CommandLine.ValueTypeNames.UInt64 = "ulong" -> string!
 const Respect.CommandLine.ValueTypeNames.Uri = "uri" -> string!
+const Respect.CommandLine.ValueTypeNames.Version = "version" -> string!
 override Respect.CommandLine.ArgumentDescriptor.Equals(object? obj) -> bool
 override Respect.CommandLine.ArgumentDescriptor.GetHashCode() -> int
 override Respect.CommandLine.ArgumentDescriptor.ToString() -> string!
@@ -470,6 +539,9 @@ override Respect.CommandLine.CompletionHint.ToString() -> string!
 override Respect.CommandLine.CompletionItem.Equals(object? obj) -> bool
 override Respect.CommandLine.CompletionItem.GetHashCode() -> int
 override Respect.CommandLine.CompletionItem.ToString() -> string!
+override Respect.CommandLine.CompletionValue.Equals(object? obj) -> bool
+override Respect.CommandLine.CompletionValue.GetHashCode() -> int
+override Respect.CommandLine.CompletionValue.ToString() -> string!
 override Respect.CommandLine.DescriptorValidationResult.Equals(object? obj) -> bool
 override Respect.CommandLine.DescriptorValidationResult.GetHashCode() -> int
 override Respect.CommandLine.DescriptorValidationResult.ToString() -> string!
@@ -513,6 +585,9 @@ static Respect.CommandLine.CommandDescriptor.operator ==(Respect.CommandLine.Com
 static Respect.CommandLine.CommandId.TryCreate(string? value, out Respect.CommandLine.CommandId id, out string? error) -> bool
 static Respect.CommandLine.CommandId.operator !=(Respect.CommandLine.CommandId left, Respect.CommandLine.CommandId right) -> bool
 static Respect.CommandLine.CommandId.operator ==(Respect.CommandLine.CommandId left, Respect.CommandLine.CommandId right) -> bool
+static Respect.CommandLine.CommandModelJson.CompletionContextTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CompletionContext!>!
+static Respect.CommandLine.CommandModelJson.CompletionItemListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CompletionItem!>>!
+static Respect.CommandLine.CommandModelJson.ContributionTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CommandContribution!>!
 static Respect.CommandLine.CommandModelJson.CreateOptions(bool writeIndented) -> System.Text.Json.JsonSerializerOptions!
 static Respect.CommandLine.CommandModelJson.DescriptorListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CommandDescriptor!>>!
 static Respect.CommandLine.CommandModelJson.DescriptorTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.CommandDescriptor!>!
@@ -534,6 +609,8 @@ static Respect.CommandLine.CompletionHint.operator ==(Respect.CommandLine.Comple
 static Respect.CommandLine.CompletionItem.For(string! value, string? summary = null, Respect.CommandLine.CompletionItemKind kind = Respect.CommandLine.CompletionItemKind.Value) -> Respect.CommandLine.CompletionItem!
 static Respect.CommandLine.CompletionItem.operator !=(Respect.CommandLine.CompletionItem? left, Respect.CommandLine.CompletionItem? right) -> bool
 static Respect.CommandLine.CompletionItem.operator ==(Respect.CommandLine.CompletionItem? left, Respect.CommandLine.CompletionItem? right) -> bool
+static Respect.CommandLine.CompletionValue.operator !=(Respect.CommandLine.CompletionValue? left, Respect.CommandLine.CompletionValue? right) -> bool
+static Respect.CommandLine.CompletionValue.operator ==(Respect.CommandLine.CompletionValue? left, Respect.CommandLine.CompletionValue? right) -> bool
 static Respect.CommandLine.ContractVersion.IsSupported(int version) -> bool
 static Respect.CommandLine.DescriptorValidationResult.Valid.get -> Respect.CommandLine.DescriptorValidationResult!
 static Respect.CommandLine.DescriptorValidationResult.operator !=(Respect.CommandLine.DescriptorValidationResult? left, Respect.CommandLine.DescriptorValidationResult? right) -> bool
@@ -555,17 +632,27 @@ static Respect.CommandLine.OptionDescriptor.operator ==(Respect.CommandLine.Opti
 static Respect.CommandLine.ValueConversionContext.operator !=(Respect.CommandLine.ValueConversionContext? left, Respect.CommandLine.ValueConversionContext? right) -> bool
 static Respect.CommandLine.ValueConversionContext.operator ==(Respect.CommandLine.ValueConversionContext? left, Respect.CommandLine.ValueConversionContext? right) -> bool
 static Respect.CommandLine.ValueTypeRef.Boolean.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Byte.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Char.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.DateOnly.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.DateTimeOffset.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Decimal.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Double.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Guid.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Int16.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Int32.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Int64.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Path.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.SByte.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Single.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.String.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.TimeOnly.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.TimeSpan.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.UInt16.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.UInt32.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.UInt64.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.Uri.get -> Respect.CommandLine.ValueTypeRef
+static Respect.CommandLine.ValueTypeRef.Version.get -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.implicit operator Respect.CommandLine.ValueTypeRef(string! name) -> Respect.CommandLine.ValueTypeRef
 static Respect.CommandLine.ValueTypeRef.operator !=(Respect.CommandLine.ValueTypeRef left, Respect.CommandLine.ValueTypeRef right) -> bool
 static Respect.CommandLine.ValueTypeRef.operator ==(Respect.CommandLine.ValueTypeRef left, Respect.CommandLine.ValueTypeRef right) -> bool

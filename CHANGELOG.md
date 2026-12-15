@@ -3,7 +3,7 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## Unreleased
+## 0.2.0 - 2026-12-15
 
 ### Added
 

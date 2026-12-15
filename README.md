@@ -302,7 +302,7 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 
 ## Project status
 
-`0.1.0` is the first non-preview release. The engine is covered by unit, conformance, completion,
+`0.2.0` is the current release. The engine is covered by unit, conformance, completion,
 integration, and Native AOT build tests. The public API may still change before 1.0; breaking
 changes require a minor release and a changelog entry.
 

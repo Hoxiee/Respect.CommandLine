@@ -1,1 +1,30 @@
 #nullable enable
+Respect.CommandLine.CommandWorker
+Respect.CommandLine.CommandWorker.CommandWorker(System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandDescriptor!>! commands, Respect.CommandLine.ICommandHandlerResolver! handlers, System.IServiceProvider? services = null) -> void
+Respect.CommandLine.CommandWorker.RunAsync() -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.CommandWorker.RunAsync(System.IO.Stream! input, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.ProcessCommandProvider
+Respect.CommandLine.ProcessCommandProvider.GetCommandsAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<Respect.CommandLine.CommandContribution!>!>
+Respect.CommandLine.ProcessCommandProvider.ProcessCommandProvider(string! sourceId, string! targetName, System.Diagnostics.ProcessStartInfo! startInfo) -> void
+Respect.CommandLine.ProcessCommandProvider.SourceId.get -> string!
+Respect.CommandLine.ProcessCommandProvider.Target.get -> string!
+Respect.CommandLine.ProcessCommandProvider.Timeout.get -> System.TimeSpan?
+Respect.CommandLine.ProcessCommandProvider.Timeout.init -> void
+Respect.CommandLine.ProcessHost
+Respect.CommandLine.ProcessHostCallHandler
+Respect.CommandLine.ProcessInvocationTargets
+Respect.CommandLine.ProcessInvoker
+Respect.CommandLine.ProcessInvoker.CanInvoke(Respect.CommandLine.CommandId commandId, string! invocationTarget) -> bool
+Respect.CommandLine.ProcessInvoker.HostCallHandler.get -> Respect.CommandLine.ProcessHostCallHandler?
+Respect.CommandLine.ProcessInvoker.HostCallHandler.init -> void
+Respect.CommandLine.ProcessInvoker.InvokeAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.ProcessInvoker.ProcessInvoker(string! targetName, System.Diagnostics.ProcessStartInfo! startInfo) -> void
+Respect.CommandLine.ProcessInvoker.Target.get -> string!
+Respect.CommandLine.ProcessInvoker.Timeout.get -> System.TimeSpan?
+Respect.CommandLine.ProcessInvoker.Timeout.init -> void
+const Respect.CommandLine.ProcessInvocationTargets.Prefix = "process:" -> string!
+static Respect.CommandLine.ProcessHost.CallAsync(string! method, System.Text.Json.Nodes.JsonNode? payload = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Json.Nodes.JsonNode?>
+static Respect.CommandLine.ProcessHost.IsAvailable.get -> bool
+static Respect.CommandLine.ProcessInvocationTargets.For(string! name) -> string!
+static Respect.CommandLine.ProcessInvocationTargets.IsProcessTarget(string? invocationTarget) -> bool
+virtual Respect.CommandLine.ProcessHostCallHandler.Invoke(string! method, System.Text.Json.Nodes.JsonNode? payload, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<System.Text.Json.Nodes.JsonNode?>

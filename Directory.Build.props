@@ -15,11 +15,11 @@
     ship in lockstep for 0.x; once 1.0 lands they diverge (see docs/versioning.md).
   -->
   <PropertyGroup>
-    <VersionPrefix>0.1.0</VersionPrefix>
+    <VersionPrefix>0.2.0</VersionPrefix>
 
     <!--
-      0.1.0 is the first non-preview release. A build that needs a pre-release label passes
-      -p:VersionSuffix=preview.2 rather than editing this.
+      A build that needs a pre-release label passes
+      -p:VersionSuffix=preview.1 rather than editing this.
     -->
   </PropertyGroup>
 
