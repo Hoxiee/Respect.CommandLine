@@ -93,6 +93,8 @@ public sealed class McpServer
 {
     private readonly IMcpHost _host;
     private readonly McpOptions _options;
+    private readonly McpSecurityPolicy _security;
+    private readonly McpConfirmationState _confirmationState = new();
     private readonly object _projectionGate = new();
     private CommandCatalog? _projectionCatalog;
     private McpCatalogProjection? _projection;
@@ -112,6 +114,7 @@ public sealed class McpServer
 
         _host = host;
         _options = options;
+        _security = new McpSecurityPolicy(options.Security ?? new McpSecurityOptions());
     }
 
     /// <summary>Creates a server over a mutable application and its current command registry.</summary>
@@ -200,6 +203,10 @@ public sealed class McpServer
 
     internal McpOptions Options => _options;
 
+    internal McpSecurityPolicy Security => _security;
+
+    internal McpConfirmationState ConfirmationState => _confirmationState;
+
     internal McpServerIdentity Identity
     {
         get
@@ -228,7 +235,7 @@ public sealed class McpServer
                 return _projection;
             }
 
-            var projection = McpCatalogProjection.Build(catalog, application, _options);
+            var projection = McpCatalogProjection.Build(catalog, application, _options, _security);
             _projectionCatalog = catalog;
             _projection = projection;
             return projection;

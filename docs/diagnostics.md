@@ -48,6 +48,11 @@ print help from. Under `--json` the envelope is still well formed and carries th
 handler or a handler that threw is `1`, an interrupt is `130`. Two of the five are warnings about
 *how* a command ran rather than *whether* it did, and leave the exit code alone.
 
+**`RCL4xxx` — the MCP security layer refused a call.** These codes are emitted by the optional
+`Respect.CommandLine.Mcp` package before a handler runs: `RCL4001` policy denied, `RCL4002`
+confirmation unavailable, `RCL4003` confirmation declined/invalid, `RCL4004` confirmation
+expired/timed out, and `RCL4005` audit write failed. See [MCP server](mcp.md#security).
+
 Severity belongs to the emission, not to the code: several codes are emitted at more than one
 severity, and the table says which. `Hidden` is real and means recorded but never printed — it
 reaches the envelope and a host inspecting the run, and goes nowhere else.

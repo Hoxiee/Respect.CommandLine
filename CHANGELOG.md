@@ -22,6 +22,13 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   (`server/discover`, per-request `_meta`, `resultType`, caching fields) and legacy
   initialization-handshake revisions 2025-11-25, 2025-06-18, 2025-03-26, and 2024-11-05, with
   feature shapes gated per revision. See `docs/mcp.md`.
+- **MCP security layer.** `McpSecurityOptions` adds allowlist/denylist tool patterns, read-only
+  mode, destructive confirmation with host handlers or MCP client elicitation (legacy `elicitation/create`
+  and modern 2026-07-28 `InputRequiredResult` with signed single-use `requestState`), fail-closed
+  timeouts, redacted `McpAuditEvent` records, and the built-in `McpJsonLinesAuditSink`. Policies
+  apply to listings, resources, and calls; pre-execution audit failures refuse execution with
+  `RCL4005`, and policy/confirmation refusals use the `RCL4001`–`RCL4005` diagnostics. See
+  `docs/mcp.md#security`.
 - **Captured command execution.** `CommandLineApplication.ExecuteAsync` and
   `StaticCommandLineApplication.ExecuteAsync` run the ordinary pipeline in machine-readable mode
   on private writers and return a `CommandExecutionResult` containing the exit code, redacted

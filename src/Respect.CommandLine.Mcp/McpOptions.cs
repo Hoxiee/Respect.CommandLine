@@ -51,6 +51,9 @@ public sealed record McpOptions
     /// </summary>
     public Func<CatalogCommand, bool>? ToolFilter { get; init; }
 
+    /// <summary>Gets the security policy, confirmation, and audit configuration.</summary>
+    public McpSecurityOptions Security { get; init; } = new();
+
     /// <summary>
     /// Gets the largest accepted newline-delimited JSON-RPC request frame in bytes.
     /// </summary>

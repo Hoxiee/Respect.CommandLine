@@ -46,6 +46,9 @@ internal sealed class McpTool
 
     internal required bool ReadOnly { get; init; }
 
+    internal bool Destructive
+        => !ReadOnly && (Effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) != 0;
+
     internal JsonObject BuildAnnotations()
     {
         var annotations = new JsonObject
@@ -58,7 +61,7 @@ internal sealed class McpTool
             annotations["destructiveHint"] = false;
             annotations["idempotentHint"] = true;
         }
-        else if ((Effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) != 0)
+        else if (Destructive)
         {
             annotations["destructiveHint"] = true;
         }
@@ -72,6 +75,8 @@ internal sealed class McpTool
     }
 }
 
+internal sealed record McpDeniedTool(McpTool Tool, string Reason);
+
 /// <summary>
 /// A resolved view of one catalog snapshot as MCP tools.
 /// </summary>
@@ -81,11 +86,15 @@ internal sealed class McpCatalogProjection
         CommandCatalog catalog,
         ImmutableArray<McpTool> tools,
         ImmutableDictionary<string, McpTool> toolsByName,
+        ImmutableDictionary<string, McpDeniedTool> deniedToolsByName,
+        ImmutableDictionary<string, McpTool> toolsByCommandId,
         int maxSuggestions)
     {
         Catalog = catalog;
         Tools = tools;
         ToolsByName = toolsByName;
+        DeniedToolsByName = deniedToolsByName;
+        ToolsByCommandId = toolsByCommandId;
         MaxSuggestions = maxSuggestions;
     }
 
@@ -95,15 +104,26 @@ internal sealed class McpCatalogProjection
 
     internal ImmutableDictionary<string, McpTool> ToolsByName { get; }
 
+    internal ImmutableDictionary<string, McpDeniedTool> DeniedToolsByName { get; }
+
+    internal ImmutableDictionary<string, McpTool> ToolsByCommandId { get; }
+
     internal int MaxSuggestions { get; }
+
+    internal bool TryGetToolByCommandId(CommandId id, out McpTool? tool)
+        => ToolsByCommandId.TryGetValue(id.Value, out tool);
 
     internal static McpCatalogProjection Build(
         CommandCatalog catalog,
         ApplicationOptions applicationOptions,
-        McpOptions options)
+        McpOptions options,
+        McpSecurityPolicy security)
     {
         var tools = ImmutableArray.CreateBuilder<McpTool>();
         var byName = ImmutableDictionary.CreateBuilder<string, McpTool>(StringComparer.Ordinal);
+        var deniedByName = ImmutableDictionary.CreateBuilder<string, McpDeniedTool>(StringComparer.Ordinal);
+        var byCommandId = ImmutableDictionary.CreateBuilder<string, McpTool>(StringComparer.Ordinal);
+        var usedNames = new HashSet<string>(StringComparer.Ordinal);
         var maxSuggestions = Math.Max(0, applicationOptions.Parser.MaxSuggestions);
 
         foreach (var command in catalog.EnumerateAll())
@@ -113,11 +133,27 @@ internal sealed class McpCatalogProjection
                 continue;
             }
 
-            var tool = BuildTool(catalog, command, applicationOptions, options, byName);
+            var tool = BuildTool(catalog, command, applicationOptions, options, usedNames);
+            var access = security.Evaluate(tool);
+
+            if (!access.Allowed)
+            {
+                deniedByName[tool.Name] = new McpDeniedTool(tool, access.Reason ?? "Denied by security policy.");
+                continue;
+            }
+
             tools.Add(tool);
+            byName[tool.Name] = tool;
+            byCommandId[tool.Command.Id.Value] = tool;
         }
 
-        return new McpCatalogProjection(catalog, tools.ToImmutable(), byName.ToImmutable(), maxSuggestions);
+        return new McpCatalogProjection(
+            catalog,
+            tools.ToImmutable(),
+            byName.ToImmutable(),
+            deniedByName.ToImmutable(),
+            byCommandId.ToImmutable(),
+            maxSuggestions);
     }
 
     private static bool ShouldExpose(CatalogCommand command, McpOptions options)
@@ -157,7 +193,7 @@ internal sealed class McpCatalogProjection
         CatalogCommand command,
         ApplicationOptions applicationOptions,
         McpOptions options,
-        ImmutableDictionary<string, McpTool>.Builder byName)
+        HashSet<string> usedNames)
     {
         var descriptor = command.Descriptor;
         var arguments = descriptor.Arguments;
@@ -307,7 +343,7 @@ internal sealed class McpCatalogProjection
         var readOnly = descriptor.Execution == CommandExecutionMode.ReadOnly
             && (effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) == 0;
 
-        var name = MakeToolName(descriptor.Id, byName);
+        var name = MakeToolName(descriptor.Id, usedNames);
 
         var tool = new McpTool
         {
@@ -324,11 +360,11 @@ internal sealed class McpCatalogProjection
             ReadOnly = readOnly,
         };
 
-        byName.Add(name, tool);
+        usedNames.Add(name);
         return tool;
     }
 
-    private static string MakeToolName(CommandId id, ImmutableDictionary<string, McpTool>.Builder existing)
+    private static string MakeToolName(CommandId id, HashSet<string> existing)
     {
         var value = id.Value;
 
@@ -341,7 +377,7 @@ internal sealed class McpCatalogProjection
             value = value[..119] + "-" + hash;
         }
 
-        if (!existing.ContainsKey(value))
+        if (!existing.Contains(value))
         {
             return value;
         }
@@ -351,7 +387,7 @@ internal sealed class McpCatalogProjection
             var suffixText = "-" + suffix.ToString(CultureInfo.InvariantCulture);
             var trimmed = value[..Math.Min(value.Length, 128 - suffixText.Length)] + suffixText;
 
-            if (!existing.ContainsKey(trimmed))
+            if (!existing.Contains(trimmed))
             {
                 return trimmed;
             }

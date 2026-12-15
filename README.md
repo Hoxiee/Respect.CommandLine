@@ -49,6 +49,8 @@ apart:
 - **AI-agent native.** The optional MCP package projects the same catalog as a Model Context
   Protocol server over stdio — tools with generated JSON Schemas and annotations, resources with
   the command model, and the same structured result envelope and diagnostics that `--json` emits.
+  Its security layer adds allowlist/denylist filters, read-only mode, fail-closed destructive
+  confirmation through host handlers or MCP elicitation, and a redacted audit log.
 - **Deployment stays boring.** The packages target .NET 10, depend only on the BCL, and are
   trimming-safe and Native AOT compatible. There is no reflection on the command path.
 
@@ -191,7 +193,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Output | A versioned `--json` envelope (contract 2) with structured data and next-command hints, prose on standard error, and GNU exit codes. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, and an optional out-of-process transport. |
-| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, and `respect://` resources. |
+| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, and redacted JSON Lines audit logging. |
 | Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that

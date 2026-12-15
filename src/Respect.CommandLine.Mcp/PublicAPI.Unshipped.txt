@@ -38,3 +38,113 @@ static Respect.CommandLine.McpOptions.operator !=(Respect.CommandLine.McpOptions
 static Respect.CommandLine.McpOptions.operator ==(Respect.CommandLine.McpOptions? left, Respect.CommandLine.McpOptions? right) -> bool
 static Respect.CommandLine.McpServer.Create(Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.McpServer!
 static Respect.CommandLine.McpServer.Create(Respect.CommandLine.StaticCommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.McpServer!
+Respect.CommandLine.IMcpAuditSink
+Respect.CommandLine.IMcpAuditSink.WriteAsync(Respect.CommandLine.McpAuditEvent! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Respect.CommandLine.McpAuditEvent
+Respect.CommandLine.McpAuditEvent.<Clone>$() -> Respect.CommandLine.McpAuditEvent!
+Respect.CommandLine.McpAuditEvent.Arguments.get -> System.Text.Json.Nodes.JsonObject?
+Respect.CommandLine.McpAuditEvent.Arguments.init -> void
+Respect.CommandLine.McpAuditEvent.CommandId.get -> string?
+Respect.CommandLine.McpAuditEvent.CommandId.init -> void
+Respect.CommandLine.McpAuditEvent.DiagnosticCode.get -> string?
+Respect.CommandLine.McpAuditEvent.DiagnosticCode.init -> void
+Respect.CommandLine.McpAuditEvent.DurationMs.get -> long?
+Respect.CommandLine.McpAuditEvent.DurationMs.init -> void
+Respect.CommandLine.McpAuditEvent.Equals(Respect.CommandLine.McpAuditEvent? other) -> bool
+Respect.CommandLine.McpAuditEvent.ExitCode.get -> int?
+Respect.CommandLine.McpAuditEvent.ExitCode.init -> void
+Respect.CommandLine.McpAuditEvent.Kind.get -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEvent.Kind.init -> void
+Respect.CommandLine.McpAuditEvent.McpAuditEvent() -> void
+Respect.CommandLine.McpAuditEvent.Reason.get -> string?
+Respect.CommandLine.McpAuditEvent.Reason.init -> void
+Respect.CommandLine.McpAuditEvent.ResourceUri.get -> string?
+Respect.CommandLine.McpAuditEvent.ResourceUri.init -> void
+Respect.CommandLine.McpAuditEvent.Success.get -> bool?
+Respect.CommandLine.McpAuditEvent.Success.init -> void
+Respect.CommandLine.McpAuditEvent.Timestamp.get -> System.DateTimeOffset
+Respect.CommandLine.McpAuditEvent.Timestamp.init -> void
+Respect.CommandLine.McpAuditEvent.ToJson() -> System.Text.Json.Nodes.JsonObject!
+Respect.CommandLine.McpAuditEvent.ToolName.get -> string?
+Respect.CommandLine.McpAuditEvent.ToolName.init -> void
+Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ConfirmationApproved = 2 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ConfirmationDenied = 3 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ConfirmationRequested = 1 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ResourceRead = 6 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ToolCallCompleted = 4 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ToolCallDenied = 0 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpAuditEventKind.ToolCallFailed = 5 -> Respect.CommandLine.McpAuditEventKind
+Respect.CommandLine.McpConfirmationDecision
+Respect.CommandLine.McpConfirmationDecision.Allow = 1 -> Respect.CommandLine.McpConfirmationDecision
+Respect.CommandLine.McpConfirmationDecision.Deny = 0 -> Respect.CommandLine.McpConfirmationDecision
+Respect.CommandLine.McpConfirmationHandler
+Respect.CommandLine.McpConfirmationPolicy
+Respect.CommandLine.McpConfirmationPolicy.AllNonReadOnly = 2 -> Respect.CommandLine.McpConfirmationPolicy
+Respect.CommandLine.McpConfirmationPolicy.Destructive = 1 -> Respect.CommandLine.McpConfirmationPolicy
+Respect.CommandLine.McpConfirmationPolicy.None = 0 -> Respect.CommandLine.McpConfirmationPolicy
+Respect.CommandLine.McpConfirmationRequest
+Respect.CommandLine.McpConfirmationRequest.<Clone>$() -> Respect.CommandLine.McpConfirmationRequest!
+Respect.CommandLine.McpConfirmationRequest.Arguments.get -> System.Text.Json.Nodes.JsonObject!
+Respect.CommandLine.McpConfirmationRequest.Arguments.init -> void
+Respect.CommandLine.McpConfirmationRequest.CommandId.get -> Respect.CommandLine.CommandId
+Respect.CommandLine.McpConfirmationRequest.CommandId.init -> void
+Respect.CommandLine.McpConfirmationRequest.Description.get -> string!
+Respect.CommandLine.McpConfirmationRequest.Description.init -> void
+Respect.CommandLine.McpConfirmationRequest.Destructive.get -> bool
+Respect.CommandLine.McpConfirmationRequest.Destructive.init -> void
+Respect.CommandLine.McpConfirmationRequest.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.McpConfirmationRequest.Effects.init -> void
+Respect.CommandLine.McpConfirmationRequest.Equals(Respect.CommandLine.McpConfirmationRequest? other) -> bool
+Respect.CommandLine.McpConfirmationRequest.McpConfirmationRequest() -> void
+Respect.CommandLine.McpConfirmationRequest.Title.get -> string!
+Respect.CommandLine.McpConfirmationRequest.Title.init -> void
+Respect.CommandLine.McpConfirmationRequest.ToolName.get -> string!
+Respect.CommandLine.McpConfirmationRequest.ToolName.init -> void
+Respect.CommandLine.McpDiagnosticCodes
+Respect.CommandLine.McpJsonLinesAuditSink
+Respect.CommandLine.McpJsonLinesAuditSink.Dispose() -> void
+Respect.CommandLine.McpJsonLinesAuditSink.McpJsonLinesAuditSink(System.IO.Stream! output, bool leaveOpen = true) -> void
+Respect.CommandLine.McpJsonLinesAuditSink.WriteAsync(Respect.CommandLine.McpAuditEvent! entry, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+Respect.CommandLine.McpOptions.Security.get -> Respect.CommandLine.McpSecurityOptions!
+Respect.CommandLine.McpOptions.Security.init -> void
+Respect.CommandLine.McpSecurityOptions
+Respect.CommandLine.McpSecurityOptions.<Clone>$() -> Respect.CommandLine.McpSecurityOptions!
+Respect.CommandLine.McpSecurityOptions.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Respect.CommandLine.McpSecurityOptions.AllowedTools.init -> void
+Respect.CommandLine.McpSecurityOptions.AuditSink.get -> Respect.CommandLine.IMcpAuditSink?
+Respect.CommandLine.McpSecurityOptions.AuditSink.init -> void
+Respect.CommandLine.McpSecurityOptions.Confirmation.get -> Respect.CommandLine.McpConfirmationPolicy
+Respect.CommandLine.McpSecurityOptions.Confirmation.init -> void
+Respect.CommandLine.McpSecurityOptions.ConfirmationHandler.get -> Respect.CommandLine.McpConfirmationHandler?
+Respect.CommandLine.McpSecurityOptions.ConfirmationHandler.init -> void
+Respect.CommandLine.McpSecurityOptions.ConfirmationTimeout.get -> System.TimeSpan
+Respect.CommandLine.McpSecurityOptions.ConfirmationTimeout.init -> void
+Respect.CommandLine.McpSecurityOptions.DeniedTools.get -> System.Collections.Generic.IReadOnlyList<string!>?
+Respect.CommandLine.McpSecurityOptions.DeniedTools.init -> void
+Respect.CommandLine.McpSecurityOptions.Equals(Respect.CommandLine.McpSecurityOptions? other) -> bool
+Respect.CommandLine.McpSecurityOptions.McpSecurityOptions() -> void
+Respect.CommandLine.McpSecurityOptions.ReadOnlyMode.get -> bool
+Respect.CommandLine.McpSecurityOptions.ReadOnlyMode.init -> void
+const Respect.CommandLine.McpDiagnosticCodes.AuditFailed = "RCL4005" -> string!
+const Respect.CommandLine.McpDiagnosticCodes.ConfirmationDenied = "RCL4003" -> string!
+const Respect.CommandLine.McpDiagnosticCodes.ConfirmationExpired = "RCL4004" -> string!
+const Respect.CommandLine.McpDiagnosticCodes.ConfirmationRequired = "RCL4002" -> string!
+const Respect.CommandLine.McpDiagnosticCodes.PolicyDenied = "RCL4001" -> string!
+override Respect.CommandLine.McpAuditEvent.Equals(object? obj) -> bool
+override Respect.CommandLine.McpAuditEvent.GetHashCode() -> int
+override Respect.CommandLine.McpAuditEvent.ToString() -> string!
+override Respect.CommandLine.McpConfirmationRequest.Equals(object? obj) -> bool
+override Respect.CommandLine.McpConfirmationRequest.GetHashCode() -> int
+override Respect.CommandLine.McpConfirmationRequest.ToString() -> string!
+override Respect.CommandLine.McpSecurityOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.McpSecurityOptions.GetHashCode() -> int
+override Respect.CommandLine.McpSecurityOptions.ToString() -> string!
+static Respect.CommandLine.McpAuditEvent.operator !=(Respect.CommandLine.McpAuditEvent? left, Respect.CommandLine.McpAuditEvent? right) -> bool
+static Respect.CommandLine.McpAuditEvent.operator ==(Respect.CommandLine.McpAuditEvent? left, Respect.CommandLine.McpAuditEvent? right) -> bool
+static Respect.CommandLine.McpConfirmationRequest.operator !=(Respect.CommandLine.McpConfirmationRequest? left, Respect.CommandLine.McpConfirmationRequest? right) -> bool
+static Respect.CommandLine.McpConfirmationRequest.operator ==(Respect.CommandLine.McpConfirmationRequest? left, Respect.CommandLine.McpConfirmationRequest? right) -> bool
+static Respect.CommandLine.McpJsonLinesAuditSink.OpenFile(string! path) -> Respect.CommandLine.McpJsonLinesAuditSink!
+static Respect.CommandLine.McpSecurityOptions.operator !=(Respect.CommandLine.McpSecurityOptions? left, Respect.CommandLine.McpSecurityOptions? right) -> bool
+static Respect.CommandLine.McpSecurityOptions.operator ==(Respect.CommandLine.McpSecurityOptions? left, Respect.CommandLine.McpSecurityOptions? right) -> bool
+virtual Respect.CommandLine.McpConfirmationHandler.Invoke(Respect.CommandLine.McpConfirmationRequest! request, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.McpConfirmationDecision>

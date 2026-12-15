@@ -128,13 +128,19 @@ internal static class McpToolInvocation
     }
 
     internal static CommandExecutionResult Failure(McpTool tool, ImmutableArray<Diagnostic> diagnostics)
+        => Failure(tool, diagnostics, ExitCodes.UsageError);
+
+    internal static CommandExecutionResult Failure(
+        McpTool tool,
+        ImmutableArray<Diagnostic> diagnostics,
+        int exitCode)
     {
         var envelope = new OutputEnvelope
         {
             Command = tool.Command.Path.IsDefaultOrEmpty ? null : string.Join(' ', tool.Command.Path),
             CommandId = tool.Command.Id,
-            Status = ExecutionStatus.UsageError,
-            ExitCode = ExitCodes.UsageError,
+            Status = OutputEnvelope.StatusFor(exitCode),
+            ExitCode = exitCode,
             Data = null,
             NextCommands = [],
             Diagnostics = diagnostics,
@@ -142,10 +148,35 @@ internal static class McpToolInvocation
 
         return new CommandExecutionResult
         {
-            ExitCode = ExitCodes.UsageError,
+            ExitCode = exitCode,
             Envelope = envelope,
             Text = string.Empty,
         };
+    }
+
+    internal static CommandExecutionResult PolicyFailure(McpTool tool, Diagnostic diagnostic)
+        => Failure(tool, [diagnostic], ExitCodes.Failure);
+
+    internal static JsonObject RedactArguments(McpTool tool, JsonObject arguments)
+    {
+        var redacted = new JsonObject();
+
+        foreach (var pair in arguments)
+        {
+            if (!tool.Parameters.TryGetValue(pair.Key, out var parameter)
+                || parameter.Kind == McpParameterKind.Passthrough
+                || parameter.Option?.Secret == true
+                || parameter.Argument?.Secret == true)
+            {
+                redacted[pair.Key] = JsonValue.Create(Redaction.Marker);
+            }
+            else
+            {
+                redacted[pair.Key] = pair.Value?.DeepClone();
+            }
+        }
+
+        return redacted;
     }
 
     private static void ConvertOption(

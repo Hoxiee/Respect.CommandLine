@@ -107,6 +107,9 @@ never shell-split and response-file expansion is skipped for programmatic execut
 ### Tool annotations
 
 Annotations describe the declaration's `Execution` and `Effects`; they are hints, not a sandbox.
+The [security policy](#security) uses the same declarations for allowlists, read-only mode, and
+confirmation, but none of these options makes a handler safe: a handler must still honor its own
+declarations.
 
 | Annotation | Rule |
 |---|---|
@@ -171,6 +174,120 @@ failures are produced by the ordinary engine pipeline, so their diagnostics and 
 identical to the command-line run. Secret arguments are redacted in prose, data, envelopes, and
 resources.
 
+## Security
+
+Security is configured with `McpOptions.Security` (`McpSecurityOptions`). Policy applies to
+discovery (`tools/list`, `respect://commands`, `mcp describe`), resource reads, and
+`tools/call`; a denied tool is omitted from listings and calling it returns a tool error with
+`isError: true` and the `RCL4001` diagnostic rather than invoking the handler.
+
+### Access policy
+
+| Option | Default | Behavior |
+|---|---|---|
+| `AllowedTools` | `null` | When not `null`, only matching tools are exposed. An empty list permits no tools. |
+| `DeniedTools` | `null` | Matching tools are denied even when they also match `AllowedTools`. |
+| `ReadOnlyMode` | `false` | Exposes and allows only tools that are declared read-only (`CommandExecutionMode.ReadOnly` with no `FileWrite` or `FileDelete` effect on the command or its parameters). |
+
+Patterns match the MCP tool name (the command's stable `CommandId`) and support `*` for any
+sequence and `?` for one character; matching is ordinal. Patterns are matched against the stable
+command id as well as the (possibly truncated) tool name. Empty or whitespace patterns fail at
+`McpServer` construction. A tool denied by the policy is kept only in memory for a clear denial
+message and audit event; it is never listed or included in `respect://commands/{id}`.
+
+The read-only and destructive classifications are declarative metadata. Mark commands with
+`.ReadOnly()` and `.Effects(...)` accurately; a handler that performs an undeclared write is not
+stopped by the framework.
+
+### Destructive confirmation
+
+`McpSecurityOptions.Confirmation` selects which calls need confirmation:
+
+| Value | Default | Requires confirmation |
+|---|---|---|
+| `McpConfirmationPolicy.None` | | Never. Use only when the host enforces consent elsewhere. |
+| `McpConfirmationPolicy.Destructive` | **yes** | Non-read-only tools with a `FileWrite` or `FileDelete` effect (the same condition as `destructiveHint`). |
+| `McpConfirmationPolicy.AllNonReadOnly` | | Every tool that is not declared read-only. |
+
+Confirmation is fail-closed and uses this order:
+
+1. **Host handler.** If `ConfirmationHandler` is set, it is called with a
+   `McpConfirmationRequest` whose `Arguments` object has declared secrets and `passthrough`
+   tokens replaced with `[redacted]` and unknown properties redacted. It returns
+   `McpConfirmationDecision.Allow` or `Deny`. Exceptions and timeouts are refusals.
+2. **MCP client elicitation.** On a legacy session whose `initialize` declared the client
+   `elicitation` capability, the server sends a server-to-client `elicitation/create` request in
+   form mode asking for a `confirm` boolean. On the modern 2026-07-28 protocol, if the client's
+   per-request `clientCapabilities` includes `elicitation`, the server returns an
+   `InputRequiredResult` (`resultType: "input_required"`) with a confirmation input request and
+   an opaque HMAC-signed `requestState`. The client retries the tool call with
+   `requestState` and `inputResponses.confirm = { "action": "accept", "content": { "confirm": true } }`.
+3. **Otherwise deny with `RCL4002`.** A destructive call never runs without either a host
+   decision or an accepted client confirmation.
+
+Modern `requestState` is bound to the tool name, the exact converted command tokens, and an
+expiry derived from `ConfirmationTimeout`; changing arguments, reusing a state, or tampering with
+it is rejected. A state is single-use per server instance. Legacy requests are bound to the
+pending JSON-RPC request id and expire after `ConfirmationTimeout`. The cancellation token passed
+to `RunAsync` and `notifications/cancelled` cancel confirmation waits; a graceful end of input
+cancels outstanding server-to-client requests.
+
+Policy and confirmation failures use these package diagnostic codes in the ordinary Respect
+envelope (exit code `1`, `isError: true`):
+
+| Code | Meaning |
+|---|---|
+| `RCL4001` | Denied by allowlist, denylist, or read-only mode. |
+| `RCL4002` | Confirmation is required but no confirmation handler, client elicitation, or usable client response is available. |
+| `RCL4003` | Confirmation was declined, cancelled, malformed, tampered with, reused, or did not match the tool call. |
+| `RCL4004` | Confirmation timed out or expired. |
+| `RCL4005` | The audit sink failed; a pre-execution event refuses the call. |
+
+### Audit log
+
+Set `McpSecurityOptions.AuditSink` to an `IMcpAuditSink`. The server writes a structured
+`McpAuditEvent` for:
+
+- `ToolCallDenied` — policy denial and unknown tool names (confirmation refusals use
+  `ConfirmationDenied` instead);
+- `ConfirmationRequested`, `ConfirmationApproved`, `ConfirmationDenied`;
+- `ToolCallFailed` — shape validation failed before the handler;
+- `ToolCallCompleted` — after the handler, with exit code, duration, success, and first error
+  diagnostic code;
+- `ResourceRead` — resource reads, with success/failure.
+
+Every event has a UTC timestamp, tool name and stable command id where applicable, and the
+redacted argument object. Declared secret values, unknown properties, and `passthrough` tokens
+are redacted before the event reaches the sink; handler output/data is not copied into audit
+events. The built-in `McpJsonLinesAuditSink` writes one compact JSON object per line and can wrap
+a stream or a file:
+
+```csharp
+using var audit = McpJsonLinesAuditSink.OpenFile("/var/log/acme-mcp.jsonl");
+
+var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+    .Command("acme.delete", /* ... */)
+    .AddMcp(new McpOptions
+    {
+        Security = new McpSecurityOptions
+        {
+            AllowedTools = ["acme.read*", "acme.delete"],
+            DeniedTools = ["acme.delete.production"],
+            Confirmation = McpConfirmationPolicy.Destructive,
+            ConfirmationTimeout = TimeSpan.FromSeconds(30),
+            AuditSink = audit,
+        },
+    })
+    .Build();
+```
+
+A custom sink must be thread-safe because `tools/call` runs concurrently. If the sink fails on
+`ConfirmationRequested` or `ConfirmationApproved`, the tool call is refused with `RCL4005` before
+the handler runs. A failure recording a resource read returns a JSON-RPC internal error instead of
+the resource contents. If the sink fails only when recording the completed tool result after a
+handler ran, the result is returned with an `RCL4005` warning diagnostic because the side effect
+cannot be undone.
+
 ## Resources
 
 When `McpOptions.ExposeResources` is `true` (the default), the server advertises `resources` and
@@ -210,7 +327,10 @@ methods are `server/discover`, `tools/list`, `tools/call`, `resources/list`,
 instructions, and caching fields. A missing required `_meta` field is `-32602`; an unsupported
 version is `-32022` with `{ "supported": ["2026-07-28"], "requested": "…" }`. `supportedVersions`
 lists only modern versions because legacy revisions use the handshake below rather than per-request
-metadata.
+metadata. If a destructive tool needs confirmation and the request's
+`_meta["io.modelcontextprotocol/clientCapabilities"]` includes `elicitation`, `tools/call`
+returns an `InputRequiredResult` (`resultType: "input_required"`, `inputRequests`, `requestState`)
+instead of running the handler; the retry carries `requestState` and `inputResponses`.
 
 ### Legacy: 2025-11-25 and earlier
 
@@ -220,7 +340,11 @@ one of `2025-11-25`, `2025-06-18`, `2025-03-26`, or `2024-11-05`; otherwise it a
 those revisions, without `resultType` or modern `_meta`. Feature shape follows the negotiated
 revision: `title`, `outputSchema`, and `structuredContent` appear from `2025-06-18`; tool
 `annotations` appear from `2025-03-26`; `2024-11-05` gets the minimal tool shape. The server also
-answers legacy-style requests that omit `initialize` using the latest legacy revision.
+answers legacy-style requests that omit `initialize` using the latest legacy revision. If
+`initialize` declares `capabilities.elicitation`, destructive confirmation uses server-initiated
+`elicitation/create` form requests; the server accepts the client's JSON-RPC response with the
+matching server request id. Clients that do not declare elicitation fall back to the host
+confirmation handler or fail closed.
 
 ### Dispatch, concurrency, and cancellation
 
@@ -244,9 +368,15 @@ handlers already write there.
 - `resources/list`, `resources/templates/list`, and `tools/list` return all entries without
   pagination; non-null cursors are rejected as invalid.
 - Group commands are not exposed as tools, and hidden commands/options follow the options above.
-- Annotations describe declared effects; they are not an enforced sandbox and the server runs
-  with the process's permissions. Use `ToolFilter`, `IncludeHidden`, and ordinary application
-  authorization/validators for policy.
+- Annotations and the security policy are declarative metadata, not an OS sandbox: the server runs
+  with the process's permissions, and handlers must honor their declared effects. Use
+  `AllowedTools`/`DeniedTools`/`ReadOnlyMode`, confirmation, and application authorization or
+  validators together.
+- Elicitation supports form mode with the boolean confirmation field; URL-mode elicitation,
+  sampling, and arbitrary form schemas are not implemented.
+- `mcp serve` does not create an audit sink itself; configure `McpSecurityOptions.AuditSink` (for
+  example `McpJsonLinesAuditSink.OpenFile`) in the host. Do not point the audit sink at standard
+  output, which is the protocol channel.
 
 ## Options
 
@@ -261,6 +391,7 @@ handlers already write there.
 | `ExposeResources` | `true` | Advertise and serve `respect://` resources. |
 | `IncludeBuiltInCommands` | `false` | Include optional-package commands such as completion. MCP commands are always excluded. |
 | `ToolFilter` | `null` | Additional predicate over `CatalogCommand`, applied after structural rules. |
+| `Security` | `new McpSecurityOptions()` | Allowlist/denylist, read-only mode, confirmation policy, timeout, confirmation handler, and audit sink. See [Security](#security). |
 | `MaxFrameBytes` | `4194304` | Maximum accepted input line size. Must be positive. |
 
 ## Deployment and embedding

@@ -29,13 +29,29 @@ internal static class McpTestWire
         return request.ToJsonString();
     }
 
-    internal static string ModernRequest(int id, string method, string? parametersJson = null)
+    internal static string ModernRequest(
+        int id,
+        string method,
+        string? parametersJson = null,
+        string? clientCapabilitiesJson = null)
     {
         var parameters = parametersJson is null
             ? new JsonObject()
             : JsonNode.Parse(parametersJson)!.AsObject();
 
-        parameters["_meta"] = JsonNode.Parse(ModernMetaJson);
+        parameters["_meta"] = clientCapabilitiesJson is null
+            ? JsonNode.Parse(ModernMetaJson)
+            : new JsonObject
+            {
+                ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+                ["io.modelcontextprotocol/clientCapabilities"] = JsonNode.Parse(clientCapabilitiesJson),
+                ["io.modelcontextprotocol/clientInfo"] = new JsonObject
+                {
+                    ["name"] = "tests",
+                    ["version"] = "1.0",
+                },
+            };
+
         return Request(id, method, parameters.ToJsonString());
     }
 

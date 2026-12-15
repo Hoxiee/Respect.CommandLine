@@ -27,10 +27,18 @@ it renders that input back into text. In scope:
 - A registry bug that violates documented contribution attribution or conflict-resolution rules.
 - An MCP protocol-stream break: anything other than a valid JSON-RPC message written to the stdio
   channel by `mcp serve`, or a tool result that bypasses the documented redaction boundary.
+- An MCP security-policy bypass: a tool excluded by `AllowedTools`, `DeniedTools`, or
+  `ReadOnlyMode` still being listed, readable through `respect://commands/{id}`, or executed; a
+  destructive tool executing without an accepted host or client confirmation; a confirmation
+  state being reusable, transferable between tool calls, or accepted after expiry; or a declared
+  secret or passthrough value appearing in a confirmation message or audit event.
 
 The MCP server executes the host's own commands with the host process's permissions. Tool
-annotations (`readOnlyHint`, `destructiveHint`, and the rest) are descriptions, not an enforced
-sandbox, and a client is untrusted input just like a terminal user.
+annotations and security classifications (`readOnlyHint`, `destructiveHint`, `ReadOnlyMode`, and
+the rest) are declarative metadata, not an enforced sandbox; handlers must honor their declared
+effects. A client is untrusted input just like a terminal user. The host owns confirmation policy,
+the audit sink, and any additional authorization; `McpJsonLinesAuditSink` should never be pointed at
+standard output, which is the MCP protocol channel.
 
 ## The plugin boundary, stated plainly
 

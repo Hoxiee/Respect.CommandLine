@@ -109,8 +109,8 @@ internal static class McpResources
             }
 
             if (!CommandId.TryCreate(idText, out var id, out _)
-                || !catalog.TryGetById(id, out var command)
-                || command is null)
+                || !projection.TryGetToolByCommandId(id, out var tool)
+                || tool is null)
             {
                 throw NotFound(context, uri);
             }
@@ -118,7 +118,7 @@ internal static class McpResources
             return Contents(
                 uri,
                 "application/json",
-                BuildCommandDocument(catalog, command).ToJsonString(CommandModelJson.Options));
+                BuildCommandDocument(catalog, tool.Command).ToJsonString(CommandModelJson.Options));
         }
 
         throw NotFound(context, uri);
