@@ -15,5 +15,24 @@
   "tags": {
     "language": "C#",
     "type": "project"
+  },
+  "symbols": {
+    "Framework": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "Target framework for the generated project.",
+      "defaultValue": "net10.0",
+      "replaces": "TARGET_FRAMEWORK",
+      "choices": [
+        {
+          "choice": "net10.0",
+          "description": ".NET 10 (LTS)"
+        },
+        {
+          "choice": "net8.0",
+          "description": ".NET 8 (LTS)"
+        }
+      ]
+    }
   }
 }

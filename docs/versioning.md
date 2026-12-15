@@ -18,6 +18,10 @@ These versions are independent. Changing the plugin ABI does not change the JSON
 rewording a diagnostic message does not change its code. New optional members, envelope keys, and
 diagnostic codes are additive; consumers should ignore fields they do not use.
 
+Library packages target `net8.0` and `net10.0`; the source generator targets `netstandard2.0`.
+Dropping a target framework is a breaking change for consumers on that runtime and follows the
+same major-version rule.
+
 ## Preview features
 
 A preview feature may change without a major version bump and reports `RCL3005` when used. No

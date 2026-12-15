@@ -15,6 +15,16 @@
   </PropertyGroup>
 
   <!--
+    Library packages target the supported LTS runtimes: .NET 8 (still in support) and .NET 10.
+    The source generator stays netstandard2.0 and the template package has no build output. Other
+    projects under src/ (the shipping libraries) override the root net10.0 target here.
+  -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'Respect.CommandLine.Typed.Generators' and '$(MSBuildProjectName)' != 'Respect.CommandLine.Templates'">
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFramework></TargetFramework>
+  </PropertyGroup>
+
+  <!--
     The semver guard, on by default since 0.1.0-preview.1. PublicAPI.Shipped.txt is the surface
     that went out; anything added since lands in PublicAPI.Unshipped.txt, so a pull request that
     changes the public API says so in its own diff instead of in somebody's build six months on.

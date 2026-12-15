@@ -5,10 +5,10 @@
 [![CI](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/Respect.CommandLine?label=nuget)](https://www.nuget.org/packages/Respect.CommandLine)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE)
-[![.NET 10](https://img.shields.io/badge/net-10.0-512BD4.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/Directory.Build.props)
+[![.NET 8 | 10](https://img.shields.io/badge/net-8.0%20%7C%2010.0-512BD4.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/Directory.Build.props)
 [![Native AOT ready](https://img.shields.io/badge/Native%20AOT-ready-brightgreen.svg)](https://github.com/Hoxiee/Respect.CommandLine/tree/master/samples/Sample.Aot)
 
-Respect.CommandLine is a small, dependency-free CLI framework for .NET 10. Describe each command
+Respect.CommandLine is a small, dependency-free CLI framework for .NET 8 and .NET 10. Describe each command
 once with `CommandBuilder`; that immutable declaration drives routing, POSIX/GNU parsing, typed
 binding, generated help, diagnostics, shell completion, and `--json` output.
 
@@ -51,7 +51,7 @@ apart:
   the command model, and the same structured result envelope and diagnostics that `--json` emits.
   Its security layer adds allowlist/denylist filters, read-only mode, fail-closed destructive
   confirmation through host handlers or MCP elicitation, and a redacted audit log.
-- **Deployment stays boring.** The packages target .NET 10, depend only on the BCL, and are
+- **Deployment stays boring.** The packages target .NET 8 and .NET 10, depend only on the BCL, and are
   trimming-safe and Native AOT compatible. There is no reflection on the command path.
 
 **A good fit when you want:**
@@ -69,7 +69,7 @@ Spectre.Console.Cli may fit your style more directly.
 
 ## Quick start
 
-Create a .NET 10 console app and add the package:
+Create a .NET 8 or .NET 10 console app and add the package:
 
 ```sh
 dotnet new console -n acme
@@ -202,7 +202,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, an optional out-of-process transport, and an in-process testing host with assertions. |
 | AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input and per-command output schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, progress notifications, dynamic `tools/list_changed`, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, redacted JSON Lines audit logging, and `mcp serve` security flags. |
-| Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
+| Deployment | .NET 8 and .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
 has no version to report, or owns one of those spellings itself, selects the subset it wants with
@@ -223,7 +223,7 @@ the ownership rules.
 | `Respect.CommandLine.Templates` | `dotnet new install Respect.CommandLine.Templates` | `dotnet new respect-cli` template: a runnable CLI with an output schema, `--json`, MCP commands, and a greet command. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-The seven library packages target .NET 10, ship with their README and a `.snupkg` symbol package,
+The seven library packages target .NET 8 and .NET 10, ship with their README and a `.snupkg` symbol package,
 and have no runtime dependencies outside the BCL; `Respect.CommandLine.Templates` is a `dotnet new`
 template package. A normal CLI needs only `Respect.CommandLine`; add
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`

@@ -7,6 +7,10 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
 ### Added
 
+- **NET 8 and .NET 10 multi-targeting.** All library packages now ship `net8.0` and `net10.0`
+  assets; the source generator stays `netstandard2.0`. The completion snapshot source generation
+  uses the runtime-appropriate `JsonSourceGenerationOptions` shape, and
+  `dotnet new respect-cli --Framework net8.0` scaffolds a .NET 8 project.
 - **MCP server generation (`Respect.CommandLine.Mcp`).** A new optional package that projects the
   command catalog as a Model Context Protocol server over stdio. `.AddMcp()` on either application
   adds `mcp serve` and `mcp describe` (alias `manifest`). Every visible leaf command becomes a tool

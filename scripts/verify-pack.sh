@@ -86,6 +86,15 @@ for id in "${packages[@]}"; do
         failures=1
     fi
 
+    if [[ "$id" != "Respect.CommandLine.Templates" ]]; then
+        for target in net8.0 net10.0; do
+            if ! unzip -l "$package" "lib/$target/$id.dll" >/dev/null 2>&1; then
+                echo "verify-pack: $id has no lib/$target/$id.dll." >&2
+                failures=1
+            fi
+        done
+    fi
+
     nuspec="$output/$id.nuspec"
 
     if ! unzip -p "$package" '*.nuspec' > "$nuspec" 2>/dev/null; then

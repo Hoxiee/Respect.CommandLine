@@ -28,8 +28,9 @@ Respect.CommandLine.Testing        optional in-process test host and assertions.
 Respect.CommandLine.Templates      dotnet new project templates (template package, no runtime code).
 ```
 
-Seven library packages keep the optional contract surface separate from the engine, and the
-Templates package provides the `dotnet new respect-cli` scaffold. An ordinary application
+Seven library packages multi-target .NET 8 and .NET 10 (the source generator stays netstandard2.0),
+keep the optional contract surface separate from the engine, and the Templates package provides the
+`dotnet new respect-cli` scaffold. An ordinary application
 references `Respect.CommandLine` (which brings in the model transitively); a plugin or shared
 contract project can reference only `Respect.CommandLine.Abstractions`. The Typed package ships a
 build-time Roslyn generator as an analyzer asset, not a runtime dependency.

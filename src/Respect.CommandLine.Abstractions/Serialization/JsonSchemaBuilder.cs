@@ -106,7 +106,7 @@ public static class JsonSchemaBuilder
                 return new JsonObject
                 {
                     ["type"] = "array",
-                    ["items"] = info.ElementType is { } element
+                    ["items"] = ElementTypeOf(info) is { } element
                         ? Build(element, options, stack, depth)
                         : new JsonObject(),
                 };
@@ -115,7 +115,7 @@ public static class JsonSchemaBuilder
                 return new JsonObject
                 {
                     ["type"] = "object",
-                    ["additionalProperties"] = info.ElementType is { } value
+                    ["additionalProperties"] = ElementTypeOf(info) is { } value
                         ? Build(value, options, stack, depth)
                         : new JsonObject(),
                 };
@@ -129,6 +129,55 @@ public static class JsonSchemaBuilder
                     : new JsonObject();
         }
     }
+
+    private static Type? ElementTypeOf(JsonTypeInfo info)
+    {
+        var type = info.Type;
+
+        if (type.IsArray)
+        {
+            return type.GetElementType();
+        }
+
+        if (!type.IsGenericType)
+        {
+            return null;
+        }
+
+        var arguments = type.GetGenericArguments();
+        var definition = type.GetGenericTypeDefinition();
+
+        if (info.Kind == JsonTypeInfoKind.Dictionary)
+        {
+            return arguments.Length == 2 && IsDictionaryDefinition(definition)
+                ? arguments[1]
+                : null;
+        }
+
+        return arguments.Length == 1 && IsSequenceDefinition(definition)
+            ? arguments[0]
+            : null;
+    }
+
+    private static bool IsSequenceDefinition(Type definition)
+        => definition == typeof(List<>)
+            || definition == typeof(IList<>)
+            || definition == typeof(IReadOnlyList<>)
+            || definition == typeof(ICollection<>)
+            || definition == typeof(IEnumerable<>)
+            || definition == typeof(IReadOnlyCollection<>)
+            || definition == typeof(HashSet<>)
+            || definition == typeof(ISet<>)
+            || definition == typeof(System.Collections.Immutable.ImmutableArray<>)
+            || definition == typeof(System.Collections.Immutable.ImmutableList<>)
+            || definition == typeof(System.Collections.Immutable.IImmutableList<>);
+
+    private static bool IsDictionaryDefinition(Type definition)
+        => definition == typeof(Dictionary<,>)
+            || definition == typeof(IDictionary<,>)
+            || definition == typeof(IReadOnlyDictionary<,>)
+            || definition == typeof(System.Collections.Immutable.ImmutableDictionary<,>)
+            || definition == typeof(System.Collections.Immutable.IImmutableDictionary<,>);
 
     private static JsonObject BuildObject(
         JsonTypeInfo info,

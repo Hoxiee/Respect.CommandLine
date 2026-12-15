@@ -468,7 +468,7 @@ handlers already write there.
 
 ## Deployment and embedding
 
-The package targets .NET 10, depends only on `Respect.CommandLine` and its abstractions, and is
+The package targets .NET 8 and .NET 10, depends only on `Respect.CommandLine` and its abstractions, and is
 trim- and Native AOT compatible. `samples/Sample.Typed` includes `.AddMcp()` and CI publishes it
 with Native AOT and pipes a `server/discover` request through the binary.
 

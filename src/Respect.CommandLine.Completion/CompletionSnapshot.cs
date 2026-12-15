@@ -1249,8 +1249,11 @@ internal sealed record SnapshotEnvironment(string Name, bool Present, string Has
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    MaxDepth = 128,
-    RespectRequiredConstructorParameters = true)]
+    MaxDepth = 128
+#if NET9_0_OR_GREATER
+    , RespectRequiredConstructorParameters = true
+#endif
+    )]
 [JsonSerializable(typeof(CompletionSnapshotData))]
 [JsonSerializable(typeof(ParserOptions))]
 [JsonSerializable(typeof(CommandDescriptor))]
@@ -1259,7 +1262,10 @@ internal sealed partial class CompletionSnapshotJson : JsonSerializerContext;
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    MaxDepth = 8,
-    RespectRequiredConstructorParameters = true)]
+    MaxDepth = 8
+#if NET9_0_OR_GREATER
+    , RespectRequiredConstructorParameters = true
+#endif
+    )]
 [JsonSerializable(typeof(SnapshotHeader))]
 internal sealed partial class CompletionSnapshotHeaderJson : JsonSerializerContext;
