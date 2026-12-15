@@ -45,6 +45,7 @@ public sealed class ConsoleOutput : IOutput
     private int _outputFaulted;
     private int _errorFaulted;
     private int _suppressColor;
+    private int _suppressEnvelope;
 
     /// <summary>
     /// Creates an output over the given writers.
@@ -110,6 +111,28 @@ public sealed class ConsoleOutput : IOutput
 
     /// <inheritdoc/>
     public int Width => _capabilities.Width;
+
+    /// <summary>
+    /// Suppresses the machine-readable envelope for the rest of the run.
+    /// </summary>
+    /// <remarks>
+    /// Used by a command that owns standard output as a protocol channel, such as
+    /// <c>mcp serve</c>, so passing the global <c>--json</c> cannot append an envelope after the
+    /// protocol stream. It is an internal seam rather than a public option because only packages
+    /// that install such a command know that its output is not an envelope.
+    /// </remarks>
+    internal void SuppressEnvelope() => Volatile.Write(ref _suppressEnvelope, 1);
+
+    internal bool EnvelopeSuppressed => Volatile.Read(ref _suppressEnvelope) != 0;
+
+    /// <summary>
+    /// Gets the redacted envelope most recently written by <see cref="WriteEnvelope"/>, if any.
+    /// </summary>
+    /// <remarks>
+    /// Used by captured execution to return the exact document a machine-readable run would have
+    /// written, including the fallback envelope emitted when handler data cannot be serialized.
+    /// </remarks>
+    internal OutputEnvelope? WrittenEnvelope { get; private set; }
 
     /// <summary>Gets the structured payload accumulated so far, or <see langword="null"/>.</summary>
     /// <remarks>Secret values are redacted in the returned copy.</remarks>
@@ -312,6 +335,18 @@ public sealed class ConsoleOutput : IOutput
 
         if (IsMachineReadable)
         {
+            if (EnvelopeSuppressed)
+            {
+                lock (_gate)
+                {
+                    FlushRedactionUnlocked();
+                    FlushUnlocked(_standardOutput);
+                    FlushUnlocked(_standardError);
+                }
+
+                return;
+            }
+
             var safe = envelope with
             {
                 Data = _redactor.Redact(envelope.Data),
@@ -326,6 +361,7 @@ public sealed class ConsoleOutput : IOutput
             // Serialize before taking the locks so a serialization failure reaches the caller
             // without any part of a second document being written.
             var document = safe.ToJsonString() + "\n";
+            WrittenEnvelope = safe;
 
             lock (_gate)
             {

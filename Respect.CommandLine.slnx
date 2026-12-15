@@ -13,6 +13,7 @@
     <Project Path="src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj" />
     <Project Path="src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj" />
     <Project Path="src/Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj" />
+    <Project Path="src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Sample.Aot/Sample.Aot.csproj" />
@@ -29,5 +30,6 @@
     <Project Path="tests/Respect.CommandLine.Integration.Tests/Respect.CommandLine.Integration.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Process.Tests/Respect.CommandLine.Process.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Typed.Tests/Respect.CommandLine.Typed.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Mcp.Tests/Respect.CommandLine.Mcp.Tests.csproj" />
   </Folder>
 </Solution>

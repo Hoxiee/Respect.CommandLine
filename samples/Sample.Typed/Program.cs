@@ -1,6 +1,6 @@
-// A small host that exercises the generated typed command end to end. Published with native AOT,
-// so the generated descriptor, binder, and enum switch are checked as a build result rather than a
-// claim.
+// A small host that exercises the generated typed command and the MCP projection end to end.
+// Published with native AOT, so the generated descriptor, binder, enum switch, and JSON-RPC server
+// are checked as a build result rather than a claim.
 using System.Collections.Immutable;
 using Respect.CommandLine;
 using Respect.CommandLine.Typed;
@@ -9,6 +9,7 @@ using Sample.Typed;
 var application = StaticCommandLineApplication.Create("typed", "1.0.0", "Proof that typed commands run under native AOT.")
     .Configure(options => options with { Converters = options.Converters.With(GreetArgs.Converters) })
     .Command(GreetArgs.Descriptor, new TypedCommandHandler<GreetArgs>(new GreetHandler()))
+    .AddMcp()
     .Build();
 
 return await application.RunAsync(args).ConfigureAwait(false);

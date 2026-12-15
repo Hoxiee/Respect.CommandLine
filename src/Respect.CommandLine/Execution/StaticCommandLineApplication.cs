@@ -102,6 +102,19 @@ public sealed class StaticCommandLineApplication
         CancellationToken cancellationToken = default)
         => _application.RunAsync(arguments, cancellationToken);
 
+    /// <summary>Runs one command line and returns its structured outcome instead of writing it out.</summary>
+    /// <param name="arguments">
+    /// The arguments, without the program name. They are treated as literal tokens: response files
+    /// are not expanded and no shell-style splitting is performed.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The exit code, the redacted output envelope, and the human text produced.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken = default)
+        => _application.ExecuteAsync(arguments, cancellationToken);
+
     /// <summary>Splits one command-line string and runs it against the sealed command tree.</summary>
     /// <param name="commandLine">The line to split and run, without the program name.</param>
     /// <returns>The process exit code.</returns>

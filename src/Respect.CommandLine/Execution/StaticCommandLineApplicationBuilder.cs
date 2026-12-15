@@ -40,6 +40,7 @@ public sealed class StaticCommandLineApplicationBuilder
     private readonly List<CommandDescriptor> _commands = [];
     private readonly Dictionary<CommandId, ICommandHandler> _handlers = [];
     private readonly List<(CommandId Id, Func<CommandCatalog, ICommandHandler> Factory)> _deferredHandlers = [];
+    private readonly List<Action<StaticCommandLineApplication>> _builtCallbacks = [];
     private readonly Dictionary<CommandId, List<ICommandValidator>> _validators = [];
     private ApplicationOptions _options;
 
@@ -615,7 +616,27 @@ public sealed class StaticCommandLineApplicationBuilder
             }
         }
 
-        return new StaticCommandLineApplication(catalog, _options, handlers, validators);
+        var application = new StaticCommandLineApplication(catalog, _options, handlers, validators);
+
+        foreach (var callback in _builtCallbacks)
+        {
+            callback(application);
+        }
+
+        return application;
+    }
+
+    /// <summary>
+    /// Registers a callback that receives the sealed application once <see cref="Build"/> finishes.
+    /// </summary>
+    /// <remarks>
+    /// Used by optional packages whose handlers need to execute the application they are installed
+    /// in — the MCP server is the first — without giving the closed facade a general mutation seam.
+    /// </remarks>
+    internal void OnBuilt(Action<StaticCommandLineApplication> callback)
+    {
+        ArgumentNullException.ThrowIfNull(callback);
+        _builtCallbacks.Add(callback);
     }
 
     /// <summary>

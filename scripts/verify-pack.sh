@@ -37,13 +37,14 @@ for project in \
     src/Respect.CommandLine/Respect.CommandLine.csproj \
     src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj \
     src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj \
-    src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj; do
+    src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj \
+    src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj; do
     dotnet restore "$project" --nologo "$@"
 done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -121,6 +122,8 @@ require_dependency Respect.CommandLine.Completion Respect.CommandLine
 require_dependency Respect.CommandLine.Process Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Process Respect.CommandLine
 require_dependency Respect.CommandLine.Typed Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Mcp Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Mcp Respect.CommandLine
 
 # The Typed package ships its source generator as an analyzer asset, not a runtime dependency.
 typed_package="${nupkg[Respect.CommandLine.Typed]:-}"

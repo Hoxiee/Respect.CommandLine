@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine.Mcp</PackageId>
+    <Description>Model Context Protocol server generation for Respect.CommandLine. Exposes the command catalog as MCP tools and resources over stdio, with structured result envelopes, rich JSON schemas, annotations, resources, and dual modern/legacy protocol support.</Description>
+    <PackageTags>cli;command-line;mcp;model-context-protocol;ai;agents;json-rpc;stdio</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Respect.CommandLine.Mcp.Tests" />
+  </ItemGroup>
+
+</Project>

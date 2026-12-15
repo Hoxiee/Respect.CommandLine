@@ -3,6 +3,34 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
+## Unreleased
+
+### Added
+
+- **MCP server generation (`Respect.CommandLine.Mcp`).** A new optional package that projects the
+  command catalog as a Model Context Protocol server over stdio. `.AddMcp()` on either application
+  adds `mcp serve` and `mcp describe` (alias `manifest`). Every visible leaf command becomes a tool
+  named by its stable `CommandId`, with an input JSON Schema generated from options/arguments
+  (types, bounds, choices, defaults, arity, recursion, hidden/secret handling, passthrough), a
+  shared output schema for the Respect result envelope, and annotations derived from `ReadOnly`,
+  `Effects`. Tool calls convert JSON arguments into literal command-line
+  tokens, preserve binding precedence, and return the standard envelope in `structuredContent`
+  with prose, formatted diagnostics, `nextCommands`, redaction, and `isError` on failure. Resources
+  expose `respect://commands`, per-command descriptors, and `respect://schema/output`; dynamic
+  registry changes are read per request; cancellation notifications cancel in-flight calls;
+  concurrent calls are supported. The server is dual-era: stateless MCP 2026-07-28
+  (`server/discover`, per-request `_meta`, `resultType`, caching fields) and legacy
+  initialization-handshake revisions 2025-11-25, 2025-06-18, 2025-03-26, and 2024-11-05, with
+  feature shapes gated per revision. See `docs/mcp.md`.
+- **Captured command execution.** `CommandLineApplication.ExecuteAsync` and
+  `StaticCommandLineApplication.ExecuteAsync` run the ordinary pipeline in machine-readable mode
+  on private writers and return a `CommandExecutionResult` containing the exit code, redacted
+  `OutputEnvelope`, and human text. Arguments are literal tokens without response-file expansion;
+  the configured standard writers are untouched.
+- **`ConsoleOutput` envelope suppression.** An internal seam used by protocol-owning commands such
+  as `mcp serve` so the global `--json` cannot append an envelope after a raw standard-output
+  stream.
+
 ## 1.0.0 - 2026-12-15
 
 The first stable release. The public API, plugin ABI, JSON envelope (contract 2) and diagnostic

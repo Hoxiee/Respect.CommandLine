@@ -25,6 +25,12 @@ it renders that input back into text. In scope:
   scripts are text substituted with a program name that is validated, not escaped, precisely
   because escaping into four shells correctly is not a thing to attempt.
 - A registry bug that violates documented contribution attribution or conflict-resolution rules.
+- An MCP protocol-stream break: anything other than a valid JSON-RPC message written to the stdio
+  channel by `mcp serve`, or a tool result that bypasses the documented redaction boundary.
+
+The MCP server executes the host's own commands with the host process's permissions. Tool
+annotations (`readOnlyHint`, `destructiveHint`, and the rest) are descriptions, not an enforced
+sandbox, and a client is untrusted input just like a terminal user.
 
 ## The plugin boundary, stated plainly
 

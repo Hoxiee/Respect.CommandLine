@@ -213,6 +213,42 @@ public sealed class CommandLineApplication
     }
 
     /// <summary>
+    /// Runs one command line and returns its structured outcome instead of writing it out.
+    /// </summary>
+    /// <param name="arguments">
+    /// The arguments, without the program name. They are treated as literal tokens: response files
+    /// are not expanded and no shell-style splitting is performed.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted <see cref="OutputEnvelope"/> the run produced, and the human
+    /// text written through the output lanes.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// <para>
+    /// The run is executed in machine-readable mode on private writers, so it neither writes to
+    /// the configured standard writers nor depends on <c>--json</c> being accepted by the host's
+    /// standard options. This is the seam an embedded host — an MCP server, a GUI shell, a test —
+    /// uses when it wants the result rather than the rendering.
+    /// </para>
+    /// <para>
+    /// The envelope carries the same redaction, fixed keys, diagnostics, follow-up commands and
+    /// fallback handling as a normal <c>--json</c> run. <see cref="CommandExecutionResult.Text"/>
+    /// carries the human lane: handler prose and explicit error lines, in the order they were
+    /// written. Standard response-file expansion is skipped because these arguments are supplied
+    /// programmatically, not typed on a command line.
+    /// </para>
+    /// </remarks>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return ExecuteCapturedAsync(arguments, cancellationToken);
+    }
+
+    /// <summary>
     /// Splits one command-line string and runs it.
     /// </summary>
     /// <param name="commandLine">The line to split and run, without the program name.</param>
@@ -254,6 +290,90 @@ public sealed class CommandLineApplication
         }
 
         return RunPreparedAsync(arguments, tokens, inputDiagnostics, cancellationToken);
+    }
+
+    private async ValueTask<CommandExecutionResult> ExecuteCapturedAsync(
+        IReadOnlyList<string> arguments,
+        CancellationToken cancellationToken)
+    {
+        var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
+        var prescan = Prescan(arguments);
+        var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
+        var standardOutput = new StringWriter();
+        var standardError = new StringWriter();
+        var output = new ConsoleOutput(
+            terminal,
+            machineReadable: true,
+            standardOutput,
+            standardError,
+            redaction);
+        var slot = new OutputSlot { Redactor = redaction, Output = output };
+
+        CancellationTokenSource? cancellation = null;
+        var token = cancellationToken;
+        ConsoleCancelEventHandler? interrupt = null;
+
+        if (Options.HandleConsoleCancellation)
+        {
+            cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            token = cancellation.Token;
+            interrupt = (_, e) =>
+            {
+                e.Cancel = true;
+                cancellation.Cancel();
+            };
+
+            Console.CancelKeyPress += interrupt;
+        }
+
+        int exitCode;
+
+        try
+        {
+            exitCode = await RunCoreAsync(
+                    arguments,
+                    expandedTokens: null,
+                    inputDiagnostics: [],
+                    prescan,
+                    terminal,
+                    slot,
+                    token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            ReportInitialDiagnostics(slot, output);
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
+            exitCode = Complete(output, slot.RoutePath, slot.RouteCommandId, ExitCodes.Cancelled);
+        }
+        finally
+        {
+            if (interrupt is not null)
+            {
+                Console.CancelKeyPress -= interrupt;
+            }
+
+            cancellation?.Dispose();
+        }
+
+        var envelope = output.WrittenEnvelope ?? new OutputEnvelope
+        {
+            Command = slot.RoutePath.IsDefaultOrEmpty ? null : string.Join(' ', slot.RoutePath),
+            CommandId = slot.RouteCommandId,
+            Status = OutputEnvelope.StatusFor(exitCode),
+            ExitCode = exitCode,
+            Data = output.Data,
+            NextCommands = output.NextCommands,
+            Diagnostics = output.Diagnostics,
+        };
+
+        return new CommandExecutionResult
+        {
+            ExitCode = exitCode,
+            Envelope = envelope,
+            Text = standardError.ToString(),
+        };
     }
 
     private async ValueTask<int> RunPreparedAsync(

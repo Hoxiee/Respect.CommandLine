@@ -1,0 +1,40 @@
+#nullable enable
+Respect.CommandLine.McpApplicationExtensions
+Respect.CommandLine.McpCommands
+Respect.CommandLine.McpOptions
+Respect.CommandLine.McpOptions.<Clone>$() -> Respect.CommandLine.McpOptions!
+Respect.CommandLine.McpOptions.Equals(Respect.CommandLine.McpOptions? other) -> bool
+Respect.CommandLine.McpOptions.ExposeResources.get -> bool
+Respect.CommandLine.McpOptions.ExposeResources.init -> void
+Respect.CommandLine.McpOptions.IncludeBuiltInCommands.get -> bool
+Respect.CommandLine.McpOptions.IncludeBuiltInCommands.init -> void
+Respect.CommandLine.McpOptions.IncludeHidden.get -> bool
+Respect.CommandLine.McpOptions.IncludeHidden.init -> void
+Respect.CommandLine.McpOptions.Instructions.get -> string?
+Respect.CommandLine.McpOptions.Instructions.init -> void
+Respect.CommandLine.McpOptions.MaxFrameBytes.get -> int
+Respect.CommandLine.McpOptions.MaxFrameBytes.init -> void
+Respect.CommandLine.McpOptions.McpOptions() -> void
+Respect.CommandLine.McpOptions.ServerName.get -> string?
+Respect.CommandLine.McpOptions.ServerName.init -> void
+Respect.CommandLine.McpOptions.ServerTitle.get -> string?
+Respect.CommandLine.McpOptions.ServerTitle.init -> void
+Respect.CommandLine.McpOptions.ToolFilter.get -> System.Func<Respect.CommandLine.CatalogCommand!, bool>?
+Respect.CommandLine.McpOptions.ToolFilter.init -> void
+Respect.CommandLine.McpServer
+Respect.CommandLine.McpServer.DescribeAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Text.Json.Nodes.JsonObject!>
+Respect.CommandLine.McpServer.RunAsync(System.IO.Stream! input, System.IO.Stream! output, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+const Respect.CommandLine.McpCommands.SourceId = "respect.mcp" -> string!
+override Respect.CommandLine.McpOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.McpOptions.GetHashCode() -> int
+override Respect.CommandLine.McpOptions.ToString() -> string!
+static Respect.CommandLine.McpApplicationExtensions.AddMcp(this Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.CommandLineApplication!
+static Respect.CommandLine.McpApplicationExtensions.AddMcp(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+static Respect.CommandLine.McpCommands.Describe() -> Respect.CommandLine.CommandDescriptor!
+static Respect.CommandLine.McpCommands.DescribeId.get -> Respect.CommandLine.CommandId
+static Respect.CommandLine.McpCommands.GroupId.get -> Respect.CommandLine.CommandId
+static Respect.CommandLine.McpCommands.ServeId.get -> Respect.CommandLine.CommandId
+static Respect.CommandLine.McpOptions.operator !=(Respect.CommandLine.McpOptions? left, Respect.CommandLine.McpOptions? right) -> bool
+static Respect.CommandLine.McpOptions.operator ==(Respect.CommandLine.McpOptions? left, Respect.CommandLine.McpOptions? right) -> bool
+static Respect.CommandLine.McpServer.Create(Respect.CommandLine.CommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.McpServer!
+static Respect.CommandLine.McpServer.Create(Respect.CommandLine.StaticCommandLineApplication! application, Respect.CommandLine.McpOptions? options = null) -> Respect.CommandLine.McpServer!

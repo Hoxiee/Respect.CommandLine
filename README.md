@@ -46,6 +46,9 @@ apart:
   `StaticCommandLineApplication`, whose command tree is sealed at build time and has no mutation
   API. A host that needs modules or plugins opts in to `CommandLineApplication`, providers,
   immutable snapshots, and deterministic conflict policies.
+- **AI-agent native.** The optional MCP package projects the same catalog as a Model Context
+  Protocol server over stdio — tools with generated JSON Schemas and annotations, resources with
+  the command model, and the same structured result envelope and diagnostics that `--json` emits.
 - **Deployment stays boring.** The packages target .NET 10, depend only on the BCL, and are
   trimming-safe and Native AOT compatible. There is no reflection on the command path.
 
@@ -161,7 +164,10 @@ $ acme build src/App.csproj -j 4 --json | jq '.data'
 ```
 
 The same declaration also drives shell completion once you reference the optional completion
-package: add `.AddCompletion()` to the builder chain before `.Build()`.
+package: add `.AddCompletion()` to the builder chain before `.Build()`. To expose the same commands
+to AI agents, reference `Respect.CommandLine.Mcp` and add `.AddMcp()` before `.Build()`; run
+`acme mcp serve` over stdio or `acme mcp describe` to inspect the generated tool and resource
+manifest. See [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md).
 
 The static facade is closed by construction. `StaticCommandLineApplication` exposes only
 `Options`, the immutable `Catalog`, and `RunAsync`; it has no registry, handler registry, provider
@@ -185,6 +191,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Output | A versioned `--json` envelope (contract 2) with structured data and next-command hints, prose on standard error, and GNU exit codes. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, and an optional out-of-process transport. |
+| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, and `respect://` resources. |
 | Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
@@ -201,14 +208,15 @@ the ownership rules.
 | `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
 | `Respect.CommandLine.Process` | `dotnet add package Respect.CommandLine.Process` | Optional out-of-process command transport over stdio. |
 | `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping and completion provider registration. |
+| `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, `respect://` resources, structured results and diagnostics. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All five packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
+All six packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
 no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
-when commands run in a worker process, or `Respect.CommandLine.Typed` for typed declarations whose
-descriptor/binder are generated at build time. There is no plugin loader or assembly discovery
-involved.
+when commands run in a worker process, `Respect.CommandLine.Typed` for typed declarations whose
+descriptor/binder are generated at build time, or `Respect.CommandLine.Mcp` to expose the same
+command catalog to AI agents. There is no plugin loader or assembly discovery involved.
 
 ## Runtime-extensible hosts
 
@@ -300,6 +308,7 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 | [Completion internals](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-internals.md) | Shell-specific notes for script authors and maintainers. |
 | [Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
 | [Out-of-process commands](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/out-of-process.md) | Process workers, descriptor discovery, the stdio protocol, and limits. |
+| [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md) | MCP tool and resource generation, schema and annotation mapping, dual modern/legacy protocol support, and limits. |
 | [JSON Schema](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
 | [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) | Methodology, full tables, caveats, and reproduction commands. |
@@ -316,7 +325,9 @@ Current limits:
 - the process transport runs one worker per invocation over stdio; it does not pool or multiplex
   workers, and custom converter value types do not cross the boundary;
 - the JSON Schema describes the descriptor wire shape, not the runtime validation rules;
-- runtime plugin loading requires a JIT runtime; Native AOT supports static command registration.
+- runtime plugin loading requires a JIT runtime; Native AOT supports static command registration;
+- the MCP package serves stdio only and does not implement prompts, completions, resource
+  subscriptions, logging, tasks, or Streamable HTTP.
 
 See [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) and
 [CHANGELOG.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md) for the

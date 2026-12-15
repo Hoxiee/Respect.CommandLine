@@ -28,7 +28,8 @@ on principle rather than on detail:
 Every behaviour change needs one, and the useful ones tend to be table-driven. The test projects
 cover unit tests per component, `Conformance.Tests` for the POSIX and GNU rules as a table,
 `Completion.Tests` (including live bash, zsh, fish, and PowerShell script tests),
-`Process.Tests` for the stdio transport, `Typed.Tests` for generated declarations and binders, and
+`Process.Tests` for the stdio transport, `Typed.Tests` for generated declarations and binders,
+`Mcp.Tests` for the MCP projection, JSON-RPC protocol, resources, and tool invocation, and
 `Integration.Tests`, which drives the actual sample host end to end.
 
 If you are changing the parser, add the case to the conformance table rather than writing a new

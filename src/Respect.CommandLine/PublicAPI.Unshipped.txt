@@ -1,1 +1,19 @@
 #nullable enable
+Respect.CommandLine.CommandExecutionResult
+Respect.CommandLine.CommandExecutionResult.<Clone>$() -> Respect.CommandLine.CommandExecutionResult!
+Respect.CommandLine.CommandExecutionResult.CommandExecutionResult() -> void
+Respect.CommandLine.CommandExecutionResult.Envelope.get -> Respect.CommandLine.OutputEnvelope!
+Respect.CommandLine.CommandExecutionResult.Envelope.init -> void
+Respect.CommandLine.CommandExecutionResult.Equals(Respect.CommandLine.CommandExecutionResult? other) -> bool
+Respect.CommandLine.CommandExecutionResult.ExitCode.get -> int
+Respect.CommandLine.CommandExecutionResult.ExitCode.init -> void
+Respect.CommandLine.CommandExecutionResult.IsSuccess.get -> bool
+Respect.CommandLine.CommandExecutionResult.Text.get -> string!
+Respect.CommandLine.CommandExecutionResult.Text.init -> void
+Respect.CommandLine.CommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.StaticCommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+override Respect.CommandLine.CommandExecutionResult.Equals(object? obj) -> bool
+override Respect.CommandLine.CommandExecutionResult.GetHashCode() -> int
+override Respect.CommandLine.CommandExecutionResult.ToString() -> string!
+static Respect.CommandLine.CommandExecutionResult.operator !=(Respect.CommandLine.CommandExecutionResult? left, Respect.CommandLine.CommandExecutionResult? right) -> bool
+static Respect.CommandLine.CommandExecutionResult.operator ==(Respect.CommandLine.CommandExecutionResult? left, Respect.CommandLine.CommandExecutionResult? right) -> bool

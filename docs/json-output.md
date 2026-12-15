@@ -102,4 +102,6 @@ context.Output.AddData("values", context.DescribeValues());
 ```
 
 The same envelope is used for help, completion JSON, configuration failures, and plugin-loader
-diagnostics, so callers never need a second error parser.
+diagnostics, so callers never need a second error parser. The optional `Respect.CommandLine.Mcp`
+package returns the same envelope in every MCP tool result's `structuredContent`, so agents receive
+the same `status`, `data`, `nextCommands`, and `diagnostics` contract as `--json` consumers.
