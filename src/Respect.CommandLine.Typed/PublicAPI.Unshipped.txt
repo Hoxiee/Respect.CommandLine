@@ -1,0 +1,154 @@
+#nullable enable
+Respect.CommandLine.Typed.ArgumentAttribute
+Respect.CommandLine.Typed.ArgumentAttribute.AllowedValues.get -> string![]?
+Respect.CommandLine.Typed.ArgumentAttribute.AllowedValues.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.ArgumentAttribute() -> void
+Respect.CommandLine.Typed.ArgumentAttribute.ArgumentAttribute(string! name) -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Completion.get -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.Typed.ArgumentAttribute.Completion.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.CompletionProvider.get -> System.Type?
+Respect.CommandLine.Typed.ArgumentAttribute.CompletionProvider.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Default.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.Default.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Description.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.Description.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.Typed.ArgumentAttribute.Effects.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.MaxValues.get -> int
+Respect.CommandLine.Typed.ArgumentAttribute.MaxValues.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Name.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.Name.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Required.get -> bool
+Respect.CommandLine.Typed.ArgumentAttribute.Required.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Secret.get -> bool
+Respect.CommandLine.Typed.ArgumentAttribute.Secret.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Since.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.Since.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Summary.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.Summary.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.ValueConverter.get -> System.Type?
+Respect.CommandLine.Typed.ArgumentAttribute.ValueConverter.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.ValueName.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.ValueName.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.ValueType.get -> string?
+Respect.CommandLine.Typed.ArgumentAttribute.ValueType.set -> void
+Respect.CommandLine.Typed.ArgumentAttribute.Variadic.get -> bool
+Respect.CommandLine.Typed.ArgumentAttribute.Variadic.set -> void
+Respect.CommandLine.Typed.CommandAttribute
+Respect.CommandLine.Typed.CommandAttribute.Aliases.get -> string![]?
+Respect.CommandLine.Typed.CommandAttribute.Aliases.set -> void
+Respect.CommandLine.Typed.CommandAttribute.AllowUnmatchedTokens.get -> bool
+Respect.CommandLine.Typed.CommandAttribute.AllowUnmatchedTokens.set -> void
+Respect.CommandLine.Typed.CommandAttribute.CommandAttribute(string! id) -> void
+Respect.CommandLine.Typed.CommandAttribute.CommandAttribute(string! id, string! name) -> void
+Respect.CommandLine.Typed.CommandAttribute.Deprecated.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Deprecated.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Description.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Description.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.Typed.CommandAttribute.Effects.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Examples.get -> string![]?
+Respect.CommandLine.Typed.CommandAttribute.Examples.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Group.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Group.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Hidden.get -> bool
+Respect.CommandLine.Typed.CommandAttribute.Hidden.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Id.get -> string!
+Respect.CommandLine.Typed.CommandAttribute.Name.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Name.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Order.get -> int
+Respect.CommandLine.Typed.CommandAttribute.Order.set -> void
+Respect.CommandLine.Typed.CommandAttribute.PayloadType.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.PayloadType.set -> void
+Respect.CommandLine.Typed.CommandAttribute.ReadOnly.get -> bool
+Respect.CommandLine.Typed.CommandAttribute.ReadOnly.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Since.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Since.set -> void
+Respect.CommandLine.Typed.CommandAttribute.Summary.get -> string?
+Respect.CommandLine.Typed.CommandAttribute.Summary.set -> void
+Respect.CommandLine.Typed.CompletionAttribute
+Respect.CommandLine.Typed.CompletionAttribute.CompletionAttribute(Respect.CommandLine.CompletionKind kind) -> void
+Respect.CommandLine.Typed.CompletionAttribute.CompletionAttribute(Respect.CommandLine.CompletionKind kind, params string![]! values) -> void
+Respect.CommandLine.Typed.CompletionAttribute.FilePattern.get -> string?
+Respect.CommandLine.Typed.CompletionAttribute.FilePattern.set -> void
+Respect.CommandLine.Typed.CompletionAttribute.Kind.get -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.Typed.CompletionAttribute.Provider.get -> string?
+Respect.CommandLine.Typed.CompletionAttribute.Provider.set -> void
+Respect.CommandLine.Typed.CompletionAttribute.Values.get -> string![]?
+Respect.CommandLine.Typed.CompletionAttribute.Values.set -> void
+Respect.CommandLine.Typed.CompletionProviderAttribute
+Respect.CommandLine.Typed.CompletionProviderAttribute.CompletionProviderAttribute(System.Type! providerType) -> void
+Respect.CommandLine.Typed.CompletionProviderAttribute.ProviderType.get -> System.Type!
+Respect.CommandLine.Typed.ExampleAttribute
+Respect.CommandLine.Typed.ExampleAttribute.CommandLine.get -> string!
+Respect.CommandLine.Typed.ExampleAttribute.Description.get -> string?
+Respect.CommandLine.Typed.ExampleAttribute.Description.set -> void
+Respect.CommandLine.Typed.ExampleAttribute.ExampleAttribute(string! commandLine) -> void
+Respect.CommandLine.Typed.FlagAttribute
+Respect.CommandLine.Typed.FlagAttribute.FlagAttribute() -> void
+Respect.CommandLine.Typed.FlagAttribute.FlagAttribute(string! name) -> void
+Respect.CommandLine.Typed.ITypedCommand<TArgs>
+Respect.CommandLine.Typed.ITypedCommand<TArgs>.CompletionProviders.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.ICompletionProvider!>
+Respect.CommandLine.Typed.ITypedCommand<TArgs>.Converters.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.IValueConverter!>
+Respect.CommandLine.Typed.ITypedCommand<TArgs>.Descriptor.get -> Respect.CommandLine.CommandDescriptor!
+Respect.CommandLine.Typed.ITypedCommand<TArgs>.TryBind(Respect.CommandLine.IParsedValues! values, out TArgs! arguments, out Respect.CommandLine.Diagnostic? diagnostic) -> bool
+Respect.CommandLine.Typed.ITypedCommandHandler<TArgs>
+Respect.CommandLine.Typed.ITypedCommandHandler<TArgs>.ExecuteAsync(TArgs! arguments, Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.Typed.OptionAttribute
+Respect.CommandLine.Typed.OptionAttribute.Aliases.get -> string![]?
+Respect.CommandLine.Typed.OptionAttribute.Aliases.set -> void
+Respect.CommandLine.Typed.OptionAttribute.AllowedValues.get -> string![]?
+Respect.CommandLine.Typed.OptionAttribute.AllowedValues.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Completion.get -> Respect.CommandLine.CompletionKind
+Respect.CommandLine.Typed.OptionAttribute.Completion.set -> void
+Respect.CommandLine.Typed.OptionAttribute.CompletionProvider.get -> System.Type?
+Respect.CommandLine.Typed.OptionAttribute.CompletionProvider.set -> void
+Respect.CommandLine.Typed.OptionAttribute.ConflictsWith.get -> string![]?
+Respect.CommandLine.Typed.OptionAttribute.ConflictsWith.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Default.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.Default.set -> void
+Respect.CommandLine.Typed.OptionAttribute.DependsOn.get -> string![]?
+Respect.CommandLine.Typed.OptionAttribute.DependsOn.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Description.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.Description.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.Typed.OptionAttribute.Effects.set -> void
+Respect.CommandLine.Typed.OptionAttribute.EnvironmentVariable.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.EnvironmentVariable.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Hidden.get -> bool
+Respect.CommandLine.Typed.OptionAttribute.Hidden.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Name.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.Name.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Negatable.get -> bool
+Respect.CommandLine.Typed.OptionAttribute.Negatable.set -> void
+Respect.CommandLine.Typed.OptionAttribute.OptionAttribute() -> void
+Respect.CommandLine.Typed.OptionAttribute.OptionAttribute(string! name) -> void
+Respect.CommandLine.Typed.OptionAttribute.Recursive.get -> bool
+Respect.CommandLine.Typed.OptionAttribute.Recursive.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Required.get -> bool
+Respect.CommandLine.Typed.OptionAttribute.Required.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Secret.get -> bool
+Respect.CommandLine.Typed.OptionAttribute.Secret.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Short.get -> char
+Respect.CommandLine.Typed.OptionAttribute.Short.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Since.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.Since.set -> void
+Respect.CommandLine.Typed.OptionAttribute.Summary.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.Summary.set -> void
+Respect.CommandLine.Typed.OptionAttribute.ValueConverter.get -> System.Type?
+Respect.CommandLine.Typed.OptionAttribute.ValueConverter.set -> void
+Respect.CommandLine.Typed.OptionAttribute.ValueName.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.ValueName.set -> void
+Respect.CommandLine.Typed.OptionAttribute.ValueType.get -> string?
+Respect.CommandLine.Typed.OptionAttribute.ValueType.set -> void
+Respect.CommandLine.Typed.PassthroughAttribute
+Respect.CommandLine.Typed.PassthroughAttribute.PassthroughAttribute() -> void
+Respect.CommandLine.Typed.TypedCommandHandler<TArgs>
+Respect.CommandLine.Typed.TypedCommandHandler<TArgs>.ExecuteAsync(Respect.CommandLine.CommandContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandResult!>
+Respect.CommandLine.Typed.TypedCommandHandler<TArgs>.TypedCommandHandler(Respect.CommandLine.Typed.ITypedCommandHandler<TArgs!>! handler) -> void
+Respect.CommandLine.Typed.ValueAttribute
+Respect.CommandLine.Typed.ValueAttribute.Value.get -> string!
+Respect.CommandLine.Typed.ValueAttribute.ValueAttribute(string! value) -> void
+Respect.CommandLine.Typed.ValueConverterAttribute
+Respect.CommandLine.Typed.ValueConverterAttribute.ConverterType.get -> System.Type!
+Respect.CommandLine.Typed.ValueConverterAttribute.ValueConverterAttribute(System.Type! converterType) -> void

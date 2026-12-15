@@ -276,45 +276,29 @@ public static class CompletionCommands
                 return ValueTask.FromResult(CommandResult.Success);
             }
 
+            var (root, relative) = CompletionScripts.InstallLocation(shell, program);
             var path = CompletionScripts.InstallPath(shell, program);
-            string? temporary = null;
+            bool installed = false;
 
             try
             {
-                var directory = Path.GetDirectoryName(path)!;
-                Directory.CreateDirectory(directory);
+                // The root is the user's own data/config directory; the relative path below it
+                // is opened without following links, so a symlinked intermediate directory is
+                // refused instead of redirecting the script outside the trusted root.
+                Directory.CreateDirectory(root);
 
-                // Write a sibling temporary file with the final mode, then rename it into place.
-                // A crash or a full disk leaves either the old script or the new one, never a
-                // truncated script that the shell would load and then fail in.
-                temporary = Path.Combine(
-                    directory,
-                    "." + Path.GetFileName(path) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-
-                var options = new FileStreamOptions
-                {
-                    Mode = FileMode.CreateNew,
-                    Access = FileAccess.Write,
-                    Share = FileShare.None,
-                };
-
-                if (!OperatingSystem.IsWindows())
-                {
-                    options.UnixCreateMode =
-                        UnixFileMode.UserRead | UnixFileMode.UserWrite |
-                        UnixFileMode.GroupRead | UnixFileMode.OtherRead;
-                }
+                var mode =
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                    UnixFileMode.GroupRead | UnixFileMode.OtherRead;
 
                 var bytes = Encoding.UTF8.GetBytes(script);
-
-                using (var stream = new FileStream(temporary, options))
-                {
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush(flushToDisk: true);
-                }
-
-                File.Move(temporary, path, overwrite: true);
-                temporary = null;
+                installed = ConfinedFile.WriteAtomic(
+                    root,
+                    relative,
+                    bytes,
+                    mode,
+                    replace: true,
+                    createParents: true);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -325,19 +309,15 @@ public static class CompletionCommands
 
                 return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.Failure));
             }
-            finally
+
+            if (!installed)
             {
-                if (temporary is not null)
-                {
-                    try
-                    {
-                        File.Delete(temporary);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        // Cleanup must not replace the useful diagnostic or the success result.
-                    }
-                }
+                context.Output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.HandlerFailed,
+                    $"Could not write '{path}': the destination could not be written safely.",
+                    shell));
+
+                return ValueTask.FromResult(CommandResult.FromExitCode(ExitCodes.Failure));
             }
 
             context.Output.WriteLine($"Wrote {path}");

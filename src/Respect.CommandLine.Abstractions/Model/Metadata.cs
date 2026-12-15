@@ -3,6 +3,49 @@ using System.Collections.Immutable;
 namespace Respect.CommandLine;
 
 /// <summary>
+/// How a command behaves when invoked, for hosts that need to mark safe operations.
+/// </summary>
+public enum CommandExecutionMode
+{
+    /// <summary>An ordinary command that may have side effects described by its effects flags.</summary>
+    Standard = 0,
+
+    /// <summary>A command that only reads state and does not change the host or external systems.</summary>
+    ReadOnly = 1,
+}
+
+/// <summary>
+/// The kinds of side effect a command or one of its parameters can cause.
+/// </summary>
+/// <remarks>
+/// This is declarative metadata and a preflight input for hosts and validators, not an enforced
+/// sandbox. A handler remains responsible for obtaining consent before it performs an effect;
+/// the framework uses the flags to describe the command, render help, and let a host's validator
+/// refuse an invocation before it starts.
+/// </remarks>
+[Flags]
+public enum CommandEffect
+{
+    /// <summary>No declared effect.</summary>
+    None = 0,
+
+    /// <summary>Contacts a network service.</summary>
+    Network = 1 << 0,
+
+    /// <summary>Starts another process.</summary>
+    Process = 1 << 1,
+
+    /// <summary>Reads files or other stored state.</summary>
+    FileRead = 1 << 2,
+
+    /// <summary>Writes or creates files or other stored state.</summary>
+    FileWrite = 1 << 3,
+
+    /// <summary>Deletes files or other stored state.</summary>
+    FileDelete = 1 << 4,
+}
+
+/// <summary>
 /// Whether a command appears in help and completion output.
 /// </summary>
 public enum CommandVisibility

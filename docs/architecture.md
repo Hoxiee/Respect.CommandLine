@@ -18,15 +18,17 @@ holding a name, options, arguments, help text, and metadata. It holds no delegat
 `System.Type`, so it can be serialized and inspected without loading executable code.
 
 ```
-Respect.CommandLine.Abstractions   shared model, contracts, builders, and diagnostics.
+Respect.CommandLine.Abstractions   shared model, contracts, builders, DisplayText, redaction, and diagnostics.
 Respect.CommandLine                the engine. Registry, parser, binder, help, output, execution.
 Respect.CommandLine.Completion     the completion engine and the shell scripts.
 Respect.CommandLine.Process        the optional stdio transport and worker host.
+Respect.CommandLine.Typed          optional attributed contracts + build-time source generator.
 ```
 
-Four packages keep the optional contract surface separate from the engine. An ordinary application
+Five packages keep the optional contract surface separate from the engine. An ordinary application
 references `Respect.CommandLine` (which brings in the model transitively); a plugin or shared
-contract project can reference only `Respect.CommandLine.Abstractions`.
+contract project can reference only `Respect.CommandLine.Abstractions`. The Typed package ships a
+build-time Roslyn generator as an analyzer asset, not a runtime dependency.
 
 Each project's public surface is tracked in `PublicAPI.Shipped.txt` and
 `PublicAPI.Unshipped.txt`. An analyzer fails the build when the code and baseline differ, keeping
@@ -100,6 +102,14 @@ A handler never touches `Console`. It writes prose through `IOutput.WriteLine` a
 through `AddData`/`SetData`, and the framework decides where each goes: under `--json`, prose is
 redirected to standard error and standard output carries exactly one envelope. A handler that obeys
 this is reusable by a GUI shell, which is the reason for the rule.
+
+`ConsoleOutput` is also the single redaction boundary: a per-run `SecretRedactor` (seeded from
+`ApplicationOptions.Redaction`, descriptor `Secret` flags and `context.Redaction.AddSecret(...)`)
+streams prose writes with bounded lookahead, redacts diagnostics and JSON data/envelopes, and never
+splits a secret across chunk boundaries. `DisplayText` supplies grapheme-aware cell width,
+truncation and wrapping for help and host renderers; `CommandResult.Data`/`NextCommands` and
+`Diagnostic.Remedy`/`NextCommand` carry structured continuations and guidance through text, JSON and
+the process transport without prose scraping.
 
 Interactive prompts are deliberately outside the command model. A descriptor says what a command
 accepts; whether a missing value is asked for, how a confirmation is rendered, and where the answer

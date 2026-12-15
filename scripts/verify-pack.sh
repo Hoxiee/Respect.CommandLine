@@ -36,13 +36,14 @@ for project in \
     src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj \
     src/Respect.CommandLine/Respect.CommandLine.csproj \
     src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj \
-    src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj; do
+    src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj \
+    src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj; do
     dotnet restore "$project" --nologo "$@"
 done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -119,10 +120,20 @@ require_dependency Respect.CommandLine.Completion Respect.CommandLine.Abstractio
 require_dependency Respect.CommandLine.Completion Respect.CommandLine
 require_dependency Respect.CommandLine.Process Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Process Respect.CommandLine
+require_dependency Respect.CommandLine.Typed Respect.CommandLine.Abstractions
+
+# The Typed package ships its source generator as an analyzer asset, not a runtime dependency.
+typed_package="${nupkg[Respect.CommandLine.Typed]:-}"
+if [[ -n "$typed_package" ]]; then
+    if ! unzip -l "$typed_package" 'analyzers/dotnet/cs/Respect.CommandLine.Typed.Generators.dll' >/dev/null 2>&1; then
+        echo "verify-pack: Respect.CommandLine.Typed has no analyzers/dotnet/cs/Respect.CommandLine.Typed.Generators.dll." >&2
+        failures=1
+    fi
+fi
 
 if ((failures)); then
     echo "verify-pack: FAILED" >&2
     exit 1
 fi
 
-echo "verify-pack: 4 packages and 4 symbol packages verified."
+echo "verify-pack: ${#packages[@]} packages and ${#packages[@]} symbol packages verified."

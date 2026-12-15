@@ -167,7 +167,15 @@ public static class CompletionSnapshot
         }
     }
 
-    private static async ValueTask<bool> WriteAsync(
+    private static ValueTask<bool> WriteAsync(
+        CommandLineApplication application,
+        CommandCatalog catalog,
+        string path,
+        SnapshotHeader parsedHeader,
+        CancellationToken cancellationToken)
+        => new(WriteCore(application, catalog, path, parsedHeader, cancellationToken));
+
+    private static bool WriteCore(
         CommandLineApplication application,
         CommandCatalog catalog,
         string path,
@@ -221,68 +229,39 @@ public static class CompletionSnapshot
             return Reject(path);
         }
 
-        string? temp = null;
+        string? root = Path.GetDirectoryName(path);
+        string relative = Path.GetFileName(path);
+
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(relative))
+        {
+            return false;
+        }
 
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var candidate = Path.Combine(Path.GetDirectoryName(path)!, $".respect-{Guid.NewGuid():N}.tmp");
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Options = FileOptions.Asynchronous | FileOptions.SequentialScan,
-            };
-
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-
-            await using (var stream = new FileStream(candidate, options))
-            {
-                temp = candidate;
-                // The reader checks the header before touching the body, so a stale input costs
-                // no catalog allocation.
-                await stream.WriteAsync(header, cancellationToken).ConfigureAwait(false);
-                await stream.WriteAsync(NewLine, cancellationToken).ConfigureAwait(false);
-                await stream.WriteAsync(body, cancellationToken).ConfigureAwait(false);
-                await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                stream.Flush(flushToDisk: true);
-            }
+            // The reader checks the header before touching the body, so a stale input costs
+            // no catalog allocation.
+            bool written = ConfinedFile.WriteAtomic(
+                root,
+                relative,
+                header,
+                NewLine,
+                body,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                replace: true,
+                createParents: false,
+                beforePublish: () =>
+                    !cancellationToken.IsCancellationRequested
+                    && application.Registry.Version == catalog.Version);
 
             cancellationToken.ThrowIfCancellationRequested();
-
-            if (application.Registry.Version != catalog.Version)
-            {
-                // Another writer invalidated the registry while this snapshot was being staged.
-                // The candidate is stale, but the file at path may already hold that newer
-                // writer's snapshot, so discarding the temporary file is the whole failure.
-                return false;
-            }
-
-            File.Move(temp, path, overwrite: true);
-            temp = null;
-            return true;
+            return written;
         }
         catch (Exception exception) when (!(exception is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
             return false;
-        }
-        finally
-        {
-            if (temp is not null)
-            {
-                try
-                {
-                    File.Delete(temp);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // A cache write must not mask the host's actual result or cancellation.
-                }
-            }
         }
     }
 
@@ -306,26 +285,18 @@ public static class CompletionSnapshot
             return false;
         }
 
+        string? root = Path.GetDirectoryName(path);
+        string relative = Path.GetFileName(path);
+
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(relative))
+        {
+            return false;
+        }
+
         try
         {
-            // Stat before open. A FIFO or device at this path reports zero length; opening it
-            // without a writer would block the shell's keypress forever.
-            var info = new FileInfo(path);
-            if (!info.Exists || info.LinkTarget is not null || info.Length is <= 0 or > MaxFileBytes)
-            {
-                return false;
-            }
-
-            using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 4096,
-                FileOptions.SequentialScan);
-
-            var openedLength = stream.Length;
-            var afterOpen = new FileInfo(path);
-            if (openedLength is <= 0 or > MaxFileBytes
-                || !afterOpen.Exists
-                || afterOpen.LinkTarget is not null
-                || afterOpen.Length != openedLength)
+            using var stream = ConfinedFile.TryOpenRead(root, relative, MaxFileBytes, out var openedLength);
+            if (stream is null || openedLength is <= 0 or > MaxFileBytes)
             {
                 return false;
             }
@@ -425,15 +396,17 @@ public static class CompletionSnapshot
             return false;
         }
 
+        string? root = Path.GetDirectoryName(path);
+        string relative = Path.GetFileName(path);
+
+        if (string.IsNullOrEmpty(root) || string.IsNullOrEmpty(relative))
+        {
+            return false;
+        }
+
         try
         {
-            if (!File.Exists(path))
-            {
-                return false;
-            }
-
-            File.Delete(path);
-            return true;
+            return ConfinedFile.Delete(root, relative);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

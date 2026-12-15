@@ -420,7 +420,7 @@ public static class ValueBinder
                 var only = supplied[0];
 
                 if (TryConvertOne(option.Name, option.ValueType, option.AllowedValues, only.Text,
-                        ValueSource.CommandLine, origin: null, only.TokenIndex, out var converted))
+                        ValueSource.CommandLine, origin: null, only.TokenIndex, option.Secret, out var converted))
                 {
                     AddSingle(option.Name, converted, ValueSource.CommandLine, parsed.Count);
                 }
@@ -437,7 +437,7 @@ public static class ValueBinder
             foreach (var value in supplied)
             {
                 if (TryConvertOne(option.Name, option.ValueType, option.AllowedValues, value.Text,
-                        ValueSource.CommandLine, origin: null, value.TokenIndex, out var converted))
+                        ValueSource.CommandLine, origin: null, value.TokenIndex, option.Secret, out var converted))
                 {
                     values.Add(converted);
                 }
@@ -455,7 +455,7 @@ public static class ValueBinder
                     var only = parsed.Values[0];
 
                     if (TryConvertOne(argument.Name, argument.ValueType, argument.AllowedValues, only.Text,
-                            ValueSource.CommandLine, origin: null, only.TokenIndex, out var converted))
+                            ValueSource.CommandLine, origin: null, only.TokenIndex, argument.Secret, out var converted))
                     {
                         AddSingle(argument.Name, converted, ValueSource.CommandLine, occurrences: 0);
                     }
@@ -472,7 +472,7 @@ public static class ValueBinder
                 foreach (var value in parsed.Values)
                 {
                     if (TryConvertOne(argument.Name, argument.ValueType, argument.AllowedValues, value.Text,
-                            ValueSource.CommandLine, origin: null, value.TokenIndex, out var converted))
+                            ValueSource.CommandLine, origin: null, value.TokenIndex, argument.Secret, out var converted))
                     {
                         values.Add(converted);
                     }
@@ -484,7 +484,7 @@ public static class ValueBinder
 
             if (argument.DefaultValue is { } declared &&
                 TryConvertOne(argument.Name, argument.ValueType, argument.AllowedValues, declared,
-                    ValueSource.Default, "its declared default", tokenIndex: null, out var defaulted))
+                    ValueSource.Default, "its declared default", tokenIndex: null, argument.Secret, out var defaulted))
             {
                 AddSingle(argument.Name, defaulted, ValueSource.Default, occurrences: 0);
             }
@@ -496,7 +496,7 @@ public static class ValueBinder
             if (raw.Length == 1)
             {
                 return TryConvertOne(option.Name, option.ValueType, option.AllowedValues, raw[0], source, origin,
-                    tokenIndex: null, out var single)
+                    tokenIndex: null, option.Secret, out var single)
                     ? ImmutableArray.Create(single)
                     : ImmutableArray<object?>.Empty;
             }
@@ -506,7 +506,7 @@ public static class ValueBinder
             foreach (var text in raw)
             {
                 if (TryConvertOne(option.Name, option.ValueType, option.AllowedValues, text, source, origin,
-                        tokenIndex: null, out var value))
+                        tokenIndex: null, option.Secret, out var value))
                 {
                     values.Add(value);
                 }
@@ -527,9 +527,11 @@ public static class ValueBinder
             ValueSource source,
             string? origin,
             int? tokenIndex,
+            bool secret,
             out object? value)
         {
             value = null;
+            var originalRaw = raw;
 
             if (!allowedValues.IsEmpty)
             {
@@ -543,7 +545,8 @@ public static class ValueBinder
                 {
                     Report(
                         DiagnosticCodes.InvalidValue,
-                        $"{Describe(target, source, origin)}: '{raw}' is not one of {string.Join(", ", allowedValues)}.",
+                        $"{Describe(target, source, origin)}: '{Mask(raw, secret, originalRaw)}' " +
+                        $"is not one of {string.Join(", ", allowedValues)}.",
                         target,
                         tokenIndex,
                         Suggestions.For(raw, allowedValues, 3));
@@ -595,7 +598,7 @@ public static class ValueBinder
                 Report(
                     DiagnosticCodes.ValueSourceFailed,
                     $"{Describe(target, source, origin)}: the '{valueType.Name}' converter failed: " +
-                    $"{exception.GetType().Name}: {exception.Message}",
+                    $"{exception.GetType().Name}: {Mask(exception.Message, secret, raw, originalRaw)}",
                     target,
                     tokenIndex,
                     []);
@@ -611,7 +614,7 @@ public static class ValueBinder
 
             Report(
                 DiagnosticCodes.InvalidValue,
-                $"{Describe(target, source, origin)}: {error}",
+                $"{Describe(target, source, origin)}: {Mask(error ?? "invalid value", secret, raw, originalRaw)}",
                 target,
                 tokenIndex,
                 []);
@@ -703,6 +706,24 @@ public static class ValueBinder
         /// not type it — otherwise a complaint about a value nobody can see in the line reads as
         /// nonsense.
         /// </summary>
+        private static string Mask(string text, bool secret, params string?[] values)
+        {
+            if (!secret)
+            {
+                return text;
+            }
+
+            foreach (var value in values)
+            {
+                if (!string.IsNullOrEmpty(value))
+                {
+                    text = text.Replace(value, Redaction.Marker, StringComparison.Ordinal);
+                }
+            }
+
+            return text;
+        }
+
         private static string Describe(string target, ValueSource source, string? origin)
             => source == ValueSource.CommandLine || origin is null
                 ? $"Invalid value for '{target}'"

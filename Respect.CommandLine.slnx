@@ -11,12 +11,15 @@
     <Project Path="src/Respect.CommandLine/Respect.CommandLine.csproj" />
     <Project Path="src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
     <Project Path="src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj" />
+    <Project Path="src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj" />
+    <Project Path="src/Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Sample.Aot/Sample.Aot.csproj" />
     <Project Path="samples/Sample.Cli/Sample.Cli.csproj" />
     <Project Path="samples/Sample.CompletionFrontend/Sample.CompletionFrontend.csproj" />
     <Project Path="samples/Sample.Plugin/Sample.Plugin.csproj" />
+    <Project Path="samples/Sample.Typed/Sample.Typed.csproj" />
     <Project Path="samples/Sample.Worker/Sample.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -25,5 +28,6 @@
     <Project Path="tests/Respect.CommandLine.Conformance.Tests/Respect.CommandLine.Conformance.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Integration.Tests/Respect.CommandLine.Integration.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Process.Tests/Respect.CommandLine.Process.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Typed.Tests/Respect.CommandLine.Typed.Tests.csproj" />
   </Folder>
 </Solution>

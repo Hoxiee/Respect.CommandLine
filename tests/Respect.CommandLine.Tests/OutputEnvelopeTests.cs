@@ -34,15 +34,15 @@ public sealed class OutputEnvelopeTests
     [Fact]
     public void ToJsonAlwaysCarriesEveryKeyEvenWhenEmpty()
     {
-        // A consumer switches on all seven keys unconditionally; a missing one is a parse error.
+        // A consumer switches on every documented key unconditionally; a missing one is a parse error.
         var json = new OutputEnvelope { Status = ExecutionStatus.Success, ExitCode = 0 }.ToJson();
 
-        Assert.Equal(7, json.Count);
+        Assert.Equal(8, json.Count);
 
         foreach (var key in new[]
         {
             "contractVersion", "command", "commandId",
-            "status", "exitCode", "data", "diagnostics",
+            "status", "exitCode", "data", "nextCommands", "diagnostics",
         })
         {
             Assert.True(json.ContainsKey(key), $"missing key {key}");
@@ -78,6 +78,38 @@ public sealed class OutputEnvelopeTests
 
         var array = Assert.IsType<JsonArray>(node);
         Assert.Empty(array);
+    }
+
+    [Fact]
+    public void ADefaultNextCommandsListSerializesAsAnEmptyArrayAndCarriesHints()
+    {
+        var empty = Assert.IsType<JsonArray>(
+            new OutputEnvelope { Status = ExecutionStatus.Success, ExitCode = 0 }.ToJson()["nextCommands"]);
+        Assert.Empty(empty);
+
+        var envelope = new OutputEnvelope
+        {
+            Status = ExecutionStatus.Success,
+            ExitCode = 0,
+            NextCommands =
+            [
+                new NextCommand
+                {
+                    Command = "install",
+                    Arguments = ["--force"],
+                    Title = "Install",
+                    Reason = "Nothing is installed.",
+                },
+            ],
+        };
+
+        var json = envelope.ToJson();
+        var hint = Assert.IsType<JsonObject>(Assert.IsType<JsonArray>(json["nextCommands"])[0]);
+
+        Assert.Equal("install", (string?)hint["command"]);
+        Assert.Equal("--force", (string?)hint["arguments"]![0]);
+        Assert.Equal("Install", (string?)hint["title"]);
+        Assert.Equal("Nothing is installed.", (string?)hint["reason"]);
     }
 
     [Fact]
@@ -127,7 +159,7 @@ public sealed class OutputEnvelopeTests
         var text = envelope.ToJsonString();
         var reparsed = JsonNode.Parse(text)!.AsObject();
 
-        Assert.Equal(7, reparsed.Count);
+        Assert.Equal(8, reparsed.Count);
         Assert.Equal(command, (string?)reparsed["command"]);
         Assert.Equal("Failure", (string?)reparsed["status"]);
         Assert.Equal(1, (int?)reparsed["exitCode"]);

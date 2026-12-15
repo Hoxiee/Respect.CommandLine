@@ -103,6 +103,10 @@ process target fails with [`RCL3001`](diagnostics.md).
   to the same `ConsoleOutput` it uses in process, so `--json` keeps prose on standard error and puts
   data in the envelope, and diagnostics keep their normal rendering and envelope positions. A worker
   whose output stream fails exits with code `1`.
+- **Structured results and diagnostics return unchanged.** A worker result frame carries the
+  exit code, diagnostics (including `remedy` and `nextCommand`), `data`, and `nextCommands`; the
+  host applies `data`/`nextCommands` and renders diagnostics through its own output boundary, so
+  registered secrets are redacted there even when a worker reported them raw.
 - **Exit codes and diagnostics return unchanged.** A handler that throws becomes `RCL3002`, a
   handler that reports failure keeps its exit code, and cancellation becomes exit `130` with
   `RCL3003`. The worker catches handler exceptions; a worker that crashes or violates the protocol

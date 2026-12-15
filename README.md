@@ -179,9 +179,10 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 |---|---|
 | Parsing | POSIX/GNU conventions: short-option bundles, `--name=value`, `--`, GNU prefix matching, operands after options, and `POSIXLY_CORRECT`; recursive options, opt-in unmatched-token passthrough, a shell-independent command-line splitter, and bounded `@file` response files. |
 | Binding | Typed options and arguments with `command line > environment > configuration > default` precedence; handlers can inspect which source won, and host validators run on the bound values before invocation. |
-| Help | Deterministic text help, optional colour, compact policies, and machine-readable `--help --json`. |
-| Diagnostics | Stable `RCL` codes, did-you-mean suggestions, one diagnostic per mistake, and the command's usage block on errors. |
-| Output | A versioned `--json` envelope that keeps prose on standard error and data on standard output; exit codes follow GNU conventions. |
+| Security | Secret-marked options/arguments plus `SecretRedactor` redact prose, diagnostics, JSON data, envelopes and completion contexts; confined completion file I/O resists symlink/FIFO/parent-swap races. |
+| Help | Deterministic text help in display-cell widths, optional colour, compact policies, metadata annotations/groups, and machine-readable `--help --json`. |
+| Diagnostics | Stable `RCL` codes, did-you-mean suggestions, remedies and structured next-command hints, one diagnostic per mistake, and the command's usage block on errors. |
+| Output | A versioned `--json` envelope (contract 2) with structured data and next-command hints, prose on standard error, and GNU exit codes. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, and an optional out-of-process transport. |
 | Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
@@ -199,12 +200,15 @@ the ownership rules.
 | `Respect.CommandLine` | `dotnet add package Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, diagnostics, output, and execution. |
 | `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
 | `Respect.CommandLine.Process` | `dotnet add package Respect.CommandLine.Process` | Optional out-of-process command transport over stdio. |
+| `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping and completion provider registration. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All four packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
+All five packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
 no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
-`Respect.CommandLine.Completion` when you want shell completion, or `Respect.CommandLine.Process`
-when commands run in a worker process. There is no plugin loader or assembly discovery involved.
+`Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
+when commands run in a worker process, or `Respect.CommandLine.Typed` for typed declarations whose
+descriptor/binder are generated at build time. There is no plugin loader or assembly discovery
+involved.
 
 ## Runtime-extensible hosts
 
@@ -285,7 +289,7 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 
 | Guide | What it covers |
 |---|---|
-| [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, and enable completion. |
+| [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, enable completion, and declare typed commands. |
 | [System.CommandLine compatibility](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/system-command-line-compatibility.md) | Concept mapping, covered features, safety differences, and deliberate CLI-syntax deviations for teams migrating from System.CommandLine. |
 | [Architecture](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/architecture.md) | Commands as data, immutable catalog snapshots, and the execution pipeline. |
 | [Help output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/help-output.md) | Text and JSON help, colours, compact layouts, and global option ownership. |

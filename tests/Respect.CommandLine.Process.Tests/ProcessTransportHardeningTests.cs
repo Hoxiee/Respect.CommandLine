@@ -67,6 +67,17 @@ public sealed class ProcessTransportHardeningTests
     }
 
     [Fact]
+    public void ErrorMessageTruncationDoesNotSplitASurrogatePair()
+    {
+        var text = "ab🚀cd";
+
+        var limited = ProcessProtocol.Limit(text, 3);
+
+        Assert.Equal("ab...", limited);
+        Assert.DoesNotContain('\uFFFD', limited);
+    }
+
+    [Fact]
     public void CloningAWorkerTemplatePreservesCredentialsAndEnvironment()
     {
         var template = new ProcessStartInfo

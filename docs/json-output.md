@@ -11,26 +11,30 @@ acme build -j 8 App.csproj --json | jq -e '.status == "Success"'
 
 ```json
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "command": "build",
   "commandId": "acme.build",
   "status": "Success",
   "exitCode": 0,
   "data": { "jobs": 8 },
+  "nextCommands": [
+    { "command": "publish", "arguments": ["--target", "linux"], "title": "Publish" }
+  ],
   "diagnostics": []
 }
 ```
 
-These seven keys are always present, including `null` and empty arrays:
+These eight keys are always present, including `null` and empty arrays:
 
 | Key | Meaning |
 |---|---|
-| `contractVersion` | Version of this envelope shape. |
+| `contractVersion` | Version of this envelope shape (`2` for the `nextCommands` field). |
 | `command` | The command path as typed, or `null` when routing failed. |
 | `commandId` | Stable command identifier, or `null`. Scripts should switch on this. |
 | `status` | `Success`, `Failure`, `UsageError`, or `Cancelled`. |
 | `exitCode` | The process exit code. |
 | `data` | Structured data produced by the handler, or `null`. |
+| `nextCommands` | Follow-up command hints in order; empty when none. |
 | `diagnostics` | Warnings and errors in reporting order. |
 
 The usual exit codes are `0` success, `1` command failure, `2` usage error, and `130` interrupted.
@@ -46,12 +50,13 @@ A failed run still writes one valid document:
 
 ```json
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "command": "build",
   "commandId": "acme.build",
   "status": "UsageError",
   "exitCode": 2,
   "data": null,
+  "nextCommands": [],
   "diagnostics": [
     {
       "code": "RCL1002",
@@ -78,11 +83,19 @@ context.Output.AddData("jobs", 8);                 // data in the envelope
 ```
 
 `AddData(string, JsonNode?)` adds one key. `SetData(JsonNode?)` replaces the object. Typed payloads
-can use `SetData<T>(T, JsonTypeInfo<T>)`, which remains trimming- and Native AOT-safe.
+can use `SetData<T>(T, JsonTypeInfo<T>)`, which remains trimming- and Native AOT-safe. A handler can
+also return `CommandResult.Data` and `CommandResult.NextCommands`; the application applies them
+after the handler returns, with result data winning over earlier streamed data.
+
+Diagnostics may carry `remedy` and `nextCommand`, rendered as extra lines in text mode and carried
+in the envelope's `diagnostics` array. Secret values declared with `Secret()` or registered on
+`context.Redaction` are replaced with `[REDACTED]` (or another marker when that literal itself is a
+secret) in prose, diagnostics, `data`, `nextCommands`, and process output; worker input values stay
+raw so the handler can do its work.
 
 The engine does not automatically copy parsed arguments into `data`; a command's payload is its
 own contract. When useful, `context.DescribeValues()` returns every bound value together with its
-source (`CommandLine`, environment, configuration, or default):
+source (`CommandLine`, environment, configuration, or default), with secret values redacted:
 
 ```csharp
 context.Output.AddData("values", context.DescribeValues());

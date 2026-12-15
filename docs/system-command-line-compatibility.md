@@ -19,6 +19,7 @@ deliberate differences so a migration has no hidden surprises.
 | `TreatUnmatchedTokensAsErrors = false` | `CommandBuilder.AllowUnmatchedTokens()`; unknown options and excess operands join `context.Values.UnparsedTokens` in source order. |
 | `ResponseFileTokenReplacer` / `@file` | `ResponseFileExpander` / `ApplicationOptions.ResponseFiles`; enabled for `RunAsync` by default, bounded and strict UTF-8. |
 | `ParseResult` | `ArgumentParser.Parse`, `CommandRouter.Route`, and `ParseResult` (`Options`, `Arguments`, `Diagnostics`, `UnparsedTokens`). |
+| Attribute-declared arguments (`System.CommandLine` 2.x style / manual adapters) | Optional `Respect.CommandLine.Typed` package: attributed partial classes generate a pure descriptor, reflection-free binder, enum/converter mapping and completion provider table. |
 | `CommandLineParser.SplitCommandLine` | `CommandLineTokenizer.Tokenize` (diagnostics) or `Split` (returns arguments) and `RunAsync(string)`. |
 | `VersionOption` / `HelpOption` | `StandardOptions` (`--help`, `--version`, `--json`, `--no-color`), rendered from the same catalog. |
 | `CompletionSources` / `[suggest]` | The optional `Respect.CommandLine.Completion` package (`AddCompletion`), shell scripts, custom providers, and cached static frontend. |

@@ -56,6 +56,12 @@ public sealed record ApplicationOptions
     /// <summary>Gets the converters used to bind values.</summary>
     public ValueConverterRegistry Converters { get; init; } = ValueConverterRegistry.Default;
 
+    /// <summary>
+    /// Gets secrets known before a run starts. Each run clones this redactor so runtime-discovered
+    /// secrets never leak into another concurrent invocation.
+    /// </summary>
+    public SecretRedactor? Redaction { get; init; }
+
     /// <summary>Gets the configuration sources consulted after the environment.</summary>
     public ImmutableArray<IConfigurationSource> ConfigurationSources { get; init; } = [];
 

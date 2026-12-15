@@ -17,9 +17,11 @@ error RCL1001: Unknown command 'buld'.
   did you mean: build?
 ```
 
-Under `--json` the same diagnostic is an element of the envelope's `diagnostics` array, with
-`target`, `tokenIndex` and `suggestions` when it knows them. See
-[json-output.md](json-output.md) for those fields.
+When a diagnostic carries a `Remedy` or `NextCommand`, text mode appends an indented
+`remedy: …` / `next: …` line; under `--json` those fields are `remedy` and `nextCommand` in the
+same diagnostic object. Registered secret values and values of options/arguments marked `Secret`
+are redacted from diagnostic text before escaping, including binding errors for malformed secret
+values.
 
 ## The three families
 

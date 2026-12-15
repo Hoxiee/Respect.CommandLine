@@ -3,6 +3,44 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
+## Unreleased
+
+### Added
+
+- **Secret-aware descriptors and redaction.** `OptionDescriptor.Secret`, `ArgumentDescriptor.Secret`,
+  `ApplicationOptions.Redaction`, `CommandContext.Redaction`, `SecretRedactor` and
+  `SecretRedactionSession` redact diagnostics, prose chunks (including secrets split across writes
+  or worker frames), JSON data, envelopes and completion-provider contexts. Binding diagnostics for
+  malformed secret values mask the raw token. Worker input values stay raw so handlers still work.
+- **Structured result and guidance.** `CommandResult.Data`, `CommandResult.NextCommands`,
+  `NextCommand`, and `Diagnostic.Remedy`/`NextCommand` flow through text output, JSON envelopes
+  (`contractVersion` 2, fixed `nextCommands` key), process result frames and help. Workers carry
+  data/next commands and diagnostics; the host applies and redacts them.
+- **Descriptor metadata.** Commands expose `Group`, `Order`, `PayloadType`, `Execution` and `Effects`;
+  options and arguments expose `Secret` and `Effects`, with builder methods and schema entries. Help
+  renders the annotations, orders grouped siblings, and redacts secret defaults; `--help --json`
+  carries the fields and completion keeps offering declared names.
+- **Typed attributed commands (`Respect.CommandLine.Typed`).** Optional runtime package plus a
+  Roslyn incremental generator: attributed partial classes generate a pure `CommandDescriptor`,
+  reflection-free `ITypedCommand<T>` binder, enum/`[Value]` mapping, custom `[ValueConverter]`
+  instances, `[Completion]`/`[CompletionProvider]` registration, passthrough tokens, and descriptor
+  metadata (`Secret`, `Effects`, `Group`/`Order`, `PayloadType`, `ReadOnly`, recursive options).
+  Generator diagnostics `RCLT001`–`RCLT009` reject malformed declarations; the generator is packed
+  under `analyzers/dotnet/cs` and has no runtime dependency. `samples/Sample.Typed` is published
+  with Native AOT in CI.
+- **Terminal text primitives.** `DisplayText` measures grapheme-aware cell width (ANSI-aware),
+  truncates without splitting clusters, and wraps prose or literal text with boundary preference;
+  help layout measures tags and words in cells.
+- **Confined completion file I/O.** `ConfinedFile` anchors Linux/macOS directory descriptors and
+  Windows directory handles, refuses symlinks/reparse points/FIFOs/devices and lexical path
+  escapes, stages atomic writes and deletes without path-based truncation; snapshot read/write/
+  invalidate and completion script installation use it. Supported-platform P/Invoke failures fail
+  closed; unsupported platforms keep a documented best-effort fallback.
+
+### Changed
+
+- `OutputEnvelope.CurrentVersion` is `2` because every envelope now always carries `nextCommands`.
+
 ## 0.2.0 - 2026-12-15
 
 ### Added

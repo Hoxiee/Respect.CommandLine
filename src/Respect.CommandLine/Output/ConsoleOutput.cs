@@ -33,10 +33,14 @@ public sealed class ConsoleOutput : IOutput
     private readonly TextWriter _standardOutput;
     private readonly TextWriter _standardError;
     private readonly TerminalCapabilities _capabilities;
+    private readonly SecretRedactor _redactor;
+    private readonly SecretRedactionSession _outputRedaction;
+    private readonly SecretRedactionSession _errorRedaction;
     private readonly object _gate = new();
     private readonly object _outputGate;
     private readonly object _errorGate;
     private ImmutableArray<Diagnostic>.Builder? _diagnostics;
+    private ImmutableArray<NextCommand> _nextCommands = [];
     private JsonNode? _data;
     private int _outputFaulted;
     private int _errorFaulted;
@@ -49,19 +53,52 @@ public sealed class ConsoleOutput : IOutput
     /// <param name="machineReadable">Whether the run is in <c>--json</c> mode.</param>
     /// <param name="standardOutput">Where human text goes in text mode; <see cref="Console.Out"/> when null.</param>
     /// <param name="standardError">Where diagnostics and progress go; <see cref="Console.Error"/> when null.</param>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ApiDesign",
+        "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
+        Justification = "The five-parameter overload takes an explicit SecretRedactor; existing callers keep the four-parameter convenience overload.")]
     public ConsoleOutput(
         TerminalCapabilities? capabilities = null,
         bool machineReadable = false,
         TextWriter? standardOutput = null,
         TextWriter? standardError = null)
+        : this(capabilities, machineReadable, standardOutput, standardError, new SecretRedactor())
     {
+    }
+
+    /// <summary>
+    /// Creates an output over the given writers with an explicit secret redactor.
+    /// </summary>
+    /// <param name="capabilities">What the terminal can do; <see cref="TerminalCapabilities.Plain"/> when null.</param>
+    /// <param name="machineReadable">Whether the run is in <c>--json</c> mode.</param>
+    /// <param name="standardOutput">Where human text goes in text mode; <see cref="Console.Out"/> when null.</param>
+    /// <param name="standardError">Where diagnostics and progress go; <see cref="Console.Error"/> when null.</param>
+    /// <param name="redactor">The redactor applied to text, diagnostics, data, and envelopes.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="redactor"/> is <see langword="null"/>.</exception>
+    public ConsoleOutput(
+        TerminalCapabilities? capabilities,
+        bool machineReadable,
+        TextWriter? standardOutput,
+        TextWriter? standardError,
+        SecretRedactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(redactor);
+
         _capabilities = capabilities ?? TerminalCapabilities.Plain;
+        _redactor = redactor;
         IsMachineReadable = machineReadable;
         _standardOutput = standardOutput ?? Console.Out;
         _standardError = standardError ?? Console.Error;
         _outputGate = WriterGateFor(_standardOutput);
         _errorGate = WriterGateFor(_standardError);
+        _outputRedaction = redactor.CreateSession();
+        _errorRedaction = ReferenceEquals(_standardOutput, _standardError)
+            ? _outputRedaction
+            : redactor.CreateSession();
     }
+
+    /// <summary>Gets the redactor applied to this output.</summary>
+    public SecretRedactor Redaction => _redactor;
 
     /// <inheritdoc/>
     public bool IsMachineReadable { get; }
@@ -75,13 +112,14 @@ public sealed class ConsoleOutput : IOutput
     public int Width => _capabilities.Width;
 
     /// <summary>Gets the structured payload accumulated so far, or <see langword="null"/>.</summary>
+    /// <remarks>Secret values are redacted in the returned copy.</remarks>
     public JsonNode? Data
     {
         get
         {
             lock (_gate)
             {
-                return _data;
+                return _redactor.HasSecrets ? _redactor.Redact(_data) : _data;
             }
         }
     }
@@ -95,6 +133,46 @@ public sealed class ConsoleOutput : IOutput
             {
                 return _diagnostics?.ToImmutable() ?? [];
             }
+        }
+    }
+
+    /// <summary>Gets follow-up commands attached to the result, redacted.</summary>
+    public ImmutableArray<NextCommand> NextCommands
+    {
+        get
+        {
+            lock (_gate)
+            {
+                if (_nextCommands.IsDefaultOrEmpty)
+                {
+                    return [];
+                }
+
+                if (!_redactor.HasSecrets)
+                {
+                    return _nextCommands;
+                }
+
+                var builder = ImmutableArray.CreateBuilder<NextCommand>(_nextCommands.Length);
+
+                foreach (var command in _nextCommands)
+                {
+                    if (_redactor.Redact(command) is { } safe)
+                    {
+                        builder.Add(safe);
+                    }
+                }
+
+                return builder.ToImmutable();
+            }
+        }
+    }
+
+    internal void SetNextCommands(ImmutableArray<NextCommand> commands)
+    {
+        lock (_gate)
+        {
+            _nextCommands = commands.IsDefault ? [] : commands;
         }
     }
 
@@ -140,16 +218,22 @@ public sealed class ConsoleOutput : IOutput
     {
         ArgumentNullException.ThrowIfNull(diagnostic);
 
+        var safe = _redactor.RedactDiagnostic(diagnostic);
+
         lock (_gate)
         {
+            // Flush pending prose first so a diagnostic never jumps ahead of the line that was
+            // being written before it.
+            FlushRedactionUnlocked();
+
             // Recorded whatever the severity, printed only when it is not hidden: hidden means
             // "carried for tooling, never rendered", so dropping it here would put it out of
             // reach of the envelope and of a host inspecting what happened.
-            (_diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(diagnostic);
+            (_diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(safe);
 
-            if (!IsMachineReadable && diagnostic.Severity != DiagnosticSeverity.Hidden)
+            if (!IsMachineReadable && safe.Severity != DiagnosticSeverity.Hidden)
             {
-                WriteUnlocked(_standardError, Format(diagnostic, SupportsColor));
+                WriteUnlocked(_standardError, Format(safe, SupportsColor));
             }
         }
     }
@@ -210,20 +294,38 @@ public sealed class ConsoleOutput : IOutput
 
         if (IsMachineReadable)
         {
+            var safe = envelope with
+            {
+                Data = _redactor.Redact(envelope.Data),
+                Diagnostics = envelope.Diagnostics.IsDefaultOrEmpty
+                    ? envelope.Diagnostics
+                    : [.. envelope.Diagnostics.Select(_redactor.RedactDiagnostic)],
+                NextCommands = envelope.NextCommands.IsDefaultOrEmpty
+                    ? envelope.NextCommands
+                    : [.. envelope.NextCommands.Select(command => _redactor.Redact(command)!)],
+            };
+
             // Serialize before taking the locks so a serialization failure reaches the caller
             // without any part of a second document being written.
-            var document = envelope.ToJsonString() + "\n";
+            var document = safe.ToJsonString() + "\n";
 
             lock (_gate)
             {
+                FlushRedactionUnlocked();
+                FlushUnlocked(_standardOutput);
+                FlushUnlocked(_standardError);
+
                 // One write, one newline: a stream of runs stays a stream of JSON documents, and
                 // the writer gate keeps another run from inserting its document inside this one.
                 WriteUnlocked(_standardOutput, document);
             }
+
+            return;
         }
 
         lock (_gate)
         {
+            FlushRedactionUnlocked();
             FlushUnlocked(_standardOutput);
             FlushUnlocked(_standardError);
         }
@@ -233,8 +335,29 @@ public sealed class ConsoleOutput : IOutput
     {
         lock (_gate)
         {
+            FlushRedactionUnlocked();
             FlushUnlocked(_standardOutput);
             FlushUnlocked(_standardError);
+        }
+    }
+
+    private void FlushRedactionUnlocked()
+    {
+        var outputTail = _outputRedaction.Flush();
+
+        if (outputTail.Length > 0)
+        {
+            WriteUnlocked(_standardOutput, outputTail);
+        }
+
+        if (!ReferenceEquals(_errorRedaction, _outputRedaction))
+        {
+            var errorTail = _errorRedaction.Flush();
+
+            if (errorTail.Length > 0)
+            {
+                WriteUnlocked(_standardError, errorTail);
+            }
         }
     }
 
@@ -282,24 +405,79 @@ public sealed class ConsoleOutput : IOutput
         var head = color && style.Length > 0 ? style + severity + "\u001b[0m" : severity;
         var text = $"{head} {TextSanitizer.Escape(diagnostic.Code)}: {TextSanitizer.Escape(diagnostic.Message)}\n";
 
-        if (diagnostic.Suggestions.IsEmpty)
+        if (!diagnostic.Suggestions.IsEmpty)
         {
-            return text;
-        }
+            var suggestions = new StringBuilder();
 
-        var suggestions = new StringBuilder();
-
-        for (var index = 0; index < diagnostic.Suggestions.Length; index++)
-        {
-            if (index > 0)
+            for (var index = 0; index < diagnostic.Suggestions.Length; index++)
             {
-                suggestions.Append(", ");
+                if (index > 0)
+                {
+                    suggestions.Append(", ");
+                }
+
+                suggestions.Append(TextSanitizer.Escape(diagnostic.Suggestions[index]));
             }
 
-            suggestions.Append(TextSanitizer.Escape(diagnostic.Suggestions[index]));
+            text += "  did you mean: " + suggestions + "?\n";
         }
 
-        return text + "  did you mean: " + suggestions + "?\n";
+        if (!string.IsNullOrWhiteSpace(diagnostic.Remedy))
+        {
+            text += "  remedy: " + TextSanitizer.Escape(diagnostic.Remedy) + "\n";
+        }
+
+        if (diagnostic.NextCommand is { } next)
+        {
+            text += "  next: " + TextSanitizer.Escape(FormatNextCommand(next)) + "\n";
+        }
+
+        return text;
+    }
+
+    internal static string FormatNextCommand(NextCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (command.Arguments.IsDefaultOrEmpty)
+        {
+            return command.Command;
+        }
+
+        var builder = new StringBuilder(command.Command);
+
+        foreach (var argument in command.Arguments)
+        {
+            builder.Append(' ').Append(Quote(argument));
+        }
+
+        return builder.ToString();
+    }
+
+    private static string Quote(string argument)
+    {
+        if (argument.Length == 0)
+        {
+            return "''";
+        }
+
+        var needsQuote = false;
+
+        foreach (var character in argument)
+        {
+            if (char.IsWhiteSpace(character) || character is '\'' or '"' or '\\' or '$' or '`')
+            {
+                needsQuote = true;
+                break;
+            }
+        }
+
+        if (!needsQuote)
+        {
+            return argument;
+        }
+
+        return "'" + argument.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
     }
 
     private void WriteTo(TextWriter writer, string text)
@@ -308,7 +486,13 @@ public sealed class ConsoleOutput : IOutput
 
         lock (_gate)
         {
-            WriteUnlocked(writer, text);
+            var stream = ReferenceEquals(writer, _standardError) ? _errorRedaction : _outputRedaction;
+            var safe = stream.Write(text);
+
+            if (safe.Length > 0)
+            {
+                WriteUnlocked(writer, safe);
+            }
         }
     }
 

@@ -45,6 +45,8 @@ public sealed class OptionBuilder
     private string? _defaultValue;
     private bool _required;
     private bool _hidden;
+    private bool _secret;
+    private CommandEffect _effects;
     private bool _recursive;
     private string? _environmentVariable;
     private bool _supportsNegation;
@@ -240,6 +242,23 @@ public sealed class OptionBuilder
         return this;
     }
 
+    /// <summary>Marks the option's value as secret so rendered output and completion redact it.</summary>
+    /// <returns>The same builder.</returns>
+    public OptionBuilder Secret()
+    {
+        _secret = true;
+        return this;
+    }
+
+    /// <summary>Declares side effects associated with supplying this option.</summary>
+    /// <param name="effects">The effects.</param>
+    /// <returns>The same builder.</returns>
+    public OptionBuilder Effects(CommandEffect effects)
+    {
+        _effects |= effects;
+        return this;
+    }
+
     /// <summary>Makes this option available on every descendant command as well.</summary>
     /// <returns>The same builder.</returns>
     public OptionBuilder Recursive()
@@ -375,6 +394,8 @@ public sealed class OptionBuilder
         DefaultValue = _defaultValue,
         Required = _required,
         Hidden = _hidden,
+        Secret = _secret,
+        Effects = _effects,
         Recursive = _recursive,
         EnvironmentVariable = _environmentVariable,
         AllowedValues = [.. _allowedValues],

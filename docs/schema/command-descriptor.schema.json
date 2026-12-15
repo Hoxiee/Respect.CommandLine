@@ -82,6 +82,33 @@
           "type": "string",
           "description": "The version in which this command was introduced, for documentation."
         },
+        "group": {
+          "type": "string",
+          "description": "Optional group or category this command belongs to for help and palettes."
+        },
+        "order": {
+          "type": "integer",
+          "default": 0,
+          "description": "Relative ordering hint among siblings in the same group; lower values come first."
+        },
+        "payloadType": {
+          "type": "string",
+          "description": "Stable machine payload schema name returned by this command, when it has one."
+        },
+        "execution": {
+          "type": "string",
+          "enum": [
+            "Standard",
+            "ReadOnly"
+          ],
+          "default": "Standard",
+          "description": "Whether the command is an ordinary effect-bearing command or a read-only command."
+        },
+        "effects": {
+          "type": "string",
+          "default": "None",
+          "description": "Declared side effects as flags: None or a comma-separated combination of Network, Process, FileRead, FileWrite, FileDelete. Metadata and preflight input, not an enforced sandbox."
+        },
         "metadata": {
           "$ref": "#/$defs/metadata",
           "description": "Arbitrary string-keyed metadata: the extension point for concerns the model does not know about."
@@ -157,6 +184,16 @@
           "type": "boolean",
           "default": false,
           "description": "Whether this option is omitted from help listings."
+        },
+        "secret": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether this option's value is secret and must be redacted from rendered output, diagnostics, completion questions and envelopes."
+        },
+        "effects": {
+          "type": "string",
+          "default": "None",
+          "description": "Declared side effects associated with supplying this option: None or a comma-separated combination of Network, Process, FileRead, FileWrite, FileDelete."
         },
         "recursive": {
           "type": "boolean",
@@ -253,6 +290,16 @@
         "since": {
           "type": "string",
           "description": "The version in which this argument was introduced, for documentation."
+        },
+        "secret": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether this argument's value is secret and must be redacted from rendered output, diagnostics, completion questions and envelopes."
+        },
+        "effects": {
+          "type": "string",
+          "default": "None",
+          "description": "Declared side effects associated with supplying this argument: None or a comma-separated combination of Network, Process, FileRead, FileWrite, FileDelete."
         },
         "isRequired": {
           "type": "boolean",

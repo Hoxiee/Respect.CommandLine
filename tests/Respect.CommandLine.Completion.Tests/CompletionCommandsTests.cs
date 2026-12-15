@@ -436,6 +436,73 @@ public sealed class CompletionCommandsTests
     }
 
     [Fact]
+    public async Task InstallRefusesASymlinkedIntermediateDirectory()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows(), "Symbolic links need privileges on Windows.");
+
+        var root = Directory.CreateTempSubdirectory("respect-install-").FullName;
+        var outside = Directory.CreateTempSubdirectory("respect-install-outside-").FullName;
+        var previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", root);
+
+        try
+        {
+            string link = Path.Combine(root, "bash-completion");
+            Directory.CreateSymbolicLink(link, outside);
+
+            var (app, stdout, stderr) = Build();
+            var exit = await app.RunAsync(["completion", "bash", "--install"], Token);
+
+            Assert.Equal(ExitCodes.Failure, exit);
+            Assert.Contains(DiagnosticCodes.HandlerFailed, stderr.ToString(), StringComparison.Ordinal);
+            Assert.Empty(stdout.ToString());
+            Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+            Assert.Single(Directory.EnumerateFileSystemEntries(root));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous);
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task InstallWritesAReadableScriptOnUnix()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Directory.CreateTempSubdirectory("respect-install-").FullName;
+        var previous = Environment.GetEnvironmentVariable("XDG_DATA_HOME");
+        Environment.SetEnvironmentVariable("XDG_DATA_HOME", root);
+
+        try
+        {
+            var (app, _, _) = Build();
+            Assert.Equal(0, await app.RunAsync(["completion", "bash", "--install"], Token));
+
+            var path = CompletionScripts.InstallPath("bash", "app");
+            const UnixFileMode expected =
+                UnixFileMode.UserRead | UnixFileMode.UserWrite |
+                UnixFileMode.GroupRead | UnixFileMode.OtherRead;
+            const UnixFileMode mask =
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+                UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+                UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+
+            Assert.Equal(expected, File.GetUnixFileMode(path) & mask);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("XDG_DATA_HOME", previous);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ANameNoShellCouldQuoteIsRefusedAtStartup()
     {
         // Raised when completion is added rather than when a script is asked for, so the problem is

@@ -262,14 +262,15 @@ public sealed class CommandLineApplication
         ImmutableArray<Diagnostic> inputDiagnostics,
         CancellationToken cancellationToken)
     {
+        var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
         var prescan = expandedTokens is { } tokens ? Prescan(tokens) : Prescan(arguments);
         var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
-        var output = new OutputSlot();
+        var output = new OutputSlot { Redactor = redaction };
 
         if (!prescan.Json && !prescan.NoColor)
         {
             output.Output = new ConsoleOutput(
-                terminal, machineReadable: false, Options.StandardOutput, Options.StandardError);
+                terminal, machineReadable: false, Options.StandardOutput, Options.StandardError, redaction);
         }
 
         CancellationTokenSource? cancellation = null;
@@ -316,7 +317,8 @@ public sealed class CommandLineApplication
                     terminal,
                     prescan.Json && OwnsGlobal(JsonOption),
                     Options.StandardOutput,
-                    Options.StandardError);
+                    Options.StandardError,
+                    output.Redactor);
                 output.Output = current;
             }
 
@@ -363,7 +365,7 @@ public sealed class CommandLineApplication
 
             var machineReadable = prescan.Json && OwnsGlobal(JsonOption);
             output ??= new ConsoleOutput(
-                terminal, machineReadable, Options.StandardOutput, Options.StandardError);
+                terminal, machineReadable, Options.StandardOutput, Options.StandardError, slot.Redactor);
             slot.Output = output;
 
             ReportInitialDiagnostics(slot, output);
@@ -394,7 +396,7 @@ public sealed class CommandLineApplication
             terminal = terminal with { SupportsColor = false };
         }
 
-        output ??= new ConsoleOutput(terminal, flags.Json, Options.StandardOutput, Options.StandardError);
+        output ??= new ConsoleOutput(terminal, flags.Json, Options.StandardOutput, Options.StandardError, slot.Redactor);
         slot.Output = output;
 
         if (!route.IsResolved)
@@ -405,6 +407,7 @@ public sealed class CommandLineApplication
             if (!route.Remaining.IsEmpty)
             {
                 rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
+                SeedSecrets(rootSyntax, rootParse, slot.Redactor);
 
                 // The prescan is intentionally value-blind and stops at the first `--`. When an
                 // option consumes that `--` as its value, a later --json/--no-color/--help/
@@ -420,7 +423,7 @@ public sealed class CommandLineApplication
                     flags = flags with { Version = true };
                 }
 
-                AdoptLateStandardFlags(ref output, terminal, rootSyntax, rootParse);
+                AdoptLateStandardFlags(ref output, terminal, rootSyntax, rootParse, slot.Redactor);
                 slot.Output = output;
             }
 
@@ -515,7 +518,12 @@ public sealed class CommandLineApplication
         // behind an option that consumed `--` must change the output mode and the help decision
         // before the first byte reaches standard error.
         var parse = ArgumentParser.Parse(syntax, route.Remaining, _parser);
-        AdoptLateStandardFlags(ref output, terminal, syntax, parse);
+
+        // Register secret command-line tokens before any parser diagnostic can quote them. A
+        // malformed value for a secret option must be redacted even though the command never runs.
+        SeedSecrets(syntax, parse, slot.Redactor);
+
+        AdoptLateStandardFlags(ref output, terminal, syntax, parse, slot.Redactor);
         slot.Output = output;
 
         ReportInitialDiagnostics(slot, output);
@@ -577,6 +585,7 @@ public sealed class CommandLineApplication
                 ? BindingDefaults()
                 : BindingDefaults().WithCommandPath(route.Path));
 
+        SeedBoundSecrets(syntax, binding.Values, slot.Redactor);
         Report(output, binding.Diagnostics);
 
         if (binding.HasErrors)
@@ -603,6 +612,7 @@ public sealed class CommandLineApplication
                 CommandPath = route.Path,
                 RawArguments = rawArgumentsArray,
                 Services = Options.Services,
+                Redaction = slot.Redactor,
             };
 
             try
@@ -685,6 +695,7 @@ public sealed class CommandLineApplication
             CommandPath = route.Path,
             Values = binding.Values,
             Output = output,
+            Redaction = slot.Redactor,
             Services = Options.Services,
             RawArguments = rawArgumentsArray,
         };
@@ -720,6 +731,12 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.Failure);
         }
 
+        if (result.Data is not null)
+        {
+            output.SetData(result.Data);
+        }
+
+        output.SetNextCommands(result.NextCommands);
         Report(output, result.Diagnostics);
 
         return Complete(output, route.Path, command.Id, result.ExitCode);
@@ -986,6 +1003,87 @@ public sealed class CommandLineApplication
         }
 
         return new StandardFlags(helpLong, helpShort, version, json, noColor);
+    }
+
+    private static void SeedSecrets(CommandSyntax syntax, ParseResult parse, SecretRedactor redactor)
+    {
+        foreach (var option in syntax.Options)
+        {
+            if (option?.Secret != true)
+            {
+                continue;
+            }
+
+            if (option.DefaultValue is { Length: > 0 } declared)
+            {
+                redactor.AddSecret(declared);
+            }
+
+            if (!parse.TryGetOption(option.Name, out var parsed))
+            {
+                continue;
+            }
+
+            foreach (var value in parsed.Values)
+            {
+                redactor.AddSecret(value.Text);
+            }
+        }
+
+        foreach (var argument in syntax.Arguments)
+        {
+            if (argument?.Secret != true)
+            {
+                continue;
+            }
+
+            if (argument.DefaultValue is { Length: > 0 } declared)
+            {
+                redactor.AddSecret(declared);
+            }
+
+            if (!parse.TryGetArgument(argument.Name, out var parsed))
+            {
+                continue;
+            }
+
+            foreach (var value in parsed.Values)
+            {
+                redactor.AddSecret(value.Text);
+            }
+        }
+    }
+
+    private static void SeedBoundSecrets(CommandSyntax syntax, IParsedValues values, SecretRedactor redactor)
+    {
+        foreach (var option in syntax.Options)
+        {
+            if (option?.Secret == true)
+            {
+                SeedBoundSecretValues(values, option.Name, redactor);
+            }
+        }
+
+        foreach (var argument in syntax.Arguments)
+        {
+            if (argument?.Secret == true)
+            {
+                SeedBoundSecretValues(values, argument.Name, redactor);
+            }
+        }
+    }
+
+    private static void SeedBoundSecretValues(IParsedValues values, string name, SecretRedactor redactor)
+    {
+        foreach (var value in values.GetRawValues(name))
+        {
+            if (value is null)
+            {
+                continue;
+            }
+
+            redactor.AddSecret(value is string text ? text : DefaultValueText.From(value));
+        }
     }
 
     private static bool HasError(ImmutableArray<Diagnostic> diagnostics)
@@ -1364,7 +1462,8 @@ public sealed class CommandLineApplication
         ref ConsoleOutput output,
         TerminalCapabilities terminal,
         CommandSyntax syntax,
-        ParseResult parse)
+        ParseResult parse,
+        SecretRedactor redaction)
     {
         if (Owns(syntax, NoColorOption) && parse.WasSpecified(NoColorOption.Name))
         {
@@ -1387,7 +1486,8 @@ public sealed class CommandLineApplication
             terminal with { SupportsColor = false },
             machineReadable: true,
             Options.StandardOutput,
-            Options.StandardError);
+            Options.StandardError,
+            redaction);
 
         foreach (var diagnostic in output.Diagnostics)
         {
@@ -1417,6 +1517,7 @@ public sealed class CommandLineApplication
                     Status = OutputEnvelope.StatusFor(exitCode),
                     ExitCode = exitCode,
                     Data = output.Data,
+                    NextCommands = output.NextCommands,
                     Diagnostics = diagnostics,
                 });
             }
@@ -1473,6 +1574,8 @@ public sealed class CommandLineApplication
     private sealed class OutputSlot
     {
         public ConsoleOutput? Output { get; set; }
+
+        public SecretRedactor Redactor { get; init; } = new();
 
         public bool InitialDiagnosticsReported { get; set; }
     }

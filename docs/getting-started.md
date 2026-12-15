@@ -336,6 +336,62 @@ Command, option, `AllowedValues`, file, and directory completion comes from the 
 known only at runtime can use a host-registered `ICompletionProvider`; see
 [Shell completion](completion.md).
 
+## Declare typed commands
+
+Reference `Respect.CommandLine.Typed` when you prefer attributed argument classes over building
+descriptors by hand. The generator runs at build time and emits a pure `CommandDescriptor`, a
+reflection-free binder, enum mappings and provider registrations; nothing about the model changes.
+
+```csharp
+using Respect.CommandLine;
+using Respect.CommandLine.Typed;
+
+[Command("acme.greet", "greet", Summary = "Greet someone.")]
+public sealed partial class GreetArgs
+{
+    [Argument(Required = true)]
+    public string Name { get; set; } = string.Empty;
+
+    [Option("style", Default = "plain")]
+    public GreetingStyle Style { get; set; }
+
+    [Flag("upper", Short = 'u', Negatable = true)]
+    public bool Upper { get; set; }
+
+    [Passthrough]
+    public ImmutableArray<string> Extra { get; set; } = [];
+}
+
+public enum GreetingStyle
+{
+    Plain,
+    [Value("jsonl")] JsonLines,
+}
+
+sealed class GreetHandler : ITypedCommandHandler<GreetArgs>
+{
+    public ValueTask<CommandResult> ExecuteAsync(
+        GreetArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => ValueTask.FromResult(CommandResult.Success);
+}
+```
+
+Register it like any other command:
+
+```csharp
+var app = StaticCommandLineApplication.Create("acme", "1.0.0")
+    .Configure(options => options with { Converters = options.Converters.With(GreetArgs.Converters) })
+    .Command(GreetArgs.Descriptor, new TypedCommandHandler<GreetArgs>(new GreetHandler()))
+    .Build();
+```
+
+Attributes map to the same descriptor fields: `Requires`-style dependencies via `DependsOn`,
+`[Completion]`/`[CompletionProvider]` hints, `[ValueConverter]` custom types, `Secret`,
+`Effects`, `Group`/`Order`, `PayloadType`, `ReadOnly`, recursive options, passthrough and
+`AllowUnmatchedTokens`. Enum tokens become `AllowedValues` with kebab-case defaults overridable by
+`[Value("…")]`; invalid combinations produce generator diagnostics `RCLT001`–`RCLT009`. See
+[`samples/Sample.Typed`](../samples/Sample.Typed/Program.cs) for a native-AOT-published example.
+
 ## Run commands out of process
 
 For handlers that live in a worker process, reference `Respect.CommandLine.Process`, install a

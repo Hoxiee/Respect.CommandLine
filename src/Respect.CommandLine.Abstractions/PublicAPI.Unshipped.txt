@@ -1,1 +1,122 @@
 #nullable enable
+Respect.CommandLine.ArgumentBuilder.Effects(Respect.CommandLine.CommandEffect effects) -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentBuilder.Secret() -> Respect.CommandLine.ArgumentBuilder!
+Respect.CommandLine.ArgumentDescriptor.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.ArgumentDescriptor.Effects.init -> void
+Respect.CommandLine.ArgumentDescriptor.Secret.get -> bool
+Respect.CommandLine.ArgumentDescriptor.Secret.init -> void
+Respect.CommandLine.CommandBuilder.Effects(Respect.CommandLine.CommandEffect effects) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Group(string! group) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.Order(int order) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.PayloadType(string! payloadType) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.ReadOnly() -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandContext.Redaction.get -> Respect.CommandLine.SecretRedactor!
+Respect.CommandLine.CommandContext.Redaction.init -> void
+Respect.CommandLine.CommandDescriptor.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandDescriptor.Effects.init -> void
+Respect.CommandLine.CommandDescriptor.Execution.get -> Respect.CommandLine.CommandExecutionMode
+Respect.CommandLine.CommandDescriptor.Execution.init -> void
+Respect.CommandLine.CommandDescriptor.FindArgument(string! name) -> Respect.CommandLine.ArgumentDescriptor?
+Respect.CommandLine.CommandDescriptor.Group.get -> string?
+Respect.CommandLine.CommandDescriptor.Group.init -> void
+Respect.CommandLine.CommandDescriptor.Order.get -> int
+Respect.CommandLine.CommandDescriptor.Order.init -> void
+Respect.CommandLine.CommandDescriptor.PayloadType.get -> string?
+Respect.CommandLine.CommandDescriptor.PayloadType.init -> void
+Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.FileDelete = 16 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.FileRead = 4 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.FileWrite = 8 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.Network = 1 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.None = 0 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandEffect.Process = 2 -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.CommandExecutionMode
+Respect.CommandLine.CommandExecutionMode.ReadOnly = 1 -> Respect.CommandLine.CommandExecutionMode
+Respect.CommandLine.CommandExecutionMode.Standard = 0 -> Respect.CommandLine.CommandExecutionMode
+Respect.CommandLine.CommandResult.Data.get -> System.Text.Json.Nodes.JsonNode?
+Respect.CommandLine.CommandResult.Data.init -> void
+Respect.CommandLine.CommandResult.NextCommands.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.NextCommand!>
+Respect.CommandLine.CommandResult.NextCommands.init -> void
+Respect.CommandLine.CommandResult.WithData(System.Text.Json.Nodes.JsonNode? data) -> Respect.CommandLine.CommandResult!
+Respect.CommandLine.CommandResult.WithNext(params Respect.CommandLine.NextCommand![]! nextCommands) -> Respect.CommandLine.CommandResult!
+Respect.CommandLine.CommandValidationContext.Redaction.get -> Respect.CommandLine.SecretRedactor!
+Respect.CommandLine.CommandValidationContext.Redaction.init -> void
+Respect.CommandLine.Diagnostic.NextCommand.get -> Respect.CommandLine.NextCommand?
+Respect.CommandLine.Diagnostic.NextCommand.init -> void
+Respect.CommandLine.Diagnostic.Remedy.get -> string?
+Respect.CommandLine.Diagnostic.Remedy.init -> void
+Respect.CommandLine.DisplayText
+Respect.CommandLine.NextCommand
+Respect.CommandLine.NextCommand.<Clone>$() -> Respect.CommandLine.NextCommand!
+Respect.CommandLine.NextCommand.Arguments.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.NextCommand.Arguments.init -> void
+Respect.CommandLine.NextCommand.Command.get -> string!
+Respect.CommandLine.NextCommand.Command.init -> void
+Respect.CommandLine.NextCommand.CommandId.get -> Respect.CommandLine.CommandId?
+Respect.CommandLine.NextCommand.CommandId.init -> void
+Respect.CommandLine.NextCommand.Equals(Respect.CommandLine.NextCommand? other) -> bool
+Respect.CommandLine.NextCommand.HasArguments.get -> bool
+Respect.CommandLine.NextCommand.NextCommand() -> void
+Respect.CommandLine.NextCommand.Reason.get -> string?
+Respect.CommandLine.NextCommand.Reason.init -> void
+Respect.CommandLine.NextCommand.Title.get -> string?
+Respect.CommandLine.NextCommand.Title.init -> void
+Respect.CommandLine.OptionBuilder.Effects(Respect.CommandLine.CommandEffect effects) -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionBuilder.Secret() -> Respect.CommandLine.OptionBuilder!
+Respect.CommandLine.OptionDescriptor.Effects.get -> Respect.CommandLine.CommandEffect
+Respect.CommandLine.OptionDescriptor.Effects.init -> void
+Respect.CommandLine.OptionDescriptor.Secret.get -> bool
+Respect.CommandLine.OptionDescriptor.Secret.init -> void
+Respect.CommandLine.Redaction
+Respect.CommandLine.SecretRedactionSession
+Respect.CommandLine.SecretRedactionSession.Flush() -> string!
+Respect.CommandLine.SecretRedactionSession.HasPending.get -> bool
+Respect.CommandLine.SecretRedactionSession.Write(string! text) -> string!
+Respect.CommandLine.SecretRedactor
+Respect.CommandLine.SecretRedactor.AddSecret(string? secret) -> void
+Respect.CommandLine.SecretRedactor.Clear() -> void
+Respect.CommandLine.SecretRedactor.Clone() -> Respect.CommandLine.SecretRedactor!
+Respect.CommandLine.SecretRedactor.Count.get -> int
+Respect.CommandLine.SecretRedactor.CreateSession() -> Respect.CommandLine.SecretRedactionSession!
+Respect.CommandLine.SecretRedactor.HasSecrets.get -> bool
+Respect.CommandLine.SecretRedactor.Marker.get -> string!
+Respect.CommandLine.SecretRedactor.Redact(Respect.CommandLine.NextCommand? command) -> Respect.CommandLine.NextCommand?
+Respect.CommandLine.SecretRedactor.Redact(System.Text.Json.Nodes.JsonNode? node) -> System.Text.Json.Nodes.JsonNode?
+Respect.CommandLine.SecretRedactor.Redact(string! text) -> string!
+Respect.CommandLine.SecretRedactor.RedactDiagnostic(Respect.CommandLine.Diagnostic! diagnostic) -> Respect.CommandLine.Diagnostic!
+Respect.CommandLine.SecretRedactor.RemoveSecret(string? secret) -> bool
+Respect.CommandLine.SecretRedactor.SecretRedactor() -> void
+Respect.CommandLine.SecretRedactor.SecretRedactor(System.Collections.Generic.IEnumerable<string?>? secrets) -> void
+Respect.CommandLine.WrapOptions
+Respect.CommandLine.WrapOptions.<Clone>$() -> Respect.CommandLine.WrapOptions!
+Respect.CommandLine.WrapOptions.BreakBoundaries.get -> System.Collections.Immutable.ImmutableArray<char>
+Respect.CommandLine.WrapOptions.BreakBoundaries.init -> void
+Respect.CommandLine.WrapOptions.BreakLongWords.get -> bool
+Respect.CommandLine.WrapOptions.BreakLongWords.init -> void
+Respect.CommandLine.WrapOptions.Equals(Respect.CommandLine.WrapOptions? other) -> bool
+Respect.CommandLine.WrapOptions.PreferBoundaries.get -> bool
+Respect.CommandLine.WrapOptions.PreferBoundaries.init -> void
+Respect.CommandLine.WrapOptions.PreserveWhitespace.get -> bool
+Respect.CommandLine.WrapOptions.PreserveWhitespace.init -> void
+Respect.CommandLine.WrapOptions.WrapOptions() -> void
+const Respect.CommandLine.Redaction.Marker = "[REDACTED]" -> string!
+override Respect.CommandLine.NextCommand.Equals(object? obj) -> bool
+override Respect.CommandLine.NextCommand.GetHashCode() -> int
+override Respect.CommandLine.NextCommand.ToString() -> string!
+override Respect.CommandLine.WrapOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.WrapOptions.GetHashCode() -> int
+override Respect.CommandLine.WrapOptions.ToString() -> string!
+static Respect.CommandLine.CommandModelJson.DiagnosticArrayTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.Diagnostic![]!>!
+static Respect.CommandLine.CommandModelJson.NextCommandArrayTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.NextCommand![]!>!
+static Respect.CommandLine.CommandModelJson.NextCommandListTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Immutable.ImmutableArray<Respect.CommandLine.NextCommand!>>!
+static Respect.CommandLine.CommandModelJson.NextCommandTypeInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<Respect.CommandLine.NextCommand!>!
+static Respect.CommandLine.DisplayText.TerminalWidth(string? text) -> int
+static Respect.CommandLine.DisplayText.Truncate(string? text, int maxWidth, string! ellipsis = "…") -> string!
+static Respect.CommandLine.DisplayText.Width(System.ReadOnlySpan<char> text) -> int
+static Respect.CommandLine.DisplayText.Width(string? text) -> int
+static Respect.CommandLine.DisplayText.Wrap(string? text, int maxWidth, Respect.CommandLine.WrapOptions? options = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Respect.CommandLine.NextCommand.operator !=(Respect.CommandLine.NextCommand? left, Respect.CommandLine.NextCommand? right) -> bool
+static Respect.CommandLine.NextCommand.operator ==(Respect.CommandLine.NextCommand? left, Respect.CommandLine.NextCommand? right) -> bool
+static Respect.CommandLine.WrapOptions.Default.get -> Respect.CommandLine.WrapOptions!
+static Respect.CommandLine.WrapOptions.operator !=(Respect.CommandLine.WrapOptions? left, Respect.CommandLine.WrapOptions? right) -> bool
+static Respect.CommandLine.WrapOptions.operator ==(Respect.CommandLine.WrapOptions? left, Respect.CommandLine.WrapOptions? right) -> bool

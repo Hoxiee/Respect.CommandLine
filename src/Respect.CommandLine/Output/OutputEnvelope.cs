@@ -51,7 +51,7 @@ public sealed record OutputEnvelope
     /// breaking change to every <c>jq</c> expression in the world, and that a real change here was
     /// invisible unless the ABI happened to move too.
     /// </remarks>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     /// <summary>
     /// Gets the contract version this document conforms to. See <see cref="CurrentVersion"/>.
@@ -87,6 +87,13 @@ public sealed record OutputEnvelope
     /// <summary>Gets the command's structured result, or <see langword="null"/> when it produced none.</summary>
     public JsonNode? Data { get; init; }
 
+    /// <summary>Gets follow-up commands suggested by the command.</summary>
+    public ImmutableArray<NextCommand> NextCommands
+    {
+        get => _nextCommands;
+        init => _nextCommands = value.IsDefault ? [] : value;
+    }
+
     /// <summary>Gets every diagnostic the run produced, in the order they were reported.</summary>
     public ImmutableArray<Diagnostic> Diagnostics
     {
@@ -94,6 +101,7 @@ public sealed record OutputEnvelope
         init => _diagnostics = value.IsDefault ? [] : value;
     }
 
+    private readonly ImmutableArray<NextCommand> _nextCommands = [];
     private readonly ImmutableArray<Diagnostic> _diagnostics = [];
 
     /// <summary>
@@ -131,6 +139,8 @@ public sealed record OutputEnvelope
             // Cloned because a JsonNode has one parent: handing the caller's node to the document
             // would reparent theirs, and a handler is entitled to keep using what it built.
             ["data"] = Data?.DeepClone(),
+            ["nextCommands"] = JsonSerializer.SerializeToNode(
+                NextCommands, CommandModelJson.NextCommandListTypeInfo),
             ["diagnostics"] = JsonSerializer.SerializeToNode(
                 Diagnostics, CommandModelJson.DiagnosticListTypeInfo),
         };

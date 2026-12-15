@@ -113,6 +113,12 @@ public sealed record OptionDescriptor
     /// <summary>Gets a value indicating whether this option is omitted from help listings.</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>Gets a value indicating whether this option's value is secret and must be redacted.</summary>
+    public bool Secret { get; init; }
+
+    /// <summary>Gets the side effects associated with supplying this option.</summary>
+    public CommandEffect Effects { get; init; }
+
     /// <summary>
     /// Gets a value indicating whether descendant commands inherit this option.
     /// </summary>
@@ -220,6 +226,8 @@ public sealed record OptionDescriptor
             && string.Equals(DefaultValue, other.DefaultValue, StringComparison.Ordinal)
             && Required == other.Required
             && Hidden == other.Hidden
+            && Secret == other.Secret
+            && Effects == other.Effects
             && Recursive == other.Recursive
             && string.Equals(EnvironmentVariable, other.EnvironmentVariable, StringComparison.Ordinal)
             && SupportsNegation == other.SupportsNegation
@@ -246,6 +254,8 @@ public sealed record OptionDescriptor
         hash.Add(DefaultValue);
         hash.Add(Required);
         hash.Add(Hidden);
+        hash.Add(Secret);
+        hash.Add(Effects);
         hash.Add(Recursive);
         hash.Add(EnvironmentVariable);
         hash.Add(SupportsNegation);

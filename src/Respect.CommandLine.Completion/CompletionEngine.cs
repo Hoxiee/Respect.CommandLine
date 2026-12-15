@@ -504,13 +504,14 @@ public static class CompletionEngine
         bool IsOption,
         ImmutableArray<string> AllowedValues,
         CompletionHint? Completion,
-        ValueTypeRef ValueType)
+        ValueTypeRef ValueType,
+        bool Secret)
     {
         internal static Spec For(OptionDescriptor option)
-            => new(option.Name, IsOption: true, option.AllowedValues, option.Completion, option.ValueType);
+            => new(option.Name, IsOption: true, option.AllowedValues, option.Completion, option.ValueType, option.Secret);
 
         internal static Spec For(ArgumentDescriptor argument)
-            => new(argument.Name, IsOption: false, argument.AllowedValues, argument.Completion, argument.ValueType);
+            => new(argument.Name, IsOption: false, argument.AllowedValues, argument.Completion, argument.ValueType, argument.Secret);
     }
 
     /// <summary>Everything the rules share, so that no rule has to be handed six parameters.</summary>
@@ -575,7 +576,7 @@ public static class CompletionEngine
                     case CompletionKind.Custom when value.Completion.Provider is { Length: > 0 } name:
                         provider = new CompletionContext
                         {
-                            Word = word ?? Current,
+                            Word = value.Secret ? string.Empty : word ?? Current,
                             Provider = name,
                             CommandPath = Route.Path,
                             OptionName = value.IsOption ? value.Name : null,
@@ -646,7 +647,7 @@ public static class CompletionEngine
                     {
                         Name = option.Name,
                         IsOption = true,
-                        Values = Texts(option.Values),
+                        Values = Texts(option.Values, option.Descriptor.Secret),
                         Negated = option.IsNegated,
                     });
                 }
@@ -659,7 +660,7 @@ public static class CompletionEngine
                     values.Add(new CompletionValue
                     {
                         Name = argument.Name,
-                        Values = Texts(argument.Values),
+                        Values = Texts(argument.Values, argument.Descriptor.Secret),
                     });
                 }
             }
@@ -674,7 +675,7 @@ public static class CompletionEngine
             bool IsBeingCompleted(string name, bool isOption, bool empty)
                 => empty && isOption == targetIsOption && string.Equals(name, target, StringComparison.Ordinal);
 
-            static ImmutableArray<string> Texts(ImmutableArray<ParsedValue> parsed)
+            static ImmutableArray<string> Texts(ImmutableArray<ParsedValue> parsed, bool secret)
             {
                 if (parsed.IsEmpty)
                 {
@@ -685,7 +686,7 @@ public static class CompletionEngine
 
                 foreach (var value in parsed)
                 {
-                    texts.Add(value.Text);
+                    texts.Add(secret ? Redaction.Marker : value.Text);
                 }
 
                 return texts.ToImmutable();

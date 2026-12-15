@@ -84,6 +84,12 @@ public sealed record ArgumentDescriptor
     /// <summary>Gets the version in which this argument was introduced, for documentation.</summary>
     public string? Since { get; init; }
 
+    /// <summary>Gets a value indicating whether this argument's value is secret and must be redacted.</summary>
+    public bool Secret { get; init; }
+
+    /// <summary>Gets the side effects associated with supplying this argument.</summary>
+    public CommandEffect Effects { get; init; }
+
     /// <summary>Gets a value indicating whether at least one operand must be supplied.</summary>
     public bool IsRequired => Arity.MinValues >= 1;
 
@@ -113,6 +119,8 @@ public sealed record ArgumentDescriptor
             && string.Equals(DefaultValue, other.DefaultValue, StringComparison.Ordinal)
             && Completion == other.Completion
             && string.Equals(Since, other.Since, StringComparison.Ordinal)
+            && Secret == other.Secret
+            && Effects == other.Effects
             && StructuralEquality.SequenceEqual(AllowedValues, other.AllowedValues);
     }
 
@@ -129,6 +137,8 @@ public sealed record ArgumentDescriptor
         hash.Add(DefaultValue);
         hash.Add(Completion);
         hash.Add(Since);
+        hash.Add(Secret);
+        hash.Add(Effects);
         hash.Add(StructuralEquality.Combine(AllowedValues));
         return hash.ToHashCode();
     }

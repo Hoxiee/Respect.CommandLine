@@ -592,7 +592,9 @@ public sealed record HelpModel
         var entries = ImmutableArray.CreateBuilder<HelpEntry>(
             command.Subcommands.Length + request.Shadowed.Length);
 
-        foreach (var child in command.Subcommands)
+        var children = Ordered(command.Subcommands);
+
+        foreach (var child in children)
         {
             if (child is null || !IsVisible(child, request.IncludeHidden))
             {
@@ -602,6 +604,7 @@ public sealed record HelpModel
             ImmutableArray<string>.Builder? annotations = null;
             Alias(ref annotations, child.Aliases, string.Empty);
             Lifecycle(ref annotations, child);
+            GroupAnnotation(ref annotations, child);
 
             entries.Add(new HelpEntry
             {
@@ -630,6 +633,7 @@ public sealed record HelpModel
 
             ImmutableArray<string>.Builder? annotations = null;
             Lifecycle(ref annotations, shadowed.Command);
+            GroupAnnotation(ref annotations, shadowed.Command);
             (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("shadowed");
 
             entries.Add(new HelpEntry
@@ -647,13 +651,117 @@ public sealed record HelpModel
     {
         if (command.Since is { Length: > 0 } since)
         {
-            (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("since: " + since);
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("since: " + since);
         }
 
         if (command.Visibility == CommandVisibility.Deprecated)
         {
-            (annotations ??= ImmutableArray.CreateBuilder<string>(3)).Add("deprecated");
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("deprecated");
         }
+
+        if (command.Execution == CommandExecutionMode.ReadOnly)
+        {
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("read-only");
+        }
+
+        if (command.Effects != CommandEffect.None)
+        {
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("effects: " + FormatEffects(command.Effects));
+        }
+
+        if (command.PayloadType is { Length: > 0 } payload)
+        {
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("payload: " + payload);
+        }
+    }
+
+    private static void GroupAnnotation(ref ImmutableArray<string>.Builder? annotations, CommandDescriptor command)
+    {
+        if (command.Group is { Length: > 0 } group)
+        {
+            (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("group: " + group);
+        }
+    }
+
+    private static ImmutableArray<CommandDescriptor> Ordered(ImmutableArray<CommandDescriptor> commands)
+    {
+        var ordered = false;
+
+        foreach (var command in commands)
+        {
+            if (command is not null && (command.Order != 0 || command.Group is { Length: > 0 }))
+            {
+                ordered = true;
+                break;
+            }
+        }
+
+        if (!ordered)
+        {
+            return commands;
+        }
+
+        var list = new List<(CommandDescriptor Command, int Index)>(commands.Length);
+
+        for (var index = 0; index < commands.Length; index++)
+        {
+            if (commands[index] is { } command)
+            {
+                list.Add((command, index));
+            }
+        }
+
+        list.Sort(static (left, right) =>
+        {
+            var group = string.CompareOrdinal(left.Command.Group ?? string.Empty, right.Command.Group ?? string.Empty);
+
+            if (group != 0)
+            {
+                return group;
+            }
+
+            var order = left.Command.Order.CompareTo(right.Command.Order);
+            return order != 0 ? order : left.Index.CompareTo(right.Index);
+        });
+
+        return [.. list.Select(item => item.Command)];
+    }
+
+    internal static string FormatEffects(CommandEffect effects)
+    {
+        if (effects == CommandEffect.None)
+        {
+            return "none";
+        }
+
+        var names = new List<string>(5);
+
+        if ((effects & CommandEffect.Network) != 0)
+        {
+            names.Add("network");
+        }
+
+        if ((effects & CommandEffect.Process) != 0)
+        {
+            names.Add("process");
+        }
+
+        if ((effects & CommandEffect.FileRead) != 0)
+        {
+            names.Add("file-read");
+        }
+
+        if ((effects & CommandEffect.FileWrite) != 0)
+        {
+            names.Add("file-write");
+        }
+
+        if ((effects & CommandEffect.FileDelete) != 0)
+        {
+            names.Add("file-delete");
+        }
+
+        return string.Join(", ", names);
     }
 
     private static ImmutableArray<HelpEntry> Arguments(CommandDescriptor command)
@@ -694,12 +802,24 @@ public sealed record HelpModel
 
             if (argument.DefaultValue is { Length: > 0 } @default)
             {
-                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("default: " + @default);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7))
+                    .Add("default: " + (argument.Secret ? Redaction.Marker : @default));
             }
 
             if (argument.Since is { Length: > 0 } since)
             {
-                (annotations ??= ImmutableArray.CreateBuilder<string>(5)).Add("since: " + since);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("since: " + since);
+            }
+
+            if (argument.Secret)
+            {
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("secret");
+            }
+
+            if (argument.Effects != CommandEffect.None)
+            {
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7))
+                    .Add("effects: " + FormatEffects(argument.Effects));
             }
 
             entries.Add(new HelpEntry
@@ -763,17 +883,29 @@ public sealed record HelpModel
 
             if (option.DefaultValue is { Length: > 0 } @default)
             {
-                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("default: " + @default);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(9))
+                    .Add("default: " + (option.Secret ? Redaction.Marker : @default));
             }
 
             if (option.EnvironmentVariable is { Length: > 0 } variable)
             {
-                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("env: " + variable);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(9)).Add("env: " + variable);
+            }
+
+            if (option.Secret)
+            {
+                (annotations ??= ImmutableArray.CreateBuilder<string>(9)).Add("secret");
+            }
+
+            if (option.Effects != CommandEffect.None)
+            {
+                (annotations ??= ImmutableArray.CreateBuilder<string>(9))
+                    .Add("effects: " + FormatEffects(option.Effects));
             }
 
             if (option.Since is { Length: > 0 } since)
             {
-                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("since: " + since);
+                (annotations ??= ImmutableArray.CreateBuilder<string>(9)).Add("since: " + since);
             }
 
             entries.Add(new HelpEntry

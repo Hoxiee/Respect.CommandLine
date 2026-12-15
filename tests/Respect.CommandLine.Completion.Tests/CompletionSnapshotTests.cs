@@ -190,6 +190,43 @@ public sealed class CompletionSnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task WritingToASymlinkedSnapshotReplacesTheLink()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows(), "Symbolic links need privileges on Windows.");
+
+        var real = Path.Combine(_directory.FullName, "real.json");
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, real, cancellationToken: Token));
+        File.CreateSymbolicLink(Cache, real);
+
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, Cache, cancellationToken: Token));
+        Assert.Null(new FileInfo(Cache).LinkTarget);
+        Assert.True(CompletionSnapshot.TryComplete(Cache, "app", "app ", out _));
+        Assert.True(CompletionSnapshot.TryComplete(real, "app", "app ", out _));
+        Assert.Equal(2, _directory.EnumerateFileSystemInfos().Count());
+    }
+
+    [Fact]
+    public async Task InvalidatingASymlinkedSnapshotRemovesOnlyTheLink()
+    {
+        Assert.SkipUnless(!OperatingSystem.IsWindows(), "Symbolic links need privileges on Windows.");
+
+        var real = Path.Combine(_directory.FullName, "real.json");
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        Assert.True(await CompletionSnapshot.TryWriteAsync(app, real, cancellationToken: Token));
+        File.CreateSymbolicLink(Cache, real);
+
+        Assert.True(CompletionSnapshot.Invalidate(Cache));
+        Assert.False(File.Exists(Cache));
+        Assert.True(File.Exists(real));
+        Assert.True(CompletionSnapshot.TryComplete(real, "app", "app ", out _));
+    }
+
+    [Fact]
     public async Task ACachePathWithDotDotIsNormalizedBeforeReading()
     {
         var nested = Directory.CreateDirectory(Path.Combine(_directory.FullName, "nested")).FullName;

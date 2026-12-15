@@ -47,6 +47,11 @@ public sealed class ModelEqualityTests
             AllowUnmatchedTokens = true,
             DeprecationMessage = "Use 'acme make' instead.",
             Since = "0.1.0",
+            Group = "build",
+            Order = 3,
+            PayloadType = "acme.build-result",
+            Execution = CommandExecutionMode.ReadOnly,
+            Effects = CommandEffect.Network | CommandEffect.FileRead,
             Metadata = ImmutableDictionary<string, string>.Empty.Add("category", "development"),
         },
 
@@ -64,6 +69,8 @@ public sealed class ModelEqualityTests
             DefaultValue = "bin",
             Required = true,
             Hidden = true,
+            Secret = true,
+            Effects = CommandEffect.FileWrite,
             Recursive = true,
             EnvironmentVariable = "ACME_OUTPUT",
             AllowedValues = ["bin", "obj"],
@@ -86,6 +93,8 @@ public sealed class ModelEqualityTests
             AllowedValues = ["src", "lib"],
             Completion = new CompletionHint { Kind = CompletionKind.File, FilePattern = "*.acme" },
             Since = "0.1.0",
+            Secret = true,
+            Effects = CommandEffect.FileRead,
         },
 
         [nameof(ExampleDescriptor)] = () => new ExampleDescriptor
@@ -102,6 +111,14 @@ public sealed class ModelEqualityTests
             FilePattern = "*.acme",
         },
 
+        [nameof(WrapOptions)] = () => new WrapOptions
+        {
+            PreserveWhitespace = true,
+            BreakBoundaries = ['/', '.'],
+            PreferBoundaries = false,
+            BreakLongWords = false,
+        },
+
         [nameof(Diagnostic)] = () => new Diagnostic
         {
             Code = DiagnosticCodes.UnknownOption,
@@ -110,11 +127,24 @@ public sealed class ModelEqualityTests
             Target = "forse",
             TokenIndex = 2,
             Suggestions = ["force"],
+            Remedy = "Use --force.",
+            NextCommand = new NextCommand { Command = "build", Arguments = ["--force"] },
+        },
+
+        [nameof(NextCommand)] = () => new NextCommand
+        {
+            Command = "build",
+            CommandId = new CommandId("acme.build"),
+            Arguments = ["--force"],
+            Title = "Build again",
+            Reason = "The previous attempt used an unknown option.",
         },
 
         [nameof(CommandResult)] = () => new CommandResult
         {
             ExitCode = 2,
+            Data = new System.Text.Json.Nodes.JsonObject { ["built"] = true },
+            NextCommands = [new NextCommand { Command = "build" }],
             Diagnostics = [Diagnostic.Error(DiagnosticCodes.InvalidValue, "Not a number.")],
         },
 
@@ -369,6 +399,16 @@ public sealed class ModelEqualityTests
             return ((int?)current ?? 0) + 1;
         }
 
+        if (Nullable.GetUnderlyingType(type) is { } underlying)
+        {
+            return Mutate(underlying, current);
+        }
+
+        if (type == typeof(char))
+        {
+            return (char)current! == 'z' ? 'q' : 'z';
+        }
+
         if (type == typeof(char?))
         {
             return (char?)current == 'z' ? 'q' : 'z';
@@ -418,6 +458,16 @@ public sealed class ModelEqualityTests
             return ((CommandDescriptor)current!) with { Name = "changed" };
         }
 
+        if (type == typeof(NextCommand))
+        {
+            return ((NextCommand)current!) with { Command = "changed" };
+        }
+
+        if (type == typeof(System.Text.Json.Nodes.JsonNode))
+        {
+            return new System.Text.Json.Nodes.JsonObject { ["changed"] = true };
+        }
+
         if (type == typeof(ImmutableDictionary<string, string>))
         {
             return ((ImmutableDictionary<string, string>)current!).SetItem("added", "value");
@@ -441,6 +491,11 @@ public sealed class ModelEqualityTests
         if (type == typeof(string))
         {
             return "added";
+        }
+
+        if (type == typeof(char))
+        {
+            return 'x';
         }
 
         if (type == typeof(OptionDescriptor))
@@ -471,6 +526,11 @@ public sealed class ModelEqualityTests
         if (type == typeof(CompletionValue))
         {
             return new CompletionValue { Name = "added" };
+        }
+
+        if (type == typeof(NextCommand))
+        {
+            return new NextCommand { Command = "added" };
         }
 
         throw new NotSupportedException(

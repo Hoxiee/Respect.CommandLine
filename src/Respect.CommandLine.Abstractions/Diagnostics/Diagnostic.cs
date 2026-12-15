@@ -66,6 +66,12 @@ public sealed record Diagnostic
         init => _suggestions = value.OrEmpty();
     }
 
+    /// <summary>Gets an optional human-readable remedy telling the reader what to do next.</summary>
+    public string? Remedy { get; init; }
+
+    /// <summary>Gets an optional structured follow-up command related to this diagnostic.</summary>
+    public NextCommand? NextCommand { get; init; }
+
     /// <summary>Creates an error diagnostic.</summary>
     /// <param name="code">The stable code.</param>
     /// <param name="message">The message.</param>
@@ -114,12 +120,22 @@ public sealed record Diagnostic
             && string.Equals(Message, other.Message, StringComparison.Ordinal)
             && string.Equals(Target, other.Target, StringComparison.Ordinal)
             && TokenIndex == other.TokenIndex
+            && string.Equals(Remedy, other.Remedy, StringComparison.Ordinal)
+            && NextCommand == other.NextCommand
             && StructuralEquality.SequenceEqual(Suggestions, other.Suggestions);
     }
 
     /// <inheritdoc/>
     public override int GetHashCode()
-        => HashCode.Combine(Code, Severity, Message, Target, TokenIndex, StructuralEquality.Combine(Suggestions));
+        => HashCode.Combine(
+            Code,
+            Severity,
+            Message,
+            Target,
+            TokenIndex,
+            Remedy,
+            NextCommand,
+            StructuralEquality.Combine(Suggestions));
 }
 
 /// <summary>

@@ -124,6 +124,7 @@ jobs:
       - run: dotnet publish samples/Sample.Aot --configuration Release --output aot
       - run: dotnet publish samples/Sample.CompletionFrontend --configuration Release --output aot-completion
       - run: dotnet publish samples/Sample.Worker --configuration Release --output aot-worker
+      - run: dotnet publish samples/Sample.Typed --configuration Release --output aot-typed
 
       # The plugin is a library, so PublishTrimmed cannot run it through the linker (IL1034: no
       # entry point). The trim analyzer is the gate a library can hold: it raises the same
@@ -162,6 +163,11 @@ jobs:
           worker=aot-worker/Sample.Worker
           if [[ ! -x $worker ]]; then worker+=.exe; fi
           printf '%s\n' '{"protocol":1,"type":"describe"}' | "$worker" | grep -q '"type":"descriptors"'
+          typed=aot-typed/Sample.Typed
+          if [[ ! -x $typed ]]; then typed+=.exe; fi
+          test "$("$typed" greet Ada --style jsonl)" = '{"message":"Hello, Ada!"}'
+          "$typed" greet Ada --json | grep -q '"style":"plain"'
+          "$typed" greet --help | grep -q 'Greet someone.'
 
   pack:
     name: Pack

@@ -487,10 +487,10 @@ public static class TextHelpRenderer
     }
 
     private static int TagLength(HelpEntry entry, bool anyShort)
-        => entry.Term.Length
+        => DisplayText.Width(entry.Term)
             + (entry.ShortForm is null
                 ? anyShort ? ShortFormPadding : 0
-                : entry.ShortForm.Length + 2);
+                : DisplayText.Width(entry.ShortForm) + 2);
 
     // The colour-carrying twin of Tag: the same characters, with the short form and term wrapped
     // in their styles and the ", " separator and leading padding left plain. For HelpTheme.None
@@ -618,8 +618,9 @@ public static class TextHelpRenderer
             }
 
             var wordLength = position - wordStart;
+            var wordWidth = DisplayText.Width(text.AsSpan(wordStart, wordLength));
 
-            if (wordCount > 0 && contentWidth + 1 + wordLength > width - indent)
+            if (wordCount > 0 && contentWidth + 1 + wordWidth > width - indent)
             {
                 lines.Add(builder.ToString());
                 builder.Clear();
@@ -636,7 +637,7 @@ public static class TextHelpRenderer
             }
 
             builder.Append(text, wordStart, wordLength);
-            contentWidth += wordLength;
+            contentWidth += wordWidth;
             wordCount++;
         }
 

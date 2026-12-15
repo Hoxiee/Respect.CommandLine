@@ -43,6 +43,11 @@ public sealed class CommandBuilder
     private string? _description;
     private string? _deprecationMessage;
     private string? _since;
+    private string? _group;
+    private int _order;
+    private string? _payloadType;
+    private CommandExecutionMode _execution;
+    private CommandEffect _effects;
     private CommandVisibility _visibility = CommandVisibility.Normal;
     private bool _allowUnmatchedTokens;
 
@@ -304,6 +309,50 @@ public sealed class CommandBuilder
         return this;
     }
 
+    /// <summary>Places this command in a named group for help and palettes.</summary>
+    /// <param name="group">The group name.</param>
+    /// <returns>The same builder.</returns>
+    public CommandBuilder Group(string group)
+    {
+        _group = group;
+        return this;
+    }
+
+    /// <summary>Sets the relative ordering hint among siblings in the same group.</summary>
+    /// <param name="order">The order; lower values come first.</param>
+    /// <returns>The same builder.</returns>
+    public CommandBuilder Order(int order)
+    {
+        _order = order;
+        return this;
+    }
+
+    /// <summary>Names the stable JSON payload schema returned by this command.</summary>
+    /// <param name="payloadType">The payload type name.</param>
+    /// <returns>The same builder.</returns>
+    public CommandBuilder PayloadType(string payloadType)
+    {
+        _payloadType = payloadType;
+        return this;
+    }
+
+    /// <summary>Marks this command as read-only for hosts and preflight checks.</summary>
+    /// <returns>The same builder.</returns>
+    public CommandBuilder ReadOnly()
+    {
+        _execution = CommandExecutionMode.ReadOnly;
+        return this;
+    }
+
+    /// <summary>Declares side effects for this command as a whole.</summary>
+    /// <param name="effects">The effects.</param>
+    /// <returns>The same builder.</returns>
+    public CommandBuilder Effects(CommandEffect effects)
+    {
+        _effects |= effects;
+        return this;
+    }
+
     /// <summary>
     /// Carries unrecognized option tokens and excess operands in the parsed values' unparsed
     /// tail instead of reporting them as usage errors.
@@ -352,6 +401,11 @@ public sealed class CommandBuilder
         AllowUnmatchedTokens = _allowUnmatchedTokens,
         DeprecationMessage = _deprecationMessage,
         Since = _since,
+        Group = _group,
+        Order = _order,
+        PayloadType = _payloadType,
+        Execution = _execution,
+        Effects = _effects,
         Metadata = _metadata.ToImmutableDictionary(StringComparer.Ordinal),
     };
 

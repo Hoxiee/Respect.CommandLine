@@ -56,6 +56,9 @@ public sealed class CommandValidationContext
     /// <summary>Gets the service provider the host supplied for this run.</summary>
     public IServiceProvider? Services { get; init; }
 
+    /// <summary>Gets the redactor for this invocation, so validators can register discovered secrets.</summary>
+    public SecretRedactor Redaction { get; init; } = new();
+
     /// <summary>Gets the diagnostics reported by validators so far, in order.</summary>
     public ImmutableArray<Diagnostic> Diagnostics
         => _diagnostics is null ? [] : _diagnostics.ToImmutable();

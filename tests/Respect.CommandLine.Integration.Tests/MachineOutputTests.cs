@@ -75,7 +75,7 @@ public sealed class MachineOutputTests
         // The reason this matters: a `jq' expression is written once against the documented shape,
         // by somebody who cannot see this run. A key that vanishes when empty breaks it.
         foreach (var key in (string[])
-            ["contractVersion", "command", "commandId", "status", "exitCode", "data", "diagnostics"])
+            ["contractVersion", "command", "commandId", "status", "exitCode", "data", "nextCommands", "diagnostics"])
         {
             Assert.True(root.TryGetProperty(key, out _), $"The envelope is missing '{key}'.");
         }

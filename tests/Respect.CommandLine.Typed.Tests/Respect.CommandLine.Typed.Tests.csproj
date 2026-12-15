@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Typed.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Completion/Respect.CommandLine.Completion.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

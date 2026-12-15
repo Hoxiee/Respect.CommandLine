@@ -19,15 +19,16 @@ on principle rather than on detail:
   feature seems to need one, it belongs beside the descriptor, not in it.
 - **The parser is pure.** No I/O, no environment, no clock. Completion works only because of this.
 - **Handlers never touch `Console`.** Prose through `IOutput`, data through `AddData`/`SetData`.
-- **No dependencies.** BCL only, in all three packages. Analyzers are fine; they do not ship.
+- **No runtime dependencies.** BCL only, in every shipping package. Analyzers and build-time source generators are fine; they do not become runtime dependencies.
 - **Trim and AOT clean.** No reflection on a path a command can reach. `IsAotCompatible` is on and
   CI publishes a native binary to prove it.
 
 ## Tests
 
-Every behaviour change needs one, and the useful ones tend to be table-driven. There are four
-projects: unit tests per component, `Conformance.Tests` for the POSIX and GNU rules as a table,
-`Completion.Tests` (including live bash, zsh, fish, and PowerShell script tests), and
+Every behaviour change needs one, and the useful ones tend to be table-driven. The test projects
+cover unit tests per component, `Conformance.Tests` for the POSIX and GNU rules as a table,
+`Completion.Tests` (including live bash, zsh, fish, and PowerShell script tests),
+`Process.Tests` for the stdio transport, `Typed.Tests` for generated declarations and binders, and
 `Integration.Tests`, which drives the actual sample host end to end.
 
 If you are changing the parser, add the case to the conformance table rather than writing a new

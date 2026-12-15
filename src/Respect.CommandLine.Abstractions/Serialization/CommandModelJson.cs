@@ -80,6 +80,19 @@ public static class CommandModelJson
     public static JsonTypeInfo<ImmutableArray<Diagnostic>> DiagnosticListTypeInfo { get; }
         = TypeInfo<ImmutableArray<Diagnostic>>(Options);
 
+    /// <summary>Gets the metadata for a single follow-up command hint.</summary>
+    public static JsonTypeInfo<NextCommand> NextCommandTypeInfo { get; } = TypeInfo<NextCommand>(Options);
+
+    /// <summary>Gets the metadata for a list of follow-up command hints.</summary>
+    public static JsonTypeInfo<ImmutableArray<NextCommand>> NextCommandListTypeInfo { get; }
+        = TypeInfo<ImmutableArray<NextCommand>>(Options);
+
+    /// <summary>Gets the metadata for a diagnostic list as carried over the process protocol.</summary>
+    public static JsonTypeInfo<Diagnostic[]> DiagnosticArrayTypeInfo { get; } = TypeInfo<Diagnostic[]>(Options);
+
+    /// <summary>Gets the metadata for a follow-up command array as carried over the process protocol.</summary>
+    public static JsonTypeInfo<NextCommand[]> NextCommandArrayTypeInfo { get; } = TypeInfo<NextCommand[]>(Options);
+
     /// <summary>
     /// Gets the metadata for a completion question, as a provider outside this process receives it.
     /// </summary>
@@ -201,4 +214,8 @@ public static class CommandModelJson
 [JsonSerializable(typeof(ImmutableArray<CompletionItem>))]
 [JsonSerializable(typeof(Diagnostic))]
 [JsonSerializable(typeof(ImmutableArray<Diagnostic>))]
+[JsonSerializable(typeof(Diagnostic[]))]
+[JsonSerializable(typeof(NextCommand))]
+[JsonSerializable(typeof(ImmutableArray<NextCommand>))]
+[JsonSerializable(typeof(NextCommand[]))]
 internal sealed partial class CommandModelJsonContext : JsonSerializerContext;

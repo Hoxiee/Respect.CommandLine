@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>Respect.CommandLine.Typed.Generators</RootNamespace>
+
+    <!--
+      The generator is an analyzer asset, not a shipped library. src/Directory.Build.props turns
+      on the strict shipping-library defaults, so each one that does not apply is overridden here.
+    -->
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnablePublicApiAnalyzers>false</EnablePublicApiAnalyzers>
+    <!-- The analyzer project is a build-time asset, not a shipping public API surface. -->
+    <NoWarn>$(NoWarn);RS0016;RS0017</NoWarn>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IncludeSymbols>false</IncludeSymbols>
+    <PackageReadmeFile></PackageReadmeFile>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+</Project>

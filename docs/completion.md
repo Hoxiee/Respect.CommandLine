@@ -107,8 +107,10 @@ Point a declaration at it with `.CompletesWith("branches")`:
 
 The provider receives the partial value, command path, target option or argument, and values typed
 earlier on the line. Values are text: completion must not change when a machine's environment or
-configuration changes. Providers run with a short timeout (two seconds by default); a timeout or
-exception yields no candidates rather than hanging the shell.
+configuration changes. Options and arguments marked `Secret` are replaced with `[REDACTED]` in the
+provider's context, and the partial word of a secret value is withheld; providers run with a short
+timeout (two seconds by default); a timeout or exception yields no candidates rather than hanging
+the shell.
 
 Provider names are resolved against the host's table. A descriptor that names a provider the host
 did not register completes to nothing; it cannot spawn an arbitrary command named by a descriptor.

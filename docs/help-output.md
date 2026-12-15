@@ -52,8 +52,16 @@ section keeps the bare metavar (`--output=DIR`).
 
 Options show both short and long spellings when available (`-o, --output=DIR`). Optional option
 values are attached (`--pager[=WHEN]`), matching the parser. Required options are shown without
-brackets. Annotations such as `[required]`, `[repeatable]`, `[recursive]`, `[default: 1]`,
-`[env: OUTPUT]`, `[values: a|b]`, and `[deprecated]` come from the descriptor.
+brackets. Annotations such as `[required]`, `[repeatable]`, `[recursive]`, `[secret]`,
+`[effects: file-read, network]`, `[default: 1]`, `[env: OUTPUT]`, `[values: a|b]`, and `[deprecated]`
+come from the descriptor. A secret option or argument whose default is declared shows
+`[default: [REDACTED]]` rather than the default value.
+
+Commands in a `COMMANDS` section may be ordered and grouped with `Group`/`Order` metadata. Group
+siblings sort by group name and order stamp while preserving declaration order for ties; entries
+carry `[group: …]`, `[read-only]`, `[effects: …]`, and `[payload: …]` annotations when declared.
+Width calculations use display cells rather than UTF-16 code units, so CJK, emoji and combining
+marks align correctly.
 
 `OPTIONS` lists only what the command itself declares. A recursive option inherited from an
 ancestor is listed under `INHERITED OPTIONS`, with its `[recursive]` annotation, so a reader can
@@ -185,7 +193,7 @@ looks like this:
 
 ```json
 {
-  "contractVersion": 1,
+  "contractVersion": 2,
   "path": ["acme", "build"],
   "command": {
     "id": "acme.build",

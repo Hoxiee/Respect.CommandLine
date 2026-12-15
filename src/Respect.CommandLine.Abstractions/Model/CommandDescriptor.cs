@@ -161,6 +161,25 @@ public sealed record CommandDescriptor
     /// <summary>Gets the version in which this command was introduced, for documentation.</summary>
     public string? Since { get; init; }
 
+    /// <summary>Gets the optional group or category this command belongs to.</summary>
+    /// <remarks>
+    /// Purely declarative grouping metadata for help, completion and host palettes. Commands
+    /// without a group stay ungrouped; the default preserves declaration order.
+    /// </remarks>
+    public string? Group { get; init; }
+
+    /// <summary>Gets a relative ordering hint among siblings in the same group. Lower values come first.</summary>
+    public int Order { get; init; }
+
+    /// <summary>Gets the machine payload type this command returns, when it has a stable schema name.</summary>
+    public string? PayloadType { get; init; }
+
+    /// <summary>Gets how this command behaves when invoked.</summary>
+    public CommandExecutionMode Execution { get; init; }
+
+    /// <summary>Gets the side effects declared for this command as a whole.</summary>
+    public CommandEffect Effects { get; init; }
+
     /// <summary>
     /// Gets arbitrary string-keyed metadata.
     /// </summary>
@@ -216,9 +235,7 @@ public sealed record CommandDescriptor
         return null;
     }
 
-    /// <summary>
-    /// Finds an option by its short name.
-    /// </summary>
+    /// <summary>Finds an option by its short name.</summary>
     /// <param name="shortName">The single character, without the leading dash.</param>
     /// <returns>The matching option, or <see langword="null"/>.</returns>
     public OptionDescriptor? FindOption(char shortName)
@@ -228,6 +245,22 @@ public sealed record CommandDescriptor
             if (option is not null && option.Short == shortName)
             {
                 return option;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Finds a positional argument by its declared name.</summary>
+    /// <param name="name">The argument name.</param>
+    /// <returns>The matching argument, or <see langword="null"/>.</returns>
+    public ArgumentDescriptor? FindArgument(string name)
+    {
+        foreach (var argument in Arguments)
+        {
+            if (argument is not null && string.Equals(argument.Name, name, StringComparison.Ordinal))
+            {
+                return argument;
             }
         }
 
@@ -280,6 +313,11 @@ public sealed record CommandDescriptor
             && AllowUnmatchedTokens == other.AllowUnmatchedTokens
             && string.Equals(DeprecationMessage, other.DeprecationMessage, StringComparison.Ordinal)
             && string.Equals(Since, other.Since, StringComparison.Ordinal)
+            && string.Equals(Group, other.Group, StringComparison.Ordinal)
+            && Order == other.Order
+            && string.Equals(PayloadType, other.PayloadType, StringComparison.Ordinal)
+            && Execution == other.Execution
+            && Effects == other.Effects
             && StructuralEquality.SequenceEqual(Aliases, other.Aliases)
             && StructuralEquality.SequenceEqual(Options, other.Options)
             && StructuralEquality.SequenceEqual(Arguments, other.Arguments)
@@ -300,6 +338,11 @@ public sealed record CommandDescriptor
         hash.Add(AllowUnmatchedTokens);
         hash.Add(DeprecationMessage);
         hash.Add(Since);
+        hash.Add(Group);
+        hash.Add(Order);
+        hash.Add(PayloadType);
+        hash.Add(Execution);
+        hash.Add(Effects);
         hash.Add(StructuralEquality.Combine(Aliases));
         hash.Add(StructuralEquality.Combine(Options));
         hash.Add(StructuralEquality.Combine(Arguments));

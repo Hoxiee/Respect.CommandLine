@@ -262,6 +262,11 @@ public sealed class CommandDescriptorSchemaTests
         AllowUnmatchedTokens = true,
         DeprecationMessage = "Use 'acme compile' instead.",
         Since = "0.1.0",
+        Group = "build",
+        Order = 2,
+        PayloadType = "acme.build-result",
+        Execution = CommandExecutionMode.ReadOnly,
+        Effects = CommandEffect.FileRead | CommandEffect.Network,
         Metadata = new Dictionary<string, string>
         {
             ["category"] = "development",
@@ -283,6 +288,8 @@ public sealed class CommandDescriptorSchemaTests
                 DefaultValue = "bin",
                 Required = true,
                 Hidden = true,
+                Secret = true,
+                Effects = CommandEffect.FileWrite,
                 Recursive = true,
                 EnvironmentVariable = "ACME_OUTPUT",
                 AllowedValues = ["bin", "obj"],
@@ -313,6 +320,8 @@ public sealed class CommandDescriptorSchemaTests
                 AllowedValues = ["src/App.acme"],
                 Completion = new CompletionHint { Kind = CompletionKind.File },
                 Since = "0.1.0",
+                Secret = true,
+                Effects = CommandEffect.FileRead,
             },
         ],
         Subcommands =

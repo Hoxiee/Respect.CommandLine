@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Typed</RootNamespace>
+    <PackageId>Respect.CommandLine.Typed</PackageId>
+    <Description>Optional typed command contract and Roslyn source generator for Respect.CommandLine. Generates pure descriptors, AOT-safe binders, converters, and completion providers from attributed partial types.</Description>
+    <PackageTags>cli;command-line;dotnet;typed;source-generator;roslyn;aot;trimming</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+
+    <!--
+      The generator is an analyzer asset, not a runtime dependency. It is also packed into this
+      package under analyzers/dotnet/cs so a consumer gets code generation just by adding the
+      package; the target below is what makes the DLL part of the package.
+    -->
+    <ProjectReference Include="../Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../Respect.CommandLine.Typed.Generators/bin/$(Configuration)/netstandard2.0/Respect.CommandLine.Typed.Generators.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
+
+</Project>

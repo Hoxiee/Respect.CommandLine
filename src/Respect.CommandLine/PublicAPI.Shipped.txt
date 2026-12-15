@@ -551,7 +551,7 @@ Respect.CommandLine.ValueConverterRegistry.TryGet(Respect.CommandLine.ValueTypeR
 Respect.CommandLine.ValueConverterRegistry.TypeNames.get -> System.Collections.Immutable.ImmutableArray<string!>
 Respect.CommandLine.ValueConverterRegistry.With(Respect.CommandLine.IValueConverter! converter) -> Respect.CommandLine.ValueConverterRegistry!
 Respect.CommandLine.ValueConverterRegistry.With(System.Collections.Generic.IEnumerable<Respect.CommandLine.IValueConverter!>! converters) -> Respect.CommandLine.ValueConverterRegistry!
-const Respect.CommandLine.OutputEnvelope.CurrentVersion = 1 -> int
+
 const Respect.CommandLine.TerminalCapabilities.DefaultWidth = 80 -> int
 override Respect.CommandLine.ApplicationOptions.Equals(object? obj) -> bool
 override Respect.CommandLine.ApplicationOptions.GetHashCode() -> int

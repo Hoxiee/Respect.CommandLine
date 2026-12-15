@@ -27,6 +27,8 @@ public sealed class ArgumentBuilder
     private string? _defaultValue;
     private CompletionHint? _completion;
     private string? _since;
+    private bool _secret;
+    private CommandEffect _effects;
 
     private ArgumentBuilder(string name) => _name = name;
 
@@ -201,6 +203,23 @@ public sealed class ArgumentBuilder
         return this;
     }
 
+    /// <summary>Marks the argument's value as secret so rendered output and completion redact it.</summary>
+    /// <returns>The same builder.</returns>
+    public ArgumentBuilder Secret()
+    {
+        _secret = true;
+        return this;
+    }
+
+    /// <summary>Declares side effects associated with supplying this argument.</summary>
+    /// <param name="effects">The effects.</param>
+    /// <returns>The same builder.</returns>
+    public ArgumentBuilder Effects(CommandEffect effects)
+    {
+        _effects |= effects;
+        return this;
+    }
+
     /// <summary>
     /// Produces the descriptor.
     /// </summary>
@@ -217,6 +236,8 @@ public sealed class ArgumentBuilder
         AllowedValues = [.. _allowedValues],
         Completion = _completion,
         Since = _since,
+        Secret = _secret,
+        Effects = _effects,
     };
 
     /// <summary>Builds the descriptor, so that a builder can be used where one is expected.</summary>

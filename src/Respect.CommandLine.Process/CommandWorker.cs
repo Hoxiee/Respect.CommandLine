@@ -275,6 +275,8 @@ public sealed class CommandWorker
                 Type = "result",
                 Id = message.Id,
                 ExitCode = result.ExitCode,
+                Data = result.Data,
+                NextCommands = CleanNextCommands(result.NextCommands),
                 Diagnostics = CleanDiagnostics(result.Diagnostics),
             });
         }
@@ -320,6 +322,26 @@ public sealed class CommandWorker
             if (diagnostic is not null)
             {
                 cleaned.Add(diagnostic);
+            }
+        }
+
+        return cleaned.Count == 0 ? null : [.. cleaned];
+    }
+
+    private static NextCommand[]? CleanNextCommands(ImmutableArray<NextCommand> commands)
+    {
+        if (commands.IsDefaultOrEmpty)
+        {
+            return null;
+        }
+
+        var cleaned = new List<NextCommand>(commands.Length);
+
+        foreach (var command in commands)
+        {
+            if (command is not null)
+            {
+                cleaned.Add(command);
             }
         }
 

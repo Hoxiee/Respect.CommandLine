@@ -41,7 +41,24 @@ internal static class ProcessProtocol
         => Encoding.UTF8.GetString(Encode(message));
 
     internal static string Limit(string? text, int max)
-        => text is null || text.Length <= max ? text ?? string.Empty : text[..max] + "...";
+    {
+        if (text is null || text.Length <= max)
+        {
+            return text ?? string.Empty;
+        }
+
+        var length = Math.Max(0, max);
+
+        if (length > 0
+            && length < text.Length
+            && char.IsHighSurrogate(text[length - 1])
+            && char.IsLowSurrogate(text[length]))
+        {
+            length--;
+        }
+
+        return text[..length] + "...";
+    }
 
     internal static ProcessMessage Deserialize(string line)
     {
@@ -110,6 +127,8 @@ internal sealed class ProcessMessage
     public int? ExitCode { get; init; }
 
     public Diagnostic[]? Diagnostics { get; init; }
+
+    public NextCommand[]? NextCommands { get; init; }
 
     public string? Message { get; init; }
 

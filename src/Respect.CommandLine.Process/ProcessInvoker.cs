@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -227,6 +228,8 @@ public sealed class ProcessInvoker : ICommandInvoker
                         return new CommandResult
                         {
                             ExitCode = exitCode,
+                            Data = message.Data,
+                            NextCommands = ValidNextCommands(message.NextCommands),
                             Diagnostics = [.. diagnostics],
                         };
 
@@ -420,6 +423,38 @@ public sealed class ProcessInvoker : ICommandInvoker
         }
 
         return validated;
+    }
+
+    private ImmutableArray<NextCommand> ValidNextCommands(NextCommand[]? commands)
+    {
+        if (commands is null || commands.Length == 0)
+        {
+            return [];
+        }
+
+        var validated = ImmutableArray.CreateBuilder<NextCommand>(commands.Length);
+
+        foreach (var command in commands)
+        {
+            if (command is null || string.IsNullOrWhiteSpace(command.Command))
+            {
+                throw new ProcessProtocolException(
+                    $"Worker '{Target}' sent a next-command hint without a command path.");
+            }
+
+            foreach (var argument in command.Arguments)
+            {
+                if (argument is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{Target}' sent a next-command hint with a null argument.");
+                }
+            }
+
+            validated.Add(command);
+        }
+
+        return validated.ToImmutable();
     }
 
     private CommandResult TimedOut(CommandContext context)

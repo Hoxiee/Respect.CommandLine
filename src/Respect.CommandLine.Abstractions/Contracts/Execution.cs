@@ -4,14 +4,101 @@ using System.Text.Json.Nodes;
 namespace Respect.CommandLine;
 
 /// <summary>
+/// A machine-readable suggestion for what to run next.
+/// </summary>
+/// <remarks>
+/// A command may finish by pointing at a follow-up command instead of only describing it in
+/// prose. The hint is data so that a terminal, a JSON consumer, and a graphical shell all receive
+/// the same continuation and can decide whether to display or run it.
+/// </remarks>
+public sealed record NextCommand
+{
+    private readonly ImmutableArray<string> _arguments = [];
+
+    /// <summary>Gets the command invocation path, without the program name, such as <c>install mods</c>.</summary>
+    public required string Command { get; init; }
+
+    /// <summary>Gets the stable identifier of the command when it is known in the same catalog.</summary>
+    public CommandId? CommandId { get; init; }
+
+    /// <summary>Gets additional arguments for the follow-up invocation.</summary>
+    public ImmutableArray<string> Arguments
+    {
+        get => _arguments;
+        init => _arguments = value.OrEmpty();
+    }
+
+    /// <summary>Gets a short label for the follow-up action.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Gets why the follow-up is suggested.</summary>
+    public string? Reason { get; init; }
+
+    /// <summary>Gets a value indicating whether the follow-up carries explicit arguments.</summary>
+    public bool HasArguments => !_arguments.IsEmpty;
+
+    /// <inheritdoc/>
+    /// <remarks>Compares <see cref="Arguments"/> element by element; see <see cref="StructuralEquality"/>.</remarks>
+    public bool Equals(NextCommand? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
+        return other is not null
+            && string.Equals(Command, other.Command, StringComparison.Ordinal)
+            && CommandId == other.CommandId
+            && string.Equals(Title, other.Title, StringComparison.Ordinal)
+            && string.Equals(Reason, other.Reason, StringComparison.Ordinal)
+            && StructuralEquality.SequenceEqual(Arguments, other.Arguments);
+    }
+
+    /// <inheritdoc/>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Command);
+        hash.Add(CommandId);
+        hash.Add(Title);
+        hash.Add(Reason);
+        hash.Add(StructuralEquality.Combine(Arguments));
+        return hash.ToHashCode();
+    }
+}
+
+/// <summary>
 /// The outcome of executing a command.
 /// </summary>
 public sealed record CommandResult
 {
     private readonly ImmutableArray<Diagnostic> _diagnostics = [];
+    private readonly ImmutableArray<NextCommand> _nextCommands = [];
+    private JsonNode? _data;
 
     /// <summary>Gets the process exit code. See <see cref="ExitCodes"/> for the conventional values.</summary>
     public int ExitCode { get; init; }
+
+    /// <summary>
+    /// Gets the structured result payload returned by the command, or <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// When set, the application writes it to the output's structured lane after the handler
+    /// returns, so a handler can return data as part of its result instead of calling
+    /// <see cref="IOutput.SetData"/> itself. The node is cloned on assignment.
+    /// </remarks>
+    public JsonNode? Data
+    {
+        get => _data;
+        init => _data = value?.DeepClone();
+    }
+
+    /// <summary>Gets follow-up commands suggested by the command.</summary>
+    public ImmutableArray<NextCommand> NextCommands
+    {
+        get => _nextCommands;
+        init => _nextCommands = value.OrEmpty();
+    }
 
     /// <summary>Gets problems to report alongside the outcome.</summary>
     public ImmutableArray<Diagnostic> Diagnostics
@@ -43,8 +130,25 @@ public sealed record CommandResult
     public static CommandResult Failure(Diagnostic diagnostic, int exitCode = ExitCodes.Failure)
         => new() { ExitCode = exitCode, Diagnostics = [diagnostic] };
 
+    /// <summary>Returns a copy of this result carrying structured data.</summary>
+    /// <param name="data">The payload.</param>
+    /// <returns>The updated result.</returns>
+    public CommandResult WithData(JsonNode? data) => this with { Data = data };
+
+    /// <summary>Returns a copy of this result carrying follow-up commands.</summary>
+    /// <param name="nextCommands">The follow-up commands.</param>
+    /// <returns>The updated result.</returns>
+    public CommandResult WithNext(params NextCommand[] nextCommands)
+    {
+        ArgumentNullException.ThrowIfNull(nextCommands);
+        return this with { NextCommands = [.. nextCommands] };
+    }
+
     /// <inheritdoc/>
-    /// <remarks>Compares <see cref="Diagnostics"/> element by element; see <see cref="StructuralEquality"/>.</remarks>
+    /// <remarks>
+    /// Compares <see cref="Data"/> structurally, and <see cref="Diagnostics"/> and
+    /// <see cref="NextCommands"/> element by element; see <see cref="StructuralEquality"/>.
+    /// </remarks>
     public bool Equals(CommandResult? other)
     {
         if (ReferenceEquals(this, other))
@@ -54,12 +158,22 @@ public sealed record CommandResult
 
         return other is not null
             && ExitCode == other.ExitCode
-            && StructuralEquality.SequenceEqual(Diagnostics, other.Diagnostics);
+            && ((_data is null && other._data is null)
+                || (_data is not null && other._data is not null && JsonNode.DeepEquals(_data, other._data)))
+            && StructuralEquality.SequenceEqual(Diagnostics, other.Diagnostics)
+            && StructuralEquality.SequenceEqual(NextCommands, other.NextCommands);
     }
 
     /// <inheritdoc/>
     public override int GetHashCode()
-        => HashCode.Combine(ExitCode, StructuralEquality.Combine(Diagnostics));
+    {
+        var hash = new HashCode();
+        hash.Add(ExitCode);
+        hash.Add(_data is null ? 0 : _data.ToJsonString().GetHashCode(StringComparison.Ordinal));
+        hash.Add(StructuralEquality.Combine(Diagnostics));
+        hash.Add(StructuralEquality.Combine(NextCommands));
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>
@@ -96,6 +210,13 @@ public sealed class CommandContext
 
     /// <summary>Gets the output channel. A handler should not write to the console directly.</summary>
     public required IOutput Output { get; init; }
+
+    /// <summary>
+    /// Gets the redactor for this invocation. Register runtime-discovered secrets here before
+    /// writing them to output; values declared with <see cref="OptionDescriptor.Secret"/> or
+    /// <see cref="ArgumentDescriptor.Secret"/> are registered automatically by the application.
+    /// </summary>
+    public SecretRedactor Redaction { get; init; } = new();
 
     /// <summary>
     /// Gets the host's service provider, when it has one.
@@ -145,13 +266,16 @@ public sealed class CommandContext
         {
             var values = Values.GetRawValues(name);
             var option = Descriptor.FindOption(name);
+            var argument = option is null ? Descriptor.FindArgument(name) : null;
 
-            JsonNode? value = values.Count switch
-            {
-                0 => option is { Arity.IsFlag: false } ? null : JsonValue.Create(true),
-                1 => ToNode(values[0]),
-                _ => new JsonArray([.. values.Select(ToNode)]),
-            };
+            JsonNode? value = (option?.Secret == true || argument?.Secret == true) && values.Count > 0
+                ? JsonValue.Create(Respect.CommandLine.Redaction.Marker)
+                : values.Count switch
+                {
+                    0 => option is { Arity.IsFlag: false } ? null : JsonValue.Create(true),
+                    1 => ToNode(values[0]),
+                    _ => new JsonArray([.. values.Select(ToNode)]),
+                };
 
             var entry = new JsonObject
             {
@@ -172,7 +296,7 @@ public sealed class CommandContext
             described[name] = entry;
         }
 
-        return described;
+        return Redaction.Redact(described) ?? described;
     }
 
     /// <summary>Converts one bound value to a node by matching its type rather than reflecting on it.</summary>

@@ -303,6 +303,15 @@ public static partial class CompletionScripts
     /// <exception cref="ArgumentException"><paramref name="shell"/> is not a known shell.</exception>
     public static string InstallPath(string shell, string program, Func<string, string?>? environment = null)
     {
+        var (root, relative) = InstallLocation(shell, program, environment);
+        return Path.Combine([root, .. relative.Split('/')]);
+    }
+
+    internal static (string Root, string Relative) InstallLocation(
+        string shell,
+        string program,
+        Func<string, string?>? environment = null)
+    {
         ArgumentNullException.ThrowIfNull(shell);
         ArgumentNullException.ThrowIfNull(program);
 
@@ -333,12 +342,12 @@ public static partial class CompletionScripts
 
         return shell switch
         {
-            "bash" => Path.Combine(data, "bash-completion", "completions", program),
-            "zsh" => Path.Combine(data, "zsh", "site-functions", "_" + program),
-            "fish" => Path.Combine(config, "fish", "completions", program + ".fish"),
+            "bash" => (data, "bash-completion/completions/" + program),
+            "zsh" => (data, "zsh/site-functions/_" + program),
+            "fish" => (config, "fish/completions/" + program + ".fish"),
             "powershell" => RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                ? Path.Combine(home, "Documents", "PowerShell", "Completions", program + ".ps1")
-                : Path.Combine(config, "powershell", "completions", program + ".ps1"),
+                ? (home, "Documents/PowerShell/Completions/" + program + ".ps1")
+                : (config, "powershell/completions/" + program + ".ps1"),
             _ => throw new ArgumentException($"Unknown shell '{shell}'.", nameof(shell)),
         };
 

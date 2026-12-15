@@ -1,0 +1,263 @@
+using System.Text.Json.Nodes;
+using Xunit;
+
+namespace Respect.CommandLine.Tests;
+
+public sealed class RedactionTests
+{
+    [Fact]
+    public void OverlappingMatchesBecomeOneMarker()
+    {
+        var overlapping = new SecretRedactor(["ab", "bc"]);
+        Assert.Equal("[REDACTED]", overlapping.Redact("abc"));
+
+        var nested = new SecretRedactor(["abc", "abcdef"]);
+        Assert.Equal("[REDACTED][REDACTED]", nested.Redact("abcabcdef"));
+    }
+
+    [Fact]
+    public void ReplacementTextIsNotScannedAgain()
+    {
+        var redactor = new SecretRedactor(["A", "REDACTED"]);
+        var output = redactor.Redact("A");
+
+        Assert.NotEqual("A", output);
+        Assert.DoesNotContain("REDACTED", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MarkerNeverContainsASecret()
+    {
+        var redactor = new SecretRedactor(["REDACTED"]);
+        var output = redactor.Redact("my REDACTED value");
+
+        Assert.DoesNotContain("REDACTED", output, StringComparison.Ordinal);
+        Assert.DoesNotContain(Redaction.Marker, redactor.Marker, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StreamingMatchesWholeStringAtEverySplit()
+    {
+        var redactor = new SecretRedactor(["abc", "abcab", "bc"]);
+        const string text = "abc!abcab";
+        var whole = redactor.Redact(text);
+
+        for (var split = 0; split <= text.Length; split++)
+        {
+            var session = redactor.CreateSession();
+            var streamed = session.Write(text[..split]) + session.Write(text[split..]) + session.Flush();
+
+            Assert.Equal(whole, streamed);
+            Assert.Equal(string.Empty, session.Flush());
+        }
+
+        var single = redactor.CreateSession();
+        var builder = new System.Text.StringBuilder();
+
+        foreach (var character in text)
+        {
+            builder.Append(single.Write(character.ToString()));
+        }
+
+        builder.Append(single.Flush());
+        Assert.Equal(whole, builder.ToString());
+    }
+
+    [Fact]
+    public void StreamingHandlesSecretInsideLookahead()
+    {
+        var redactor = new SecretRedactor(["abcd"]);
+        var session = redactor.CreateSession();
+
+        var output = session.Write("xab") + session.Write("cdy") + session.Flush();
+
+        Assert.Equal("x[REDACTED]y", output);
+    }
+
+    [Fact]
+    public void JsonRedactionCopiesPreservesTypesAndKeys()
+    {
+        var redactor = new SecretRedactor(["token"]);
+        var node = new JsonObject
+        {
+            ["token"] = JsonValue.Create("token-value"),
+            ["number"] = JsonValue.Create(7),
+            ["flag"] = JsonValue.Create(true),
+            ["nothing"] = null,
+            ["nested"] = new JsonArray { JsonValue.Create("a token"), JsonValue.Create(2) },
+        };
+
+        var redacted = redactor.Redact(node)!.AsObject();
+
+        Assert.Equal("[REDACTED]-value", (string?)redacted["token"]);
+        Assert.Equal(7, (int?)redacted["number"]);
+        Assert.True((bool?)redacted["flag"]);
+        Assert.Null(redacted["nothing"]);
+        Assert.Equal("a [REDACTED]", (string?)redacted["nested"]![0]);
+        Assert.Equal(2, (int?)redacted["nested"]![1]);
+        Assert.Equal("token-value", (string?)node["token"]);
+    }
+
+    [Fact]
+    public void DiagnosticAndNextCommandStringsAreRedacted()
+    {
+        var redactor = new SecretRedactor(["secret"]);
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.InvalidValue,
+            Severity = DiagnosticSeverity.Error,
+            Message = "Bad secret",
+            Target = "secret-target",
+            Suggestions = ["secret-suggestion"],
+            Remedy = "Use secret properly",
+            NextCommand = new NextCommand
+            {
+                Command = "run secret",
+                Arguments = ["secret-value"],
+                Title = "secret title",
+                Reason = "secret reason",
+            },
+        };
+
+        var safe = redactor.RedactDiagnostic(diagnostic);
+
+        Assert.Equal(DiagnosticCodes.InvalidValue, safe.Code);
+        Assert.Equal("Bad [REDACTED]", safe.Message);
+        Assert.Equal("[REDACTED]-target", safe.Target);
+        Assert.Equal("[REDACTED]-suggestion", safe.Suggestions[0]);
+        Assert.Equal("Use [REDACTED] properly", safe.Remedy);
+        Assert.Equal("run [REDACTED]", safe.NextCommand!.Command);
+        Assert.Equal("[REDACTED]-value", safe.NextCommand.Arguments[0]);
+        Assert.Equal("[REDACTED] title", safe.NextCommand.Title);
+        Assert.Contains("secret", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SecretValueNeverReachesOutputEnvelopeDiagnosticsOrNextCommands()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.login", "login")
+            .Option("token", option => option.Takes(ValueTypeRef.String).Secret())
+            .ToContribution("acme"));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Version = "1.0.0",
+            StandardOutput = stdout,
+            StandardError = stderr,
+            Terminal = TerminalCapabilities.Plain,
+        });
+
+        app.Handlers.Add(new CommandId("acme.login"), (context, _) =>
+        {
+            var token = context.Values.GetValue<string>("token");
+            context.Output.Write("left " + token[..2]);
+            context.Output.Write(token[2..] + " right");
+            context.Output.SetData(new JsonObject { ["echo"] = token });
+            context.Redaction.AddSecret("dynamic-secret");
+            context.Output.WriteLine("dynamic-secret");
+            return ValueTask.FromResult(new CommandResult
+            {
+                ExitCode = 0,
+                Diagnostics =
+                [
+                    new Diagnostic
+                    {
+                        Code = DiagnosticCodes.HandlerFailed,
+                        Severity = DiagnosticSeverity.Warning,
+                        Message = "token " + token,
+                        Remedy = "rotate " + token,
+                        NextCommand = new NextCommand
+                        {
+                            Command = "login",
+                            Arguments = ["--token", token, "dynamic-secret"],
+                        },
+                    },
+                ],
+            });
+        });
+
+        var exit = await app.RunAsync(
+            ["login", "--token", "top-secret-value", "--json"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("top-secret-value", stdout.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("top-secret-value", stderr.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("dynamic-secret", stdout.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("dynamic-secret", stderr.ToString(), StringComparison.Ordinal);
+
+        var envelope = JsonNode.Parse(stdout.ToString().Trim())!.AsObject();
+        Assert.Equal("[REDACTED]", (string?)envelope["data"]!["echo"]);
+        var diagnostic = envelope["diagnostics"]!.AsArray()[0]!.AsObject();
+        Assert.Equal("token [REDACTED]", (string?)diagnostic["message"]);
+        Assert.Equal("rotate [REDACTED]", (string?)diagnostic["remedy"]);
+        Assert.Equal("[REDACTED]", (string?)diagnostic["nextCommand"]!["arguments"]![1]);
+        Assert.Equal("[REDACTED]", (string?)diagnostic["nextCommand"]!["arguments"]![2]);
+    }
+
+    [Fact]
+    public async Task InvalidSecretValueIsMaskedInBindingDiagnostic()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.login", "login")
+            .Option("token", option => option.Takes(ValueTypeRef.Int32).Secret())
+            .ToContribution("acme"));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+        });
+
+        var exit = await app.RunAsync(
+            ["login", "--token", "super-secret-number"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.UsageError, exit);
+        Assert.DoesNotContain("super-secret-number", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("RCL1006", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SecretArgumentIsRedactedFromDescribeValues()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.login", "login")
+            .Argument("token", argument => argument.Secret())
+            .ToContribution("acme"));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+        });
+
+        app.Handlers.Add(new CommandId("acme.login"), context =>
+        {
+            context.Output.SetData(context.DescribeValues());
+            context.Output.WriteLine("token=" + context.Values.GetValue<string>("token"));
+            return 0;
+        });
+
+        var exit = await app.RunAsync(["login", "argument-secret", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.DoesNotContain("argument-secret", stdout.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("argument-secret", stderr.ToString(), StringComparison.Ordinal);
+        var envelope = JsonNode.Parse(stdout.ToString().Trim())!.AsObject();
+        Assert.Equal("[REDACTED]", (string?)envelope["data"]!["token"]!["value"]);
+    }
+}
