@@ -28,6 +28,7 @@ projects=(
     Respect.CommandLine.Typed.Tests
     Respect.CommandLine.Mcp.Tests
     Respect.CommandLine.Testing.Tests
+    Respect.CommandLine.Migration.Tests
 )
 
 total=0

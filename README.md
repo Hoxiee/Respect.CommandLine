@@ -178,6 +178,13 @@ dotnet new install Respect.CommandLine.Templates
 dotnet new respect-cli -n MyCli
 ```
 
+For an existing System.CommandLine project, install the scanner and produce a migration report:
+
+```sh
+dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan . --format markdown --output migration-report.md
+```
+
 The static facade is closed by construction. `StaticCommandLineApplication` exposes only
 `Options`, the immutable `Catalog`, and `RunAsync`; it has no registry, handler registry, provider
 seam, or invoker list to attach to. `Build()` validates the whole tree, fails on declaration or
@@ -199,6 +206,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Diagnostics | Stable `RCL` codes, did-you-mean suggestions, remedies and structured next-command hints, one diagnostic per mistake, and the command's usage block on errors. |
 | Output | A versioned `--json` envelope (contract 2) with structured data, per-command payload JSON Schemas, optional handler progress, and next-command hints, prose on standard error, and GNU exit codes. |
 | Observability | BCL-based `ActivitySource` spans and `Meter` metrics for command executions under `Respect.CommandLine`, compatible with OpenTelemetry listeners. |
+| Migration | Optional `respect-migrate` dotnet tool scans C# sources for System.CommandLine constructs and reports file/line mappings to Respect equivalents in text, JSON, or Markdown, with CI `--fail-on` thresholds. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, an optional out-of-process transport, and an in-process testing host with assertions. |
 | AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input and per-command output schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, progress notifications, dynamic `tools/list_changed`, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, redacted JSON Lines audit logging, and `mcp serve` security flags. |
@@ -221,11 +229,12 @@ the ownership rules.
 | `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, progress, dynamic tool lists, `respect://` resources, structured results and diagnostics, security policy/confirmation/audit, and runtime security flags. |
 | `Respect.CommandLine.Testing` | `dotnet add package Respect.CommandLine.Testing` | In-process `CommandTestHost` and framework-agnostic assertions over captured command results. |
 | `Respect.CommandLine.Templates` | `dotnet new install Respect.CommandLine.Templates` | `dotnet new respect-cli` template: a runnable CLI with an output schema, `--json`, MCP commands, and a greet command. |
+| `Respect.CommandLine.Migration` | `dotnet tool install --global Respect.CommandLine.Migration` | `respect-migrate scan`: syntax-only System.CommandLine migration report with concrete Respect equivalents, text/JSON/Markdown output, and CI thresholds. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
 The seven library packages target .NET 8 and .NET 10, ship with their README and a `.snupkg` symbol package,
 and have no runtime dependencies outside the BCL; `Respect.CommandLine.Templates` is a `dotnet new`
-template package. A normal CLI needs only `Respect.CommandLine`; add
+template package and `Respect.CommandLine.Migration` is a `dotnet tool`. A normal CLI needs only `Respect.CommandLine`; add
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
 when commands run in a worker process, `Respect.CommandLine.Typed` for typed declarations whose
 descriptor/binder are generated at build time, `Respect.CommandLine.Mcp` to expose the same
@@ -313,6 +322,7 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 |---|---|
 | [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, enable completion, and declare typed commands. |
 | [System.CommandLine compatibility](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/system-command-line-compatibility.md) | Concept mapping, covered features, safety differences, and deliberate CLI-syntax deviations for teams migrating from System.CommandLine. |
+| [Migration tool](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/migration-tool.md) | `respect-migrate scan`: install, options, rule map, report shape, and limitations. |
 | [Architecture](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/architecture.md) | Commands as data, immutable catalog snapshots, and the execution pipeline. |
 | [Help output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/help-output.md) | Text and JSON help, colours, compact layouts, and global option ownership. |
 | [Machine-readable output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/json-output.md) | The versioned `--json` envelope and structured handler data. |

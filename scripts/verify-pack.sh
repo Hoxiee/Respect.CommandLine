@@ -40,13 +40,14 @@ for project in \
     src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj \
     src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj \
     src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj \
-    src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj; do
+    src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj \
+    tools/Respect.CommandLine.Migration/Respect.CommandLine.Migration.csproj; do
     dotnet restore "$project" --nologo "$@"
 done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Testing Respect.CommandLine.Templates)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Testing Respect.CommandLine.Templates Respect.CommandLine.Migration)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -86,7 +87,7 @@ for id in "${packages[@]}"; do
         failures=1
     fi
 
-    if [[ "$id" != "Respect.CommandLine.Templates" ]]; then
+    if [[ "$id" != "Respect.CommandLine.Templates" && "$id" != "Respect.CommandLine.Migration" ]]; then
         for target in net8.0 net10.0; do
             if ! unzip -l "$package" "lib/$target/$id.dll" >/dev/null 2>&1; then
                 echo "verify-pack: $id has no lib/$target/$id.dll." >&2
@@ -156,6 +157,22 @@ if [[ -n "$template_package" ]]; then
         echo "verify-pack: Respect.CommandLine.Templates has no content/respect-cli/.template.config/template.json." >&2
         failures=1
     fi
+fi
+
+# The Migration package is a dotnet tool: its payload is the bundled tool under tools/net8.0/any.
+migration_package="${nupkg[Respect.CommandLine.Migration]:-}"
+if [[ -n "$migration_package" ]]; then
+    for payload in \
+        'tools/net8.0/any/DotnetToolSettings.xml' \
+        'tools/net8.0/any/Respect.CommandLine.Migration.dll' \
+        'tools/net8.0/any/Respect.CommandLine.dll' \
+        'tools/net8.0/any/Microsoft.CodeAnalysis.CSharp.dll' \
+        'tools/net8.0/any/Microsoft.CodeAnalysis.dll'; do
+        if ! unzip -l "$migration_package" "$payload" >/dev/null 2>&1; then
+            echo "verify-pack: Respect.CommandLine.Migration has no $payload." >&2
+            failures=1
+        fi
+    done
 fi
 
 if ((failures)); then

@@ -6,6 +6,22 @@ there is no `using System.CommandLine` replacement namespace, and handlers read 
 instead of a generated binder. This page maps the concepts, lists what is covered, and states the
 deliberate differences so a migration has no hidden surprises.
 
+## Automated migration scan
+
+For an existing project, install the optional scanner tool and generate a mapping report before
+editing code:
+
+```sh
+dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan . --format markdown --output migration-report.md
+```
+
+The scanner reports every detected `RootCommand`, `Command`, `Option<T>`, `Argument<T>`,
+`SetAction`/`SetHandler`, validator, completion hook, parser call, directive, and builder
+middleware with its file/line and Respect equivalent. It never rewrites files. Use
+`--fail-on blockers` in CI to track constructs that need a design decision (`RootCommand.SetAction`
+and token directives). See [Migration tool](migration-tool.md) for the full rule map and options.
+
 ## Concept map
 
 | System.CommandLine | Respect.CommandLine |

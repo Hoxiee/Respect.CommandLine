@@ -7,6 +7,16 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
 ### Added
 
+- **System.CommandLine migration scanner (`Respect.CommandLine.Migration`).** A `dotnet tool`
+  (`respect-migrate scan PATH`) with a syntax-only Roslyn scan of C# projects, 25 stable `SCL`
+  rules mapping `RootCommand`, `Command`, `Option<T>`, `Argument<T>`, 3.x collection/`Add` APIs,
+  `SetAction`/`SetHandler`, validators, completions, parser calls, directives, `ParserConfiguration`,
+  `CustomParser`, property assignments, and builder middleware to concrete Respect equivalents.
+  Reports text, JSON, or Markdown with deterministic ordering, relative paths, `--output`
+  (refusing overwrite without `--force` and never following symlinks), `--fail-on
+  never|blockers|warnings`, and a `skippedFiles` list for symlink/oversized/unreadable files.
+  Directives are token-matched (prose is ignored); scan failures use Respect diagnostics `RCL1006`/
+  `RCL3002` and cancellation propagates as `RCL3003`. See `docs/migration-tool.md`.
 - **NET 8 and .NET 10 multi-targeting.** All library packages now ship `net8.0` and `net10.0`
   assets; the source generator stays `netstandard2.0`. The completion snapshot source generation
   uses the runtime-appropriate `JsonSourceGenerationOptions` shape, and

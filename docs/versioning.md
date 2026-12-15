@@ -5,7 +5,7 @@ follow semantic versioning: compatible additions raise the minor version, compat
 the patch version, and breaking changes require a new major version. Previously released overloads
 are kept, not removed, so a compiled host keeps loading when the packages are updated.
 
-Respect has four compatibility contracts:
+Respect has five compatibility contracts:
 
 | Contract | Version source | Breaking change |
 |---|---|---|
@@ -13,6 +13,7 @@ Respect has four compatibility contracts:
 | Plugin ABI | `ContractVersion.Current` | A plugin built for an unsupported contract no longer loads. |
 | JSON envelope | `OutputEnvelope.CurrentVersion` | Remove, rename, or change a documented key. |
 | Diagnostics | `DiagnosticCodes` | Remove a code or give it a different meaning. |
+| Migration report | `respect-migrate` report `"version"` (currently `1`) | Remove, rename, or change the meaning of a documented report field. |
 
 These versions are independent. Changing the plugin ABI does not change the JSON envelope, and
 rewording a diagnostic message does not change its code. New optional members, envelope keys, and

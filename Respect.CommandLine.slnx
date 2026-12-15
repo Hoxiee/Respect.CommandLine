@@ -17,6 +17,9 @@
     <Project Path="src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj" />
     <Project Path="src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Respect.CommandLine.Migration/Respect.CommandLine.Migration.csproj" />
+  </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Sample.Aot/Sample.Aot.csproj" />
     <Project Path="samples/Sample.Cli/Sample.Cli.csproj" />
@@ -34,5 +37,6 @@
     <Project Path="tests/Respect.CommandLine.Typed.Tests/Respect.CommandLine.Typed.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Mcp.Tests/Respect.CommandLine.Mcp.Tests.csproj" />
     <Project Path="tests/Respect.CommandLine.Testing.Tests/Respect.CommandLine.Testing.Tests.csproj" />
+    <Project Path="tests/Respect.CommandLine.Migration.Tests/Respect.CommandLine.Migration.Tests.csproj" />
   </Folder>
 </Solution>

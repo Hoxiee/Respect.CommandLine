@@ -40,6 +40,12 @@ effects. A client is untrusted input just like a terminal user. The host owns co
 the audit sink, and any additional authorization; `McpJsonLinesAuditSink` should never be pointed at
 standard output, which is the MCP protocol channel.
 
+The `respect-migrate` migration scanner reads untrusted source trees: it rejects symlink/reparse
+targets, skips symlink/oversized/unreadable files into the report's `skippedFiles`, bounds file
+reads and snippets, sanitizes control characters for terminal/Markdown output, and refuses to
+overwrite or follow symlinks for `--output` without `--force`. Report files and JSON output can
+contain source snippets; treat them as source code.
+
 ## The plugin boundary, stated plainly
 
 **A loaded plugin is code running in your process with your privileges.** There is no sandbox, and

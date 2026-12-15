@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Respect.CommandLine.Migration</RootNamespace>
+    <AssemblyName>Respect.CommandLine.Migration</AssemblyName>
+    <PackageId>Respect.CommandLine.Migration</PackageId>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>respect-migrate</ToolCommandName>
+    <Description>Scans C# projects for System.CommandLine constructs and reports concrete Respect.CommandLine migration mappings.</Description>
+    <PackageTags>cli;command-line;migration;system-commandline;dotnet-tool</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnablePublicApiAnalyzers>false</EnablePublicApiAnalyzers>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../../README.md" Pack="true" PackagePath="/" Visible="false" />
+    <InternalsVisibleTo Include="Respect.CommandLine.Migration.Tests" />
+  </ItemGroup>
+
+</Project>

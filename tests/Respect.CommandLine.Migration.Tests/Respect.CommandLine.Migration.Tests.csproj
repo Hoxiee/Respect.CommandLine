@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Migration.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../tools/Respect.CommandLine.Migration/Respect.CommandLine.Migration.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+  </ItemGroup>
+
+</Project>
