@@ -45,7 +45,7 @@ internal static partial class ConfinedFile
 
     private const uint FileTypeDisk = 0x1;
 
-    private const int FileRenameInfo = 3;
+    private const int FileRenameInformation = 10;
     private const int FileDispositionInfo = 4;
 
     private const int StatusNoSuchFile = unchecked((int)0xC000000F);
@@ -436,19 +436,22 @@ internal static partial class ConfinedFile
 
         try
         {
-            // FILE_RENAME_INFO starts with a four-byte union (ReplaceIfExists / Flags),
-            // followed by RootDirectory, FileNameLength, and the UTF-16 file name.
+            // FILE_RENAME_INFORMATION starts with a four-byte union (ReplaceIfExists / Flags),
+            // followed by RootDirectory, FileNameLength, and the UTF-16 file name. SetFileInformationByHandle
+            // rejects a non-null RootDirectory with ERROR_INVALID_PARAMETER on Windows; the native
+            // NtSetInformationFile call renames relative to the anchored parent handle directly.
             Marshal.WriteInt32(buffer, 0, replace ? 1 : 0);
             Marshal.WriteIntPtr(buffer, rootOffset, parentDirectory.DangerousGetHandle());
             Marshal.WriteInt32(buffer, lengthOffset, nameBytes.Length);
             Marshal.Copy(nameBytes, 0, IntPtr.Add(buffer, headerSize), nameBytes.Length);
             Marshal.WriteInt16(buffer, headerSize + nameBytes.Length, 0);
 
-            return SetFileInformationByHandle(
-                fileHandle,
-                FileRenameInfo,
+            return NtSetInformationFile(
+                fileHandle.DangerousGetHandle(),
+                out _,
                 buffer,
-                (uint)bufferSize);
+                (uint)bufferSize,
+                FileRenameInformation) >= 0;
         }
         finally
         {
@@ -599,6 +602,15 @@ internal static partial class ConfinedFile
 
         public uint FileIndexLow;
     }
+
+    [DllImport("ntdll.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int NtSetInformationFile(
+        IntPtr fileHandle,
+        out IoStatusBlock ioStatusBlock,
+        IntPtr fileInformation,
+        uint length,
+        int fileInformationClass);
 
     [DllImport("ntdll.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
