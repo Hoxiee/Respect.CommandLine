@@ -66,6 +66,9 @@ The first matching rule wins:
 The result follows the declaration order. Hidden commands and options are not offered to a shell.
 Deprecated commands remain available and are marked. A name-conflicted command is offered under
 its qualified spelling, such as `vendor:build`, because its bare name resolves to the winner.
+Recursive options declared on an ancestor are offered for every descendant, matching what parsing
+and help accept. A command with `AllowUnmatchedTokens` still completes its declared names;
+unrecognized tokens are the program's pass-through tail.
 
 Value candidates come from the first non-empty source:
 

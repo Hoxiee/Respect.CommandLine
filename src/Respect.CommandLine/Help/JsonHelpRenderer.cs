@@ -27,8 +27,8 @@ public static class JsonHelpRenderer
     /// </summary>
     /// <param name="request">What to document.</param>
     /// <returns>
-    /// The document: <c>contractVersion</c>, <c>path</c>, <c>command</c>, <c>globalOptions</c>,
-    /// <c>shadowed</c>.
+    /// The document: <c>contractVersion</c>, <c>path</c>, <c>command</c>,
+    /// <c>inheritedOptions</c>, <c>globalOptions</c>, <c>shadowed</c>.
     /// </returns>
     /// <exception cref="ArgumentNullException"><paramref name="request"/> is <see langword="null"/>.</exception>
     /// <remarks>
@@ -48,6 +48,9 @@ public static class JsonHelpRenderer
             ["command"] = JsonSerializer.SerializeToNode(
                 Visible(request.Syntax.Command, request.IncludeHidden),
                 CommandModelJson.DescriptorTypeInfo),
+            ["inheritedOptions"] = JsonSerializer.SerializeToNode(
+                VisibleOptions(request.Syntax.InheritedOptions, request.IncludeHidden),
+                CommandModelJson.OptionListTypeInfo),
             ["globalOptions"] = JsonSerializer.SerializeToNode(
                 VisibleOptions(request.Syntax.GlobalOptions, request.IncludeHidden),
                 CommandModelJson.OptionListTypeInfo),

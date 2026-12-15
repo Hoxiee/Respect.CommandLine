@@ -45,6 +45,7 @@ public sealed class OptionBuilder
     private string? _defaultValue;
     private bool _required;
     private bool _hidden;
+    private bool _recursive;
     private string? _environmentVariable;
     private bool _supportsNegation;
     private CompletionHint? _completion;
@@ -239,6 +240,14 @@ public sealed class OptionBuilder
         return this;
     }
 
+    /// <summary>Makes this option available on every descendant command as well.</summary>
+    /// <returns>The same builder.</returns>
+    public OptionBuilder Recursive()
+    {
+        _recursive = true;
+        return this;
+    }
+
     /// <summary>
     /// Consults an environment variable when the option is absent from the command line.
     /// </summary>
@@ -366,6 +375,7 @@ public sealed class OptionBuilder
         DefaultValue = _defaultValue,
         Required = _required,
         Hidden = _hidden,
+        Recursive = _recursive,
         EnvironmentVariable = _environmentVariable,
         AllowedValues = [.. _allowedValues],
         ConflictsWith = [.. _conflictsWith],

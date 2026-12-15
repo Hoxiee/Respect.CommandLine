@@ -189,10 +189,18 @@ public sealed class CommandContext
     {
         null => null,
         bool flag => JsonValue.Create(flag),
+        sbyte number => JsonValue.Create(number),
+        byte number => JsonValue.Create(number),
+        short number => JsonValue.Create(number),
+        ushort number => JsonValue.Create(number),
         int number => JsonValue.Create(number),
+        uint number => JsonValue.Create(number),
         long number => JsonValue.Create(number),
+        ulong number => JsonValue.Create(number),
+        float number => JsonValue.Create(number),
         double number => JsonValue.Create(number),
         decimal number => JsonValue.Create(number),
+        char character => JsonValue.Create(character.ToString()),
         string text => JsonValue.Create(text),
 
         // Everything else — a Guid, a Uri, a DateTimeOffset — has no JSON type of its own, so it

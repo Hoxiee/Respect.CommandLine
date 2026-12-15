@@ -69,6 +69,11 @@
           "default": "Normal",
           "description": "Whether the command appears in help and completion output."
         },
+        "allowUnmatchedTokens": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether unknown option tokens and excess operands are carried in UnparsedTokens instead of reported as usage errors."
+        },
         "deprecationMessage": {
           "type": "string",
           "description": "The notice shown when visibility is Deprecated. Should say what to use instead."
@@ -152,6 +157,11 @@
           "type": "boolean",
           "default": false,
           "description": "Whether this option is omitted from help listings."
+        },
+        "recursive": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether descendant commands inherit this option."
         },
         "environmentVariable": {
           "type": "string",
@@ -329,7 +339,7 @@
     "valueType": {
       "type": "string",
       "minLength": 1,
-      "description": "A converter name, not a CLR type reference. The built-in names are string, bool, int, long, double, decimal, guid, path, uri, timespan, datetime, and dateonly; a host may register additional domain type names such as acme.duration."
+      "description": "A converter name, not a CLR type reference. The built-in names are string, bool, char, sbyte, byte, short, ushort, int, uint, long, ulong, float, double, decimal, guid, path, uri, version, timespan, datetime, dateonly, and timeonly; a host may register additional domain type names such as acme.duration."
     },
     "arity": {
       "description": "How many values a token consumes. The serializer writes a compact string such as 0, 1, 0..1, 1..3, or 1..*. A bare non-negative integer is also accepted when declaring a descriptor.",

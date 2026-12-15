@@ -547,6 +547,13 @@ internal sealed class CompletionSnapshotReader : IDisposable
                     return false;
                 }
             }
+            else if (json.ValueTextEquals("allowUnmatchedTokens"u8))
+            {
+                if (!json.Read() || json.TokenType is not (JsonTokenType.True or JsonTokenType.False))
+                {
+                    return false;
+                }
+            }
             else if (json.ValueTextEquals("subcommands"u8))
             {
                 if (!json.Read() || json.TokenType != JsonTokenType.StartArray
@@ -656,6 +663,17 @@ internal sealed class CompletionSnapshotReader : IDisposable
                 }
 
                 if (!ValidateCompletionHint(ref json))
+                {
+                    return false;
+                }
+            }
+            else if (json.ValueTextEquals("recursive"u8)
+                || json.ValueTextEquals("hidden"u8)
+                || json.ValueTextEquals("required"u8)
+                || json.ValueTextEquals("repeatable"u8)
+                || json.ValueTextEquals("supportsNegation"u8))
+            {
+                if (!json.Read() || json.TokenType is not (JsonTokenType.True or JsonTokenType.False))
                 {
                     return false;
                 }

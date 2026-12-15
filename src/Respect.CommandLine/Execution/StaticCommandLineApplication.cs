@@ -27,10 +27,11 @@ public sealed class StaticCommandLineApplication
     internal StaticCommandLineApplication(
         CommandCatalog catalog,
         ApplicationOptions options,
-        CommandHandlerRegistry handlers)
+        CommandHandlerRegistry handlers,
+        CommandValidatorRegistry validators)
     {
         Catalog = catalog;
-        _application = new CommandLineApplication(catalog, options, handlers);
+        _application = new CommandLineApplication(catalog, options, handlers, validators);
     }
 
     /// <summary>
@@ -92,8 +93,28 @@ public sealed class StaticCommandLineApplication
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>The process exit code.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ApiDesign",
+        "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
+        Justification = "The string overload takes a string, not IReadOnlyList<string>; the overloads cannot make each other ambiguous.")]
     public ValueTask<int> RunAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default)
         => _application.RunAsync(arguments, cancellationToken);
+
+    /// <summary>Splits one command-line string and runs it against the sealed command tree.</summary>
+    /// <param name="commandLine">The line to split and run, without the program name.</param>
+    /// <returns>The process exit code.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandLine"/> is <see langword="null"/>.</exception>
+    public ValueTask<int> RunAsync(string commandLine) => _application.RunAsync(commandLine);
+
+    /// <summary>Splits one command-line string and runs it against the sealed command tree.</summary>
+    /// <param name="commandLine">The line to split and run, without the program name.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The process exit code.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandLine"/> is <see langword="null"/>.</exception>
+    public ValueTask<int> RunAsync(
+        string commandLine,
+        CancellationToken cancellationToken)
+        => _application.RunAsync(commandLine, cancellationToken);
 }

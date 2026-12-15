@@ -180,7 +180,12 @@ public static class CommandRouter
 
                 // Resolved lazily and once per level: a line with no options never builds a
                 // table, and one with ten options at the same level builds it once.
-                syntax ??= CommandSyntax.Create(current?.FullDescriptor ?? Unrouted, effective);
+                syntax ??= current is null
+                    ? CommandSyntax.Create(Unrouted, effective)
+                    : CommandSyntax.Create(
+                        current.FullDescriptor,
+                        effective,
+                        catalog.GetRecursiveOptions(current));
 
                 var pending = syntax.PendingValueOption(text, effective.AllowAbbreviations);
 
@@ -212,6 +217,13 @@ public static class CommandRouter
 
             if (match is null)
             {
+                // A command that forwards unknown arguments deliberately keeps the rest of the
+                // line for its parser instead of blaming it as a misspelled subcommand.
+                if (current is not null && current.FullDescriptor.AllowUnmatchedTokens)
+                {
+                    break;
+                }
+
                 // The first operand that is not a command name either belongs to the command that
                 // was resolved, or there is nothing it could belong to.
                 if (current is null)

@@ -1,7 +1,9 @@
 # Getting started
 
 This guide builds a CLI whose commands are known at compile time. It does not use plugin loading,
-reflection, or assembly discovery.
+reflection, or assembly discovery. For a concept mapping from System.CommandLine, including
+deliberate differences, see
+[System.CommandLine compatibility](system-command-line-compatibility.md).
 
 ## Create a command
 
@@ -130,13 +132,113 @@ default, or a positional argument after an optional one.
 
 Runtime input is validated before the handler runs:
 
-- `ValueTypeRef.Int32`, `Boolean`, and other built-in types convert tokens to typed values;
+- built-in converters cover `string`, `bool`, `char`, `sbyte`, `byte`, `short`, `ushort`, `int`,
+  `uint`, `long`, `ulong`, `float`, `double`, `decimal`, `guid`, `path`, `uri`, `version`,
+  `timespan`, `datetime`, `dateonly`, and `timeonly`; register domain types through
+  `ApplicationOptions.Converters`;
 - `AllowedValues` rejects values outside a declared set, matching without regard to case and binding the declared spelling;
 - required values, arity, option conflicts, and dependencies produce usage diagnostics;
 - invalid command lines exit with `ExitCodes.UsageError` (`2`).
 
 Use `DescriptorValidator.Validate(descriptor)` directly when a tool needs to inspect a declaration
 without registering it.
+
+### Add custom validation
+
+Declarative checks cover individual values; a host validator runs on the fully bound invocation
+just before the handler. It can inspect every value and cross-field rules:
+
+```csharp
+var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+    .Command(build, context => 0)
+    .Validator("acme.build", context =>
+    {
+        if (context.Values.GetValueOrDefault<int>("jobs") > 64)
+            context.AddError("--jobs cannot exceed 64.", "jobs");
+    })
+    .Build();
+```
+
+`AddError` reports `RCL1017` and prevents the handler from running (exit `2`); `AddWarning` reports
+the warning and lets it run. A validator receives the command descriptor, bound values, typed
+command path, original raw arguments, and the host service provider. Register several validators
+for one command with repeated `Validator` calls; they run in registration order. On a dynamic
+`CommandLineApplication`, use `application.Validators.Add(new CommandId("acme.build"), ...)`.
+Validator exceptions follow `RethrowHandlerExceptions`: contained as `RCL3002` (exit `1`) by
+default, or rethrown when the host opts in.
+
+## Split command-line text and expand response files
+
+`RunAsync` accepts either process arguments or one command-line string:
+
+```csharp
+return await application.RunAsync("build --configuration release \"src/App.csproj\"");
+```
+
+`CommandLineTokenizer` performs a small, shell-independent split: whitespace separates arguments,
+single and double quotes group, `\"` and `\\` escape inside double quotes, and a backslash escapes
+whitespace or a line break outside them. It never expands variables, globs, or command
+substitution. `Tokenize` returns `RCL1018` diagnostics for unterminated quotes, oversized lines, or
+too many arguments; `Split` throws `FormatException` for the same cases.
+
+Response files are enabled by default. An argument beginning with `@` names a UTF-8 file whose
+arguments are inserted in place before routing, binding, and `--json` prescan:
+
+```text
+# args.rsp
+--configuration release
+"src/App.csproj"
+```
+
+```csharp
+return await application.RunAsync(["build", "@args.rsp"]);
+```
+
+Expansion is deliberately bounded: 1 MiB per file, 4 MiB total, depth 8, 65,536 arguments, cycle
+detection, directory rejection, strict UTF-8, and `#` comments at token start. Relative paths
+resolve against `ResponseFileOptions.BaseDirectory` (the process working directory by default),
+including nested `@file` references. `@` after `--` is literal. Tune or disable expansion through
+`ApplicationOptions.ResponseFiles`. A host that scans global options before building its catalog
+can call `ResponseFileExpander.Expand` first; a malformed or missing response file fails with
+`RCL1015`/`RCL1016` before any handler or help output.
+
+## Inherit options and forward unmatched tokens
+
+Mark an option `Recursive()` to make it available on the declaring command and every descendant:
+
+```csharp
+var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+    .Command(
+        CommandBuilder.Create("acme.repo", "repo")
+            .Option("verbose", option => option.Short('v').Recursive())
+            .Subcommand("acme.repo.sync", "sync", sync => sync)
+            .Build(),
+        context => 0)
+    .Handler("acme.repo.sync", context =>
+    {
+        if (context.Values.HasFlag("verbose"))
+            context.Output.WriteLine("Synchronizing verbosely.");
+        return 0;
+    })
+    .Build();
+```
+
+`acme repo sync --verbose` and `acme --verbose repo sync` both bind the option. A descendant may
+redeclare the option to override it; the nearest declaration wins. Inherited options appear under
+`INHERITED OPTIONS` in text help and `data.inheritedOptions` in `--help --json`, and completion
+offers them for descendants.
+
+By default an unknown option or excess operand is a usage error (`RCL1002`/`RCL1007`). A wrapper
+command that forwards its tail to another program opts out per command:
+
+```csharp
+var wrap = CommandBuilder.Create("acme.run", "run").AllowUnmatchedTokens().Build();
+```
+
+Unknown options, excess operands, and everything after `--` then appear in
+`context.Values.UnparsedTokens` in source order, while the command's own declared options and
+arguments still parse normally. Response files are expanded first, so the forwarded tail contains
+the actual tokens.
 
 ## Add environment and configuration fallbacks
 

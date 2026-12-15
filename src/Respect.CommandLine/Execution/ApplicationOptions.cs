@@ -47,6 +47,12 @@ public sealed record ApplicationOptions
     /// <summary>Gets the parser options; global options declared here are merged with the injected ones.</summary>
     public ParserOptions Parser { get; init; } = ParserOptions.Default;
 
+    /// <summary>
+    /// Gets the response-file expansion policy. Expanded by default for <c>@file</c> arguments
+    /// with bounded size, depth, cycle and token limits.
+    /// </summary>
+    public ResponseFileOptions ResponseFiles { get; init; } = ResponseFileOptions.Default;
+
     /// <summary>Gets the converters used to bind values.</summary>
     public ValueConverterRegistry Converters { get; init; } = ValueConverterRegistry.Default;
 

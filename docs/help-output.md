@@ -26,11 +26,12 @@ Sections appear in this order and are omitted when empty:
 3. `COMMANDS`
 4. `ARGUMENTS`
 5. `OPTIONS`
-6. `GLOBAL OPTIONS`
-7. `ENVIRONMENT`
-8. `EXAMPLES`
-9. `EXIT STATUS`
-10. `SEE ALSO`
+6. `INHERITED OPTIONS`
+7. `GLOBAL OPTIONS`
+8. `ENVIRONMENT`
+9. `EXAMPLES`
+10. `EXIT STATUS`
+11. `SEE ALSO`
 
 The usage line shows the shape of a valid invocation:
 
@@ -51,8 +52,13 @@ section keeps the bare metavar (`--output=DIR`).
 
 Options show both short and long spellings when available (`-o, --output=DIR`). Optional option
 values are attached (`--pager[=WHEN]`), matching the parser. Required options are shown without
-brackets. Annotations such as `[required]`, `[default: 1]`, `[env: OUTPUT]`, `[values: a|b]`, and
-`[deprecated]` come from the descriptor.
+brackets. Annotations such as `[required]`, `[repeatable]`, `[recursive]`, `[default: 1]`,
+`[env: OUTPUT]`, `[values: a|b]`, and `[deprecated]` come from the descriptor.
+
+`OPTIONS` lists only what the command itself declares. A recursive option inherited from an
+ancestor is listed under `INHERITED OPTIONS`, with its `[recursive]` annotation, so a reader can
+tell it came from the parent; `--help --json` exposes the same split through
+`data.inheritedOptions`. A command that redeclares an inherited option keeps its own declaration.
 
 Text help is deterministic and suitable for snapshots. The renderer receives its width from the
 application and performs no terminal or environment I/O of its own. Descriptor prose, headings,
@@ -174,7 +180,8 @@ one of those names keeps it either way. At the command level, `help` and `versio
 ## JSON help
 
 `--help --json` writes the regular output envelope. Its `data` contains the command descriptor,
-global options, the invocation path, and any shadowed commands. An abridged value looks like this:
+inherited and global options, the invocation path, and any shadowed commands. An abridged value
+looks like this:
 
 ```json
 {
@@ -201,6 +208,9 @@ global options, the invocation path, and any shadowed commands. An abridged valu
       }
     ]
   },
+  "inheritedOptions": [
+    { "name": "verbose", "short": "v", "recursive": true }
+  ],
   "globalOptions": [
     { "name": "help" },
     { "name": "json" }

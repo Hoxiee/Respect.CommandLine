@@ -73,8 +73,32 @@ public readonly record struct ValueTypeRef
     /// <summary>Gets the built-in <c>long</c> type.</summary>
     public static ValueTypeRef Int64 => new(ValueTypeNames.Int64);
 
+    /// <summary>Gets the built-in <c>char</c> type: one UTF-16 code unit.</summary>
+    public static ValueTypeRef Char => new(ValueTypeNames.Char);
+
+    /// <summary>Gets the built-in <c>sbyte</c> type.</summary>
+    public static ValueTypeRef SByte => new(ValueTypeNames.SByte);
+
+    /// <summary>Gets the built-in <c>byte</c> type.</summary>
+    public static ValueTypeRef Byte => new(ValueTypeNames.Byte);
+
+    /// <summary>Gets the built-in <c>short</c> type.</summary>
+    public static ValueTypeRef Int16 => new(ValueTypeNames.Int16);
+
+    /// <summary>Gets the built-in <c>ushort</c> type.</summary>
+    public static ValueTypeRef UInt16 => new(ValueTypeNames.UInt16);
+
+    /// <summary>Gets the built-in <c>uint</c> type.</summary>
+    public static ValueTypeRef UInt32 => new(ValueTypeNames.UInt32);
+
+    /// <summary>Gets the built-in <c>ulong</c> type.</summary>
+    public static ValueTypeRef UInt64 => new(ValueTypeNames.UInt64);
+
     /// <summary>Gets the built-in <c>double</c> type.</summary>
     public static ValueTypeRef Double => new(ValueTypeNames.Double);
+
+    /// <summary>Gets the built-in <c>float</c> type.</summary>
+    public static ValueTypeRef Single => new(ValueTypeNames.Single);
 
     /// <summary>Gets the built-in <c>decimal</c> type.</summary>
     public static ValueTypeRef Decimal => new(ValueTypeNames.Decimal);
@@ -88,6 +112,9 @@ public readonly record struct ValueTypeRef
     /// <summary>Gets the built-in <c>uri</c> type.</summary>
     public static ValueTypeRef Uri => new(ValueTypeNames.Uri);
 
+    /// <summary>Gets the built-in <c>version</c> type.</summary>
+    public static ValueTypeRef Version => new(ValueTypeNames.Version);
+
     /// <summary>Gets the built-in <c>timespan</c> type.</summary>
     public static ValueTypeRef TimeSpan => new(ValueTypeNames.TimeSpan);
 
@@ -96,6 +123,9 @@ public readonly record struct ValueTypeRef
 
     /// <summary>Gets the built-in <c>dateonly</c> type.</summary>
     public static ValueTypeRef DateOnly => new(ValueTypeNames.DateOnly);
+
+    /// <summary>Gets the built-in <c>timeonly</c> type.</summary>
+    public static ValueTypeRef TimeOnly => new(ValueTypeNames.TimeOnly);
 
     /// <inheritdoc/>
     public override string ToString() => Name;
@@ -122,8 +152,32 @@ public static class ValueTypeNames
     /// <summary>A 64-bit signed integer.</summary>
     public const string Int64 = "long";
 
+    /// <summary>A single UTF-16 code unit.</summary>
+    public const string Char = "char";
+
+    /// <summary>An 8-bit signed integer.</summary>
+    public const string SByte = "sbyte";
+
+    /// <summary>An 8-bit unsigned integer.</summary>
+    public const string Byte = "byte";
+
+    /// <summary>A 16-bit signed integer.</summary>
+    public const string Int16 = "short";
+
+    /// <summary>A 16-bit unsigned integer.</summary>
+    public const string UInt16 = "ushort";
+
+    /// <summary>A 32-bit unsigned integer.</summary>
+    public const string UInt32 = "uint";
+
+    /// <summary>A 64-bit unsigned integer.</summary>
+    public const string UInt64 = "ulong";
+
     /// <summary>A double-precision number.</summary>
     public const string Double = "double";
+
+    /// <summary>A single-precision number.</summary>
+    public const string Single = "float";
 
     /// <summary>A decimal number.</summary>
     public const string Decimal = "decimal";
@@ -137,6 +191,9 @@ public static class ValueTypeNames
     /// <summary>An absolute or relative URI.</summary>
     public const string Uri = "uri";
 
+    /// <summary>A version with up to four numeric components.</summary>
+    public const string Version = "version";
+
     /// <summary>A time span.</summary>
     public const string TimeSpan = "timespan";
 
@@ -145,4 +202,7 @@ public static class ValueTypeNames
 
     /// <summary>A date without a time component.</summary>
     public const string DateOnly = "dateonly";
+
+    /// <summary>A time of day without a date.</summary>
+    public const string TimeOnly = "timeonly";
 }

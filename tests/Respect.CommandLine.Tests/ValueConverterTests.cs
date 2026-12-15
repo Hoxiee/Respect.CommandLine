@@ -319,9 +319,75 @@ public sealed class ValueConverterTests
     }
 
     [Fact]
-    public void DefaultRegistryHasTwelveNames()
+    public void DefaultRegistryHasEveryBuiltInName()
     {
-        Assert.Equal(12, ValueConverterRegistry.Default.TypeNames.Length);
+        Assert.Equal(22, ValueConverterRegistry.Default.TypeNames.Length);
+    }
+
+    [Fact]
+    public void FloatRejectsNonFiniteValues()
+    {
+        foreach (var raw in new[] { "NaN", "Infinity", "-Infinity", "1e40" })
+        {
+            var (ok, value, error) = Convert("float", raw);
+
+            Assert.False(ok);
+            Assert.Null(value);
+            Assert.Contains("finite number", error, StringComparison.Ordinal);
+        }
+
+        var (accepted, finite, acceptedError) = Convert("float", "1.5");
+        Assert.True(accepted);
+        Assert.Equal(1.5f, Assert.IsType<float>(finite));
+        Assert.Null(acceptedError);
+    }
+
+    [Theory]
+    [InlineData("sbyte", "not-a-number")]
+    [InlineData("byte", "256")]
+    [InlineData("short", "40000")]
+    [InlineData("ushort", "-1")]
+    [InlineData("uint", "-1")]
+    [InlineData("ulong", "18446744073709551616")]
+    [InlineData("char", "ab")]
+    [InlineData("timeonly", "25:00:00")]
+    [InlineData("version", "1.2.3.4.5")]
+    public void ScalarConvertersRejectOutOfRangeOrMalformedText(string typeName, string raw)
+    {
+        var (ok, value, error) = Convert(typeName, raw);
+
+        Assert.False(ok);
+        Assert.Null(value);
+        Assert.False(string.IsNullOrEmpty(error));
+    }
+
+    [Theory]
+    [InlineData("char", "x", 'x')]
+    [InlineData("sbyte", "-128", (sbyte)-128)]
+    [InlineData("byte", "255", (byte)255)]
+    [InlineData("short", "-32768", (short)-32768)]
+    [InlineData("ushort", "65535", (ushort)65535)]
+    [InlineData("uint", "4294967295", 4294967295u)]
+    [InlineData("ulong", "18446744073709551615", 18446744073709551615UL)]
+    public void ScalarConvertersAcceptTheirBoundaries(string typeName, string raw, object expected)
+    {
+        var (ok, value, error) = Convert(typeName, raw);
+
+        Assert.True(ok);
+        Assert.Equal(expected, value);
+        Assert.Null(error);
+    }
+
+    [Fact]
+    public void TimeOnlyAndVersionRoundTripInvariantText()
+    {
+        var (timeOk, timeValue, _) = Convert("timeonly", "13:45:30.0000000");
+        Assert.True(timeOk);
+        Assert.Equal(new System.TimeOnly(13, 45, 30), timeValue);
+
+        var (versionOk, versionValue, _) = Convert("version", "1.2.3");
+        Assert.True(versionOk);
+        Assert.Equal(new System.Version(1, 2, 3), versionValue);
     }
 
     [Fact]
@@ -402,13 +468,23 @@ public sealed class ValueConverterTests
         ValueTypeNames.String,
         ValueTypeNames.Path,
         ValueTypeNames.Boolean,
+        ValueTypeNames.Char,
+        ValueTypeNames.SByte,
+        ValueTypeNames.Byte,
+        ValueTypeNames.Int16,
+        ValueTypeNames.UInt16,
         ValueTypeNames.Int32,
+        ValueTypeNames.UInt32,
         ValueTypeNames.Int64,
+        ValueTypeNames.UInt64,
+        ValueTypeNames.Single,
         ValueTypeNames.Double,
         ValueTypeNames.Decimal,
         ValueTypeNames.Guid,
+        ValueTypeNames.Version,
         ValueTypeNames.DateTimeOffset,
         ValueTypeNames.DateOnly,
+        ValueTypeNames.TimeOnly,
         ValueTypeNames.TimeSpan,
         ValueTypeNames.Uri,
     };

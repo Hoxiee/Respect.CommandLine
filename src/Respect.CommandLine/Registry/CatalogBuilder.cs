@@ -554,7 +554,7 @@ internal sealed class CatalogBuilder
 
     private CommandCatalog Freeze(long version)
     {
-        var (roots, rootsByName) = FreezeScope(_root, [], _previous);
+        var (roots, rootsByName) = FreezeScope(_root, [], _previous, []);
 
         return new CommandCatalog(
             version, roots, rootsByName, _byId.Count, _diagnostics.ToImmutable(), _anyShadowed);
@@ -563,7 +563,8 @@ internal sealed class CatalogBuilder
     private static (ImmutableArray<CatalogCommand> Children, FrozenDictionary<string, CatalogCommand> ByName) FreezeScope(
         Scope scope,
         ImmutableArray<string> path,
-        CommandCatalog? previous)
+        CommandCatalog? previous,
+        ImmutableArray<OptionDescriptor> inheritedRecursiveOptions)
     {
         if (!scope.HasChildren)
         {
@@ -575,7 +576,7 @@ internal sealed class CatalogBuilder
 
         foreach (var child in childNodes)
         {
-            var command = FreezeNode(child, path, previous);
+            var command = FreezeNode(child, path, previous, inheritedRecursiveOptions);
             child.Frozen = command;
             children.Add(command);
         }
@@ -591,7 +592,8 @@ internal sealed class CatalogBuilder
     private static CatalogCommand FreezeNode(
         Node node,
         ImmutableArray<string> parentPath,
-        CommandCatalog? previous)
+        CommandCatalog? previous,
+        ImmutableArray<OptionDescriptor> inheritedRecursiveOptions)
     {
         // The route is built here rather than while placing, because shadowing is not settled until
         // every contribution has been seen: a command placed first can lose its name to one
@@ -599,8 +601,9 @@ internal sealed class CatalogBuilder
         // everything underneath it, which is why the resolved path is threaded down rather than
         // patched afterwards.
         var path = ResolvePath(node, parentPath);
+        var childInherited = WithRecursiveOptions(node.Descriptor, inheritedRecursiveOptions);
         var (children, byName) = node.ScopeOrNull is { } childScope
-            ? FreezeScope(childScope, path, previous)
+            ? FreezeScope(childScope, path, previous, childInherited)
             : (ImmutableArray<CatalogCommand>.Empty, CatalogCommand.EmptyChildrenByName);
 
         // A registry rebuild after one new command otherwise allocates a node for every command
@@ -616,6 +619,7 @@ internal sealed class CatalogBuilder
             && string.Equals(prior.InvocationTarget, node.InvocationTarget, StringComparison.Ordinal)
             && prior.IsShadowed == node.IsShadowed
             && prior.Path.AsSpan().SequenceEqual(path.AsSpan())
+            && prior.InheritedRecursiveOptions.AsSpan().SequenceEqual(inheritedRecursiveOptions.AsSpan())
             && SameChildren(prior.Children, children))
         {
             return prior;
@@ -629,7 +633,45 @@ internal sealed class CatalogBuilder
             node.InvocationTarget,
             node.IsShadowed,
             children,
-            byName);
+            byName,
+            inheritedRecursiveOptions);
+    }
+
+    private static ImmutableArray<OptionDescriptor> WithRecursiveOptions(
+        CommandDescriptor descriptor,
+        ImmutableArray<OptionDescriptor> inherited)
+    {
+        ImmutableArray<OptionDescriptor>.Builder? result = null;
+        HashSet<string>? seen = null;
+
+        foreach (var option in descriptor.Options)
+        {
+            if (option is { Recursive: true })
+            {
+                result ??= ImmutableArray.CreateBuilder<OptionDescriptor>(descriptor.Options.Length + inherited.Length);
+                seen ??= new HashSet<string>(StringComparer.Ordinal);
+
+                if (seen.Add(option.Name))
+                {
+                    result.Add(option);
+                }
+            }
+        }
+
+        if (result is null)
+        {
+            return inherited;
+        }
+
+        foreach (var option in inherited)
+        {
+            if (option is not null && seen!.Add(option.Name))
+            {
+                result.Add(option);
+            }
+        }
+
+        return result.ToImmutable();
     }
 
     private static bool SameChildren(

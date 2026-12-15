@@ -42,6 +42,35 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   parsed options, diagnostics that concern those options, and the remaining original tokens. Hosts
   pass the original arguments on to the application; `GlobalOptionParseResult.Remaining` supports
   early decisions such as lazy composition.
+- **Command-line string parsing and bounded response files.** `CommandLineTokenizer.Tokenize` and
+  `Split` implement a shell-independent grammar (quotes, backslash escapes, line continuation, no
+  variable/glob evaluation) with `RCL1018` diagnostics; `RunAsync(string)` on both application
+  facades splits and runs a line. `ResponseFileExpander` and `ApplicationOptions.ResponseFiles`
+  expand `@file` arguments by default with strict UTF-8, UTF-8 BOM support, `#` comments at token
+  start, cycle detection, depth 8, 1 MiB per file, 4 MiB total, 65,536 arguments, and bounded
+  diagnostics (`RCL1015`/`RCL1016`). Expansion happens before standard-flag prescan and parsing,
+  stops at `--`, maps tokens back to the `@file` argument index, rejects directories, and does not
+  open empty/FIFO files. Input errors fail before help, version, or handlers run.
+- **Host command validators.** `ICommandValidator` and `CommandValidationContext` see the resolved
+  command, bound values, command path, original raw arguments, and host services after binding and
+  before invocation. `StaticCommandLineApplicationBuilder.Validator(...)` and
+  `CommandValidatorRegistry` register them; `AddError` reports `RCL1017` and prevents the handler
+  from running, `AddWarning` reports and continues, and validator exceptions follow
+  `RethrowHandlerExceptions`.
+- **Recursive options and unmatched-token passthrough.** `OptionDescriptor.Recursive` /
+  `OptionBuilder.Recursive()` makes an option available to all descendants (nearest declaration
+  wins), with inherited options listed under `INHERITED OPTIONS` in text help and in
+  `--help --json`'s `inheritedOptions`, and offered by completion. `CommandDescriptor.AllowUnmatchedTokens`
+  / `CommandBuilder.AllowUnmatchedTokens()` carries unknown option tokens and excess operands in
+  `IParsedValues.UnparsedTokens` in source order instead of reporting `RCL1002`/`RCL1007`.
+- **Broader built-in scalar types.** Added `char`, `sbyte`, `byte`, `short`, `ushort`, `uint`,
+  `ulong`, `float`, `version`, and `timeonly` converters, `ValueTypeRef`/`ValueTypeNames` members,
+  typed-default round trips, JSON value descriptions, and process transport codecs; non-finite
+  `float`/`double` values are rejected on both sides of the process boundary.
+- **System.CommandLine compatibility guide.** Maps System.CommandLine concepts to Respect's model,
+  documents covered functionality and hardening, and names deliberate differences such as the
+  POSIX/GNU-only option grammar, absence of directives and root-level `SetAction`, and validators
+  living outside serializable descriptors.
 
 ### Changed
 
@@ -96,6 +125,10 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 - **Cold-start deployment guidance covers ReadyToRun and Native AOT.** The benchmark docs and README
   now report paired framework-dependent and ReadyToRun startup measurements and explain when to use
   ReadyToRun versus Native AOT for latency-sensitive CLIs.
+- **System.CommandLine compatibility guide.** New `docs/system-command-line-compatibility.md`
+  covers the concept map, supported behavior, safety differences, and deliberate grammar/model
+  differences; README, getting-started, help, diagnostics, architecture, completion, and schema
+  docs describe the new options and diagnostics.
 
 ## 0.1.0 - 2026-12-14
 

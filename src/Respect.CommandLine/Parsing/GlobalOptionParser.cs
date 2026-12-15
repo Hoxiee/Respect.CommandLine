@@ -80,7 +80,7 @@ public sealed class GlobalOptionParseResult
 /// <para>
 /// A host that needs a bootstrap value — a profile path, a root directory — before it can compose
 /// its command surface can read it with this scanner and then pass the original argument list on
-/// to <see cref="CommandLineApplication.RunAsync"/>. Parsing uses the same resolver, value
+/// to <see cref="CommandLineApplication"/>. Parsing uses the same resolver, value
 /// consumption and <c>--</c> rules as the application parser, so the two cannot drift.
 /// </para>
 /// <para>

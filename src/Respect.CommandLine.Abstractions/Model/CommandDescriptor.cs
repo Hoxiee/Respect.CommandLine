@@ -140,6 +140,18 @@ public sealed record CommandDescriptor
     public CommandVisibility Visibility { get; init; } = CommandVisibility.Normal;
 
     /// <summary>
+    /// Gets a value indicating whether tokens the command does not recognize are carried in
+    /// <see cref="IParsedValues.UnparsedTokens"/> instead of being rejected.
+    /// </summary>
+    /// <remarks>
+    /// Covers unknown option tokens and excess operands before the <c>--</c> separator. It is the
+    /// declarative counterpart of a wrapper command forwarding its tail to another program;
+    /// known options and declared operands still parse normally. The default is
+    /// <see langword="false"/>, matching strict POSIX/GNU parsing.
+    /// </remarks>
+    public bool AllowUnmatchedTokens { get; init; }
+
+    /// <summary>
     /// Gets the notice shown when <see cref="Visibility"/> is
     /// <see cref="CommandVisibility.Deprecated"/>.
     /// </summary>
@@ -265,6 +277,7 @@ public sealed record CommandDescriptor
             && string.Equals(Summary, other.Summary, StringComparison.Ordinal)
             && string.Equals(Description, other.Description, StringComparison.Ordinal)
             && Visibility == other.Visibility
+            && AllowUnmatchedTokens == other.AllowUnmatchedTokens
             && string.Equals(DeprecationMessage, other.DeprecationMessage, StringComparison.Ordinal)
             && string.Equals(Since, other.Since, StringComparison.Ordinal)
             && StructuralEquality.SequenceEqual(Aliases, other.Aliases)
@@ -284,6 +297,7 @@ public sealed record CommandDescriptor
         hash.Add(Summary);
         hash.Add(Description);
         hash.Add(Visibility);
+        hash.Add(AllowUnmatchedTokens);
         hash.Add(DeprecationMessage);
         hash.Add(Since);
         hash.Add(StructuralEquality.Combine(Aliases));

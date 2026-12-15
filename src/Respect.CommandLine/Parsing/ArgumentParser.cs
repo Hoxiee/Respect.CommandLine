@@ -95,10 +95,12 @@ public static class ArgumentParser
     {
         private List<OptionState>? _order;
         private List<ParsedValue>? _operands;
-        private List<string>? _unparsed;
+        private List<int>? _operandOrders;
+        private List<(int Order, InputToken Token)>? _unparsed;
         private List<Diagnostic>? _diagnostics;
 
         private int _index;
+        private int _tokenPosition;
         private bool _optionsEnded;
         private bool _separatorSeen;
         private int _operandsBeforeSeparator;
@@ -109,6 +111,7 @@ public static class ArgumentParser
         {
             for (_index = 0; _index < tokens.Length; _index++)
             {
+                _tokenPosition = _index;
                 var token = tokens[_index];
                 var text = token.Text;
 
@@ -166,24 +169,62 @@ public static class ArgumentParser
                 parsedOptions = builder.ToImmutable();
             }
 
+            var parsedArguments = BindOperands();
+            var unparsed = BuildUnparsed();
+
             return new ParseResult(
                 syntax,
                 parsedOptions,
-                BindOperands(),
-                _unparsed is null ? [] : [.. _unparsed],
+                parsedArguments,
+                unparsed,
                 _diagnostics is null ? [] : [.. _diagnostics]);
         }
 
         private void AddDiagnostic(Diagnostic diagnostic)
             => (_diagnostics ??= []).Add(diagnostic);
 
+        private void AddUnparsed(int order, InputToken token)
+            => (_unparsed ??= []).Add((order, token));
+
+        private ImmutableArray<string> BuildUnparsed()
+        {
+            if (_unparsed is null || _unparsed.Count == 0)
+            {
+                return [];
+            }
+
+            if (_unparsed.Count == 1)
+            {
+                return ImmutableArray.Create(_unparsed[0].Token.Text);
+            }
+
+            var entries = _unparsed.ToArray();
+
+            if (syntax.Command.AllowUnmatchedTokens)
+            {
+                // Unmatched operands are discovered after the scan while `--` tails are collected
+                // during it; ordering by the token's position restores the line's original order.
+                Array.Sort(entries, static (left, right) => left.Order.CompareTo(right.Order));
+            }
+
+            var result = ImmutableArray.CreateBuilder<string>(entries.Length);
+
+            foreach (var entry in entries)
+            {
+                result.Add(entry.Token.Text);
+            }
+
+            return result.ToImmutable();
+        }
+
         private void Operand(InputToken token)
         {
             (_operands ??= []).Add(new ParsedValue(token.Text, token.Index));
+            (_operandOrders ??= []).Add(_tokenPosition);
 
             if (_separatorSeen)
             {
-                (_unparsed ??= []).Add(token.Text);
+                AddUnparsed(_tokenPosition, token);
             }
         }
 
@@ -204,6 +245,12 @@ public static class ArgumentParser
             switch (syntax.ResolveLong(body, options.AllowAbbreviations, out var form, out var candidates))
             {
                 case CommandSyntax.LongResolution.NotFound:
+                    if (syntax.Command.AllowUnmatchedTokens)
+                    {
+                        AddUnparsed(_tokenPosition, token);
+                        return;
+                    }
+
                     AddDiagnostic(new Diagnostic
                     {
                         Code = DiagnosticCodes.UnknownOption,
@@ -308,6 +355,14 @@ public static class ArgumentParser
 
                 if (!syntax.TryResolveShort(letter, out var option))
                 {
+                    if (syntax.Command.AllowUnmatchedTokens)
+                    {
+                        // Known flags earlier in the bundle have already been recorded; carry the
+                        // unread remainder as the unmatched token the user actually typed.
+                        AddUnparsed(_tokenPosition, new InputToken(token.Index, "-" + body[position..]));
+                        return;
+                    }
+
                     // A short option is ASCII, but the user can type any scalar. Reporting half of
                     // a surrogate pair produces a string that is not valid UTF-16: it reaches the
                     // terminal as a replacement character and can make a JSON envelope lie about
@@ -631,6 +686,18 @@ public static class ArgumentParser
 
             if (position >= limit)
             {
+                return;
+            }
+
+            if (syntax.Command.AllowUnmatchedTokens)
+            {
+                var orders = _operandOrders!;
+
+                for (var index = position; index < limit; index++)
+                {
+                    AddUnparsed(orders[index], new InputToken(operands[index].TokenIndex, operands[index].Text));
+                }
+
                 return;
             }
 

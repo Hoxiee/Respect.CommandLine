@@ -10,8 +10,8 @@ commands without loading this assembly.
 `--help --json` writes the standard output envelope. Its `data` member contains the help document:
 
 - `data.command` validates against the schema root;
-- `data.globalOptions[*]` and `data.shadowed[*].command` validate against
-  `#/$defs/option` and the schema root respectively;
+- `data.inheritedOptions[*]` and `data.globalOptions[*]` validate against `#/$defs/option`, and
+  `data.shadowed[*].command` validates against the schema root;
 - a descriptor received over IPC, or one a host wants to post back, uses the same shape.
 
 Any draft-2020-12 validator can load the file; no Respect package is involved. For example:

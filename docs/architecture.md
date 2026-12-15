@@ -38,9 +38,12 @@ API changes visible in review.
 piece:
 
 ```
-args ─► catalog snapshot ─► route ─► parse ─► bind ─► validate ─► invoke ─► render ─► exit code
+args ─► expand/text split ─► catalog snapshot ─► route ─► parse ─► bind ─► validate ─► invoke ─► render ─► exit code
 ```
 
+- **Expand.** `RunAsync` expands bounded `@file` response files (or splits one command-line string
+  with `CommandLineTokenizer`) before prescanning standard flags. Response-file diagnostics are
+  input errors and fail before help, version, or a handler can hide them.
 - **Snapshot.** For a dynamic host, `CommandRegistry` is mutable and thread-safe and
   `CommandCatalog` is an immutable tree taken from it. Routing, parsing, help, and execution work
   only on a snapshot, so registering a plugin mid-run cannot change an invocation already in
@@ -55,6 +58,11 @@ args ─► catalog snapshot ─► route ─► parse ─► bind ─► valida
 - **Bind** applies the CLIG precedence chain — command line, then environment variable, then an
   `IConfigurationSource`, then the declared default — and records which one won, so a handler can
   tell an explicit `--jobs 1` from a default of `1`.
+- **Validate** runs registered `ICommandValidator` instances on the fully bound invocation before
+  invocation. A validator error becomes `RCL1017` (exit `2`) and skips the handler; a warning is
+  reported and invocation continues. Recursive options inherited from ancestors are already part of
+  the resolved syntax, and a command with `AllowUnmatchedTokens` carries unrecognized tokens in
+  `UnparsedTokens`.
 - **Invoke** goes through `ICommandInvoker`. `InProcessInvoker` looks the handler up by
   `CommandId`; the optional `Respect.CommandLine.Process` package supplies a stdio invoker that
   speaks the same interface, and nothing above it changes. A static application installs its
@@ -100,5 +108,6 @@ share the same command surface while implementing prompting differently.
 
 See [json-output.md](json-output.md) for the envelope, [plugins.md](plugins.md) for the optional
 loading boundary, [out-of-process.md](out-of-process.md) for the worker transport,
-[completion.md](completion.md) for the completion protocol, and
-[versioning.md](versioning.md) for compatibility promises.
+[completion.md](completion.md) for the completion protocol,
+[system-command-line-compatibility.md](system-command-line-compatibility.md) for the feature map,
+and [versioning.md](versioning.md) for compatibility promises.

@@ -114,6 +114,16 @@ public sealed record OptionDescriptor
     public bool Hidden { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether descendant commands inherit this option.
+    /// </summary>
+    /// <remarks>
+    /// A recursive option is accepted by this command and every command below it. A descendant's
+    /// own declaration of the same spelling wins, and an inherited declaration wins over a host
+    /// global one, matching the usual most-specific-declaration rule.
+    /// </remarks>
+    public bool Recursive { get; init; }
+
+    /// <summary>
     /// Gets the environment variable consulted when the option is absent from the command line.
     /// </summary>
     /// <remarks>
@@ -210,6 +220,7 @@ public sealed record OptionDescriptor
             && string.Equals(DefaultValue, other.DefaultValue, StringComparison.Ordinal)
             && Required == other.Required
             && Hidden == other.Hidden
+            && Recursive == other.Recursive
             && string.Equals(EnvironmentVariable, other.EnvironmentVariable, StringComparison.Ordinal)
             && SupportsNegation == other.SupportsNegation
             && Completion == other.Completion
@@ -235,6 +246,7 @@ public sealed record OptionDescriptor
         hash.Add(DefaultValue);
         hash.Add(Required);
         hash.Add(Hidden);
+        hash.Add(Recursive);
         hash.Add(EnvironmentVariable);
         hash.Add(SupportsNegation);
         hash.Add(Completion);

@@ -48,6 +48,7 @@ internal static class DefaultValueText
         DateTimeOffset offset => offset.ToString("O", CultureInfo.InvariantCulture),
         DateTime moment => moment.ToString("O", CultureInfo.InvariantCulture),
         DateOnly date => date.ToString("O", CultureInfo.InvariantCulture),
+        TimeOnly time => time.ToString("O", CultureInfo.InvariantCulture),
 
         // "c" is the invariant constant form — `00:05:00`, `1.12:00:00` — which is what
         // TimeSpan.TryParse reads back and what the converter's own message advertises.

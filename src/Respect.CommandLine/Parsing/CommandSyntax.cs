@@ -31,6 +31,7 @@ public sealed class CommandSyntax
     private CommandSyntax(
         CommandDescriptor command,
         ImmutableArray<OptionDescriptor> options,
+        ImmutableArray<OptionDescriptor> inheritedOptions,
         ImmutableArray<OptionDescriptor> globalOptions,
         ImmutableArray<ArgumentDescriptor> arguments,
         Dictionary<string, LongForm> longForms,
@@ -39,6 +40,7 @@ public sealed class CommandSyntax
     {
         Command = command;
         Options = options;
+        InheritedOptions = inheritedOptions;
         GlobalOptions = globalOptions;
         Arguments = arguments;
         Diagnostics = diagnostics;
@@ -50,10 +52,16 @@ public sealed class CommandSyntax
     public CommandDescriptor Command { get; }
 
     /// <summary>
-    /// Gets every option in effect: the command's own first, then the global ones it did not
-    /// shadow.
+    /// Gets every option in effect: the command's own first, then inherited recursive options, then
+    /// the global ones it did not shadow.
     /// </summary>
     public ImmutableArray<OptionDescriptor> Options { get; }
+
+    /// <summary>
+    /// Gets the recursive options inherited from ancestors that survived into this command's set.
+    /// </summary>
+    /// <remarks>Help rendering annotates these apart from the command's own; parsing does not care.</remarks>
+    public ImmutableArray<OptionDescriptor> InheritedOptions { get; }
 
     /// <summary>Gets the global options that survived into this command's set.</summary>
     /// <remarks>Help rendering lists these apart from the command's own; parsing does not care.</remarks>
@@ -87,17 +95,37 @@ public sealed class CommandSyntax
     /// <returns>The syntax.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="command"/> is <see langword="null"/>.</exception>
     public static CommandSyntax Create(CommandDescriptor command, ParserOptions? options)
+        => Create(command, options, inheritedOptions: []);
+
+    /// <summary>
+    /// Resolves what a command accepts, including recursive options inherited from its ancestors
+    /// and the host's global options.
+    /// </summary>
+    /// <param name="command">The command.</param>
+    /// <param name="options">The parser options carrying <see cref="ParserOptions.GlobalOptions"/>.</param>
+    /// <param name="inheritedOptions">
+    /// Recursive options inherited from ancestors, nearest ancestor first. A local or nearer
+    /// declaration wins over a farther one.
+    /// </param>
+    /// <returns>The syntax.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="command"/> is <see langword="null"/>.</exception>
+    public static CommandSyntax Create(
+        CommandDescriptor command,
+        ParserOptions? options,
+        ImmutableArray<OptionDescriptor> inheritedOptions)
     {
         ArgumentNullException.ThrowIfNull(command);
 
         var globals = (options ?? ParserOptions.Default).GlobalOptions;
+        var inherited = inheritedOptions.IsDefault ? [] : inheritedOptions;
         ImmutableArray<Diagnostic>.Builder? diagnostics = null;
         var arguments = FilterArguments(command.Arguments, ref diagnostics);
 
-        if (command.Options.IsEmpty && globals.IsEmpty)
+        if (command.Options.IsEmpty && inherited.IsEmpty && globals.IsEmpty)
         {
             return new CommandSyntax(
                 command,
+                ImmutableArray<OptionDescriptor>.Empty,
                 ImmutableArray<OptionDescriptor>.Empty,
                 ImmutableArray<OptionDescriptor>.Empty,
                 arguments,
@@ -107,9 +135,11 @@ public sealed class CommandSyntax
         }
 
         var longForms = new Dictionary<string, LongForm>(
-            command.Options.Length + globals.Length, StringComparer.Ordinal);
+            command.Options.Length + inherited.Length + globals.Length, StringComparer.Ordinal);
         Dictionary<char, OptionDescriptor>? shortForms = null;
-        var effective = ImmutableArray.CreateBuilder<OptionDescriptor>(command.Options.Length + globals.Length);
+        var effective = ImmutableArray.CreateBuilder<OptionDescriptor>(
+            command.Options.Length + inherited.Length + globals.Length);
+        ImmutableArray<OptionDescriptor>.Builder? acceptedInherited = null;
         ImmutableArray<OptionDescriptor>.Builder? acceptedGlobals = null;
 
         foreach (var option in command.Options)
@@ -122,9 +152,25 @@ public sealed class CommandSyntax
 
             // A command declaring the same option twice was rejected at registration; if one gets
             // here anyway, the first wins silently rather than the parse becoming unpredictable.
-            if (Add(option, longForms, ref shortForms, ref diagnostics, isGlobal: false))
+            if (Add(option, longForms, ref shortForms, ref diagnostics, isGlobal: false, isInherited: false))
             {
                 effective.Add(option);
+            }
+        }
+
+        foreach (var inheritedOption in inherited)
+        {
+            if (inheritedOption is null)
+            {
+                AddInvalid(ref diagnostics, "An inherited recursive option declaration was null; it was ignored.");
+                continue;
+            }
+
+            if (Add(inheritedOption, longForms, ref shortForms, ref diagnostics, isGlobal: false, isInherited: true))
+            {
+                effective.Add(inheritedOption);
+                (acceptedInherited ??= ImmutableArray.CreateBuilder<OptionDescriptor>(inherited.Length))
+                    .Add(inheritedOption);
             }
         }
 
@@ -136,7 +182,7 @@ public sealed class CommandSyntax
                 continue;
             }
 
-            if (Add(global, longForms, ref shortForms, ref diagnostics, isGlobal: true))
+            if (Add(global, longForms, ref shortForms, ref diagnostics, isGlobal: true, isInherited: false))
             {
                 effective.Add(global);
                 (acceptedGlobals ??= ImmutableArray.CreateBuilder<OptionDescriptor>(globals.Length)).Add(global);
@@ -146,6 +192,7 @@ public sealed class CommandSyntax
         return new CommandSyntax(
             command,
             effective.ToImmutable(),
+            acceptedInherited?.ToImmutable() ?? [],
             acceptedGlobals?.ToImmutable() ?? [],
             arguments,
             longForms,
@@ -445,7 +492,8 @@ public sealed class CommandSyntax
         Dictionary<string, LongForm> longForms,
         ref Dictionary<char, OptionDescriptor>? shortForms,
         ref ImmutableArray<Diagnostic>.Builder? diagnostics,
-        bool isGlobal)
+        bool isGlobal,
+        bool isInherited)
     {
         if (string.IsNullOrEmpty(option.Name))
         {
@@ -459,11 +507,14 @@ public sealed class CommandSyntax
             {
                 (diagnostics ??= ImmutableArray.CreateBuilder<Diagnostic>()).Add(Diagnostic.Warning(
                     DiagnosticCodes.ShadowedGlobalOption,
-                    $"'--{option.Name}' is declared by the command as well as globally. The command's " +
-                    "own declaration is used and the global one is not available here.",
+                    $"'--{option.Name}' is declared globally as well as by the command or an inherited " +
+                    "recursive option. The more specific declaration is used and the global one is not " +
+                    "available here.",
                     option.Name));
             }
-
+            // An inherited recursive option that a descendant redeclares is an intentional
+            // override of the ancestor's default, not a conflict between independent parties:
+            // the nearest declaration simply wins.
             return false;
         }
 

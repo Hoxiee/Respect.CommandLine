@@ -40,6 +40,7 @@ public sealed class StaticCommandLineApplicationBuilder
     private readonly List<CommandDescriptor> _commands = [];
     private readonly Dictionary<CommandId, ICommandHandler> _handlers = [];
     private readonly List<(CommandId Id, Func<CommandCatalog, ICommandHandler> Factory)> _deferredHandlers = [];
+    private readonly Dictionary<CommandId, List<ICommandValidator>> _validators = [];
     private ApplicationOptions _options;
 
     internal StaticCommandLineApplicationBuilder(ApplicationOptions options)
@@ -427,6 +428,101 @@ public sealed class StaticCommandLineApplicationBuilder
         return Handler(new CommandId(commandId), handler);
     }
 
+    /// <summary>Registers a validator for a command already added.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="validator"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="commandId"/> is empty.</exception>
+    public StaticCommandLineApplicationBuilder Validator(CommandId commandId, ICommandValidator validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+
+        if (commandId.IsEmpty)
+        {
+            throw new ArgumentException("A validator needs a non-empty command identifier.", nameof(commandId));
+        }
+
+        if (!_validators.TryGetValue(commandId, out var list))
+        {
+            list = [];
+            _validators.Add(commandId, list);
+        }
+
+        list.Add(validator);
+        return this;
+    }
+
+    /// <summary>Registers a synchronous validator written as a delegate.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="validator"/> is <see langword="null"/>.</exception>
+    public StaticCommandLineApplicationBuilder Validator(
+        CommandId commandId,
+        Action<CommandValidationContext> validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+
+        return Validator(
+            commandId,
+            (context, _) =>
+            {
+                validator(context);
+                return ValueTask.CompletedTask;
+            });
+    }
+
+    /// <summary>Registers an asynchronous validator written as a delegate.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="validator"/> is <see langword="null"/>.</exception>
+    public StaticCommandLineApplicationBuilder Validator(
+        CommandId commandId,
+        Func<CommandValidationContext, CancellationToken, ValueTask> validator)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        return Validator(commandId, new DelegateCommandValidator(validator));
+    }
+
+    /// <summary>Registers a validator for a command already added, taking the identifier as a string.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandId"/> or <paramref name="validator"/> is <see langword="null"/>.</exception>
+    public StaticCommandLineApplicationBuilder Validator(string commandId, ICommandValidator validator)
+    {
+        ArgumentNullException.ThrowIfNull(commandId);
+        return Validator(new CommandId(commandId), validator);
+    }
+
+    /// <summary>Registers a synchronous validator for a command already added, taking its identifier as a string.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandId"/> or <paramref name="validator"/> is <see langword="null"/>.</exception>
+    public StaticCommandLineApplicationBuilder Validator(
+        string commandId,
+        Action<CommandValidationContext> validator)
+    {
+        ArgumentNullException.ThrowIfNull(commandId);
+        return Validator(new CommandId(commandId), validator);
+    }
+
+    /// <summary>Registers an asynchronous validator for a command already added, taking its identifier as a string.</summary>
+    /// <param name="commandId">The command identifier.</param>
+    /// <param name="validator">The validator.</param>
+    /// <returns>This builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandId"/> or <paramref name="validator"/> is <see langword="null"/>.</exception>
+    public StaticCommandLineApplicationBuilder Validator(
+        string commandId,
+        Func<CommandValidationContext, CancellationToken, ValueTask> validator)
+    {
+        ArgumentNullException.ThrowIfNull(commandId);
+        return Validator(new CommandId(commandId), validator);
+    }
+
     /// <summary>
     /// Validates the declared commands, compiles the immutable tree, and returns the closed application.
     /// </summary>
@@ -503,7 +599,23 @@ public sealed class StaticCommandLineApplicationBuilder
             handlers.Add(deferred.Id, deferred.Factory(catalog));
         }
 
-        return new StaticCommandLineApplication(catalog, _options, handlers);
+        var validators = new CommandValidatorRegistry();
+
+        foreach (var pair in _validators)
+        {
+            if (!catalog.TryGetById(pair.Key, out _))
+            {
+                throw new ArgumentException(
+                    $"No command with identifier '{pair.Key}' is declared in the static command set.");
+            }
+
+            foreach (var validator in pair.Value)
+            {
+                validators.Add(pair.Key, validator);
+            }
+        }
+
+        return new StaticCommandLineApplication(catalog, _options, handlers, validators);
     }
 
     /// <summary>

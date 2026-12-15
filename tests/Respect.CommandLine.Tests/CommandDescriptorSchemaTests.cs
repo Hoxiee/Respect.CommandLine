@@ -259,6 +259,7 @@ public sealed class CommandDescriptorSchemaTests
         Summary = "Compiles the project",
         Description = "A longer description that a reference page would print in full.",
         Visibility = CommandVisibility.Deprecated,
+        AllowUnmatchedTokens = true,
         DeprecationMessage = "Use 'acme compile' instead.",
         Since = "0.1.0",
         Metadata = new Dictionary<string, string>
@@ -282,6 +283,7 @@ public sealed class CommandDescriptorSchemaTests
                 DefaultValue = "bin",
                 Required = true,
                 Hidden = true,
+                Recursive = true,
                 EnvironmentVariable = "ACME_OUTPUT",
                 AllowedValues = ["bin", "obj"],
                 ConflictsWith = ["serial"],

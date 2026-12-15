@@ -66,15 +66,25 @@ internal static class ProcessValueCodec
         null => new ProcessScalar { Kind = "null" },
         string text => new ProcessScalar { Kind = "string", Text = text },
         bool flag => new ProcessScalar { Kind = "bool", Text = flag ? "true" : "false" },
+        char character => new ProcessScalar { Kind = "char", Text = character.ToString() },
+        sbyte number => new ProcessScalar { Kind = "sbyte", Text = number.ToString(CultureInfo.InvariantCulture) },
+        byte number => new ProcessScalar { Kind = "byte", Text = number.ToString(CultureInfo.InvariantCulture) },
+        short number => new ProcessScalar { Kind = "short", Text = number.ToString(CultureInfo.InvariantCulture) },
+        ushort number => new ProcessScalar { Kind = "ushort", Text = number.ToString(CultureInfo.InvariantCulture) },
         int number => new ProcessScalar { Kind = "int", Text = number.ToString(CultureInfo.InvariantCulture) },
+        uint number => new ProcessScalar { Kind = "uint", Text = number.ToString(CultureInfo.InvariantCulture) },
         long number => new ProcessScalar { Kind = "long", Text = number.ToString(CultureInfo.InvariantCulture) },
+        ulong number => new ProcessScalar { Kind = "ulong", Text = number.ToString(CultureInfo.InvariantCulture) },
+        float number => new ProcessScalar { Kind = "float", Text = number.ToString("R", CultureInfo.InvariantCulture) },
         double number => new ProcessScalar { Kind = "double", Text = number.ToString("R", CultureInfo.InvariantCulture) },
         decimal number => new ProcessScalar { Kind = "decimal", Text = number.ToString(CultureInfo.InvariantCulture) },
         Guid guid => new ProcessScalar { Kind = "guid", Text = guid.ToString("D", CultureInfo.InvariantCulture) },
         Uri uri => new ProcessScalar { Kind = "uri", Text = uri.OriginalString },
+        Version version => new ProcessScalar { Kind = "version", Text = version.ToString() },
         TimeSpan span => new ProcessScalar { Kind = "timespan", Text = span.ToString("c", CultureInfo.InvariantCulture) },
         DateTimeOffset timestamp => new ProcessScalar { Kind = "datetime", Text = timestamp.ToString("O", CultureInfo.InvariantCulture) },
         DateOnly date => new ProcessScalar { Kind = "dateonly", Text = date.ToString("O", CultureInfo.InvariantCulture) },
+        TimeOnly time => new ProcessScalar { Kind = "timeonly", Text = time.ToString("O", CultureInfo.InvariantCulture) },
         _ => throw new NotSupportedException(
             $"values of type '{value.GetType().Name}' are not supported; only the built-in converter types cross the process boundary."),
     };
@@ -88,13 +98,37 @@ internal static class ProcessValueCodec
             "null" => null,
             "string" => text ?? throw Malformed(scalar),
             "bool" => bool.TryParse(text, out var flag) ? flag : throw Malformed(scalar),
+            "char" => text is { Length: 1 } ? text[0] : throw Malformed(scalar),
+            "sbyte" => sbyte.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var signedByte)
+                ? signedByte
+                : throw Malformed(scalar),
+            "byte" => byte.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedByte)
+                ? unsignedByte
+                : throw Malformed(scalar),
+            "short" => short.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var int16)
+                ? int16
+                : throw Malformed(scalar),
+            "ushort" => ushort.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var uint16)
+                ? uint16
+                : throw Malformed(scalar),
             "int" => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var int32)
                 ? int32
+                : throw Malformed(scalar),
+            "uint" => uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var uint32)
+                ? uint32
                 : throw Malformed(scalar),
             "long" => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var int64)
                 ? int64
                 : throw Malformed(scalar),
+            "ulong" => ulong.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var uint64)
+                ? uint64
+                : throw Malformed(scalar),
+            "float" => float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var single)
+                && float.IsFinite(single)
+                ? single
+                : throw Malformed(scalar),
             "double" => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var real)
+                && double.IsFinite(real)
                 ? real
                 : throw Malformed(scalar),
             "decimal" => decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var money)
@@ -102,6 +136,13 @@ internal static class ProcessValueCodec
                 : throw Malformed(scalar),
             "guid" => Guid.TryParse(text, CultureInfo.InvariantCulture, out var guid) ? guid : throw Malformed(scalar),
             "uri" => Uri.TryCreate(text, UriKind.RelativeOrAbsolute, out var uri) ? uri : throw Malformed(scalar),
+            "version" => Version.TryParse(text, out var version)
+                && version.Major >= 0
+                && version.Minor >= 0
+                && version.Build >= -1
+                && version.Revision >= -1
+                ? version
+                : throw Malformed(scalar),
             "timespan" => TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var span)
                 ? span
                 : throw Malformed(scalar),
@@ -112,6 +153,10 @@ internal static class ProcessValueCodec
             "dateonly" => DateOnly.TryParseExact(
                 text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 ? date
+                : throw Malformed(scalar),
+            "timeonly" => TimeOnly.TryParseExact(
+                text, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+                ? time
                 : throw Malformed(scalar),
             _ => throw new ProcessProtocolException($"Unknown bound value kind '{scalar.Kind}'."),
         };

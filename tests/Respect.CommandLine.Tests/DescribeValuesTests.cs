@@ -86,6 +86,46 @@ public sealed class DescribeValuesTests
     }
 
     [Fact]
+    public void AddedScalarTypesAreDescribedAsJsonNumbersAndText()
+    {
+        var command = CommandBuilder.Create("acme.types", "types")
+            .Option("letter", option => option.Takes(ValueTypeRef.Char))
+            .Option("tiny", option => option.Takes(ValueTypeRef.SByte))
+            .Option("octet", option => option.Takes(ValueTypeRef.Byte))
+            .Option("small", option => option.Takes(ValueTypeRef.Int16))
+            .Option("ushort", option => option.Takes(ValueTypeRef.UInt16))
+            .Option("unsigned", option => option.Takes(ValueTypeRef.UInt32))
+            .Option("huge", option => option.Takes(ValueTypeRef.UInt64))
+            .Option("single", option => option.Takes(ValueTypeRef.Single))
+            .Option("clock", option => option.Takes(ValueTypeRef.TimeOnly))
+            .Option("version", option => option.Takes(ValueTypeRef.Version))
+            .Build();
+
+        var values = Context(command,
+        [
+            "--letter", "x",
+            "--tiny", "-5",
+            "--octet", "200",
+            "--small", "-30000",
+            "--ushort", "60000",
+            "--unsigned", "4000000000",
+            "--huge", "18000000000000000000",
+            "--single", "1.5",
+            "--clock", "13:45:30",
+            "--version", "1.2.3",
+        ]).DescribeValues().AsObject();
+
+        Assert.Equal("x", values["letter"]!["value"]!.GetValue<string>());
+        Assert.Equal("13:45:30.0000000", values["clock"]!["value"]!.GetValue<string>());
+        Assert.Equal("1.2.3", values["version"]!["value"]!.GetValue<string>());
+
+        foreach (var name in new[] { "tiny", "octet", "small", "ushort", "unsigned", "huge", "single" })
+        {
+            Assert.Equal(JsonValueKind.Number, values[name]!["value"]!.GetValueKind());
+        }
+    }
+
+    [Fact]
     public void NothingBoundIsAnEmptyObjectRatherThanNull()
     {
         var command = CommandBuilder.Create("acme.bare", "bare").Build();

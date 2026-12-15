@@ -59,8 +59,7 @@ public sealed class CommandLineApplication
     private readonly CommandCatalog? _closedCatalog;
     private BindingOptions? _bindingDefaults;
     private readonly object _invokerGate = new();
-    private readonly ConditionalWeakTable<CommandDescriptor, CommandSyntax>.CreateValueCallback _syntaxFactory;
-    private ConditionalWeakTable<CommandDescriptor, CommandSyntax>? _syntaxCache;
+    private ConditionalWeakTable<CatalogCommand, CommandSyntax>? _syntaxCache;
     private SyntaxSlot? _lastSyntax;
     private ImmutableArray<ICommandInvoker> _invokers;
     private RootSyntaxSlot? _rootSyntax;
@@ -76,7 +75,8 @@ public sealed class CommandLineApplication
             registry ?? throw new ArgumentNullException(nameof(registry)),
             closedCatalog: null,
             options,
-            new CommandHandlerRegistry())
+            new CommandHandlerRegistry(),
+            new CommandValidatorRegistry())
     {
     }
 
@@ -86,12 +86,14 @@ public sealed class CommandLineApplication
     internal CommandLineApplication(
         CommandCatalog catalog,
         ApplicationOptions? options,
-        CommandHandlerRegistry handlers)
+        CommandHandlerRegistry handlers,
+        CommandValidatorRegistry? validators = null)
         : this(
             registry: null,
             closedCatalog: catalog ?? throw new ArgumentNullException(nameof(catalog)),
             options,
-            handlers ?? throw new ArgumentNullException(nameof(handlers)))
+            handlers ?? throw new ArgumentNullException(nameof(handlers)),
+            validators ?? new CommandValidatorRegistry())
     {
     }
 
@@ -99,14 +101,15 @@ public sealed class CommandLineApplication
         CommandRegistry? registry,
         CommandCatalog? closedCatalog,
         ApplicationOptions? options,
-        CommandHandlerRegistry handlers)
+        CommandHandlerRegistry handlers,
+        CommandValidatorRegistry validators)
     {
         _registry = registry;
         _closedCatalog = closedCatalog;
         Options = options ?? new ApplicationOptions();
         Handlers = handlers;
+        Validators = validators;
         _parser = BuildParserOptions(Options);
-        _syntaxFactory = CreateSyntax;
 
         var resolver = Options.Handlers is null
             ? (ICommandHandlerResolver)Handlers
@@ -176,6 +179,9 @@ public sealed class CommandLineApplication
     /// </remarks>
     public CommandHandlerRegistry Handlers { get; }
 
+    /// <summary>Gets the validator registry consulted after binding and before invocation.</summary>
+    public CommandValidatorRegistry Validators { get; }
+
     /// <summary>
     /// Runs one command line.
     /// </summary>
@@ -183,13 +189,80 @@ public sealed class CommandLineApplication
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>The process exit code.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
-    public async ValueTask<int> RunAsync(
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ApiDesign",
+        "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
+        Justification = "The string overload takes a string, not IReadOnlyList<string>; the overloads cannot make each other ambiguous.")]
+    public ValueTask<int> RunAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(arguments);
 
-        var prescan = Prescan(arguments);
+        ImmutableArray<InputToken>? expandedTokens = null;
+        ImmutableArray<Diagnostic> inputDiagnostics = [];
+
+        if (Options.ResponseFiles.Enabled && ResponseFileExpander.ContainsResponseFileToken(arguments))
+        {
+            var expansion = ResponseFileExpander.Expand(arguments, Options.ResponseFiles);
+            expandedTokens = expansion.Tokens;
+            inputDiagnostics = expansion.Diagnostics;
+        }
+
+        return RunPreparedAsync(arguments, expandedTokens, inputDiagnostics, cancellationToken);
+    }
+
+    /// <summary>
+    /// Splits one command-line string and runs it.
+    /// </summary>
+    /// <param name="commandLine">The line to split and run, without the program name.</param>
+    /// <returns>The process exit code.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandLine"/> is <see langword="null"/>.</exception>
+    public ValueTask<int> RunAsync(string commandLine) => RunAsync(commandLine, CancellationToken.None);
+
+    /// <summary>
+    /// Splits one command-line string and runs it.
+    /// </summary>
+    /// <param name="commandLine">The line to split and run, without the program name.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The process exit code.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="commandLine"/> is <see langword="null"/>.</exception>
+    public ValueTask<int> RunAsync(
+        string commandLine,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(commandLine);
+
+        var tokenized = CommandLineTokenizer.Tokenize(commandLine);
+        var arguments = tokenized.Tokens;
+        var tokens = InputToken.From(arguments);
+        var inputDiagnostics = tokenized.Diagnostics;
+
+        if (Options.ResponseFiles.Enabled && ResponseFileExpander.ContainsResponseFileToken(arguments))
+        {
+            var expansion = ResponseFileExpander.Expand(arguments, Options.ResponseFiles);
+            tokens = expansion.Tokens;
+
+            if (!expansion.Diagnostics.IsEmpty)
+            {
+                var combined = ImmutableArray.CreateBuilder<Diagnostic>(
+                    inputDiagnostics.Length + expansion.Diagnostics.Length);
+                combined.AddRange(inputDiagnostics);
+                combined.AddRange(expansion.Diagnostics);
+                inputDiagnostics = combined.ToImmutable();
+            }
+        }
+
+        return RunPreparedAsync(arguments, tokens, inputDiagnostics, cancellationToken);
+    }
+
+    private async ValueTask<int> RunPreparedAsync(
+        IReadOnlyList<string> arguments,
+        ImmutableArray<InputToken>? expandedTokens,
+        ImmutableArray<Diagnostic> inputDiagnostics,
+        CancellationToken cancellationToken)
+    {
+        var prescan = expandedTokens is { } tokens ? Prescan(tokens) : Prescan(arguments);
         var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
         var output = new OutputSlot();
 
@@ -221,7 +294,8 @@ public sealed class CommandLineApplication
 
         try
         {
-            return await RunCoreAsync(arguments, prescan, terminal, output, token)
+            return await RunCoreAsync(
+                    arguments, expandedTokens, inputDiagnostics, prescan, terminal, output, token)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -265,6 +339,8 @@ public sealed class CommandLineApplication
 
     private async ValueTask<int> RunCoreAsync(
         IReadOnlyList<string> arguments,
+        ImmutableArray<InputToken>? expandedTokens,
+        ImmutableArray<Diagnostic> inputDiagnostics,
         StandardFlags prescan,
         TerminalCapabilities terminal,
         OutputSlot slot,
@@ -276,6 +352,7 @@ public sealed class CommandLineApplication
         cancellationToken.ThrowIfCancellationRequested();
 
         var output = slot.Output;
+        var inputHasErrors = HasError(inputDiagnostics);
 
         if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
         {
@@ -291,14 +368,25 @@ public sealed class CommandLineApplication
 
             ReportInitialDiagnostics(slot, output);
             Report(output, catalog.Diagnostics);
+            Report(output, inputDiagnostics);
             return Complete(output, [], null, ExitCodes.ConfigurationError);
         }
 
-        var route = CommandRouter.Route(catalog, arguments, _parser);
+        var route = expandedTokens is { } tokens
+            ? CommandRouter.Route(catalog, tokens, _parser)
+            : CommandRouter.Route(catalog, arguments, _parser);
         CommandDescriptor? descriptor = null;
-        var syntax = route.IsResolved
-            ? GetSyntax(descriptor = route.Command!.ToDescriptor())
-            : RootSyntax(catalog);
+        CommandSyntax syntax;
+
+        if (route.IsResolved)
+        {
+            syntax = GetSyntax(catalog, route.Command!);
+            descriptor = syntax.Command;
+        }
+        else
+        {
+            syntax = RootSyntax(catalog);
+        }
         var flags = ResolveStandardFlags(prescan, syntax);
 
         if (flags.NoColor)
@@ -340,6 +428,14 @@ public sealed class CommandLineApplication
             // belongs on stderr in text mode, but inside the envelope once --json is recognised.
             ReportInitialDiagnostics(slot, output);
             Report(output, catalog.Diagnostics);
+            Report(output, inputDiagnostics);
+
+            if (inputHasErrors)
+            {
+                Report(output, route.Diagnostics);
+                EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
+                return Complete(output, [], null, ExitCodes.UsageError);
+            }
 
             if (flags.Version && !flags.Help)
             {
@@ -372,7 +468,7 @@ public sealed class CommandLineApplication
                 // usage error: there is nothing the user got wrong and, until now, there was
                 // nothing to read either. An invalid option is still a usage error, and the
                 // route's own errors (an unknown command, for example) must not be swallowed.
-                if (route.HasErrors || rootParse.HasErrors)
+                if (route.HasErrors || rootParse.HasErrors || inputHasErrors)
                 {
                     EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
                     return Complete(output, [], null, ExitCodes.UsageError);
@@ -387,7 +483,7 @@ public sealed class CommandLineApplication
             // error with a usage reminder — printing the whole help there instead would bury the
             // one line that says what went wrong, and printing it on standard output would mean
             // `app buld 2>/dev/null` shows help and hides the error.
-            if (route.HasErrors)
+            if (route.HasErrors || inputHasErrors)
             {
                 EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
                 return Complete(output, [], null, ExitCodes.UsageError);
@@ -428,6 +524,17 @@ public sealed class CommandLineApplication
         // between two plugins is not a reason to refuse a command line that touches neither.
         Report(output, catalog.Diagnostics);
         Report(output, syntax.Diagnostics);
+
+        Report(output, inputDiagnostics);
+
+        // A response file or quoted command line that could not be read is an input error, not a
+        // usage detail help is allowed to hide: the missing arguments might be exactly the ones
+        // the user asked about.
+        if (inputHasErrors)
+        {
+            EmitUsage(output, Request(), Owns(syntax, HelpOption));
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
 
         // The route's warnings — deprecations, chiefly — were collected while walking the whole
         // route, intermediate commands included, and are reported on every resolved path so that
@@ -478,6 +585,58 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
         }
 
+        var rawArguments = new string[arguments.Count];
+
+        for (var index = 0; index < rawArguments.Length; index++)
+        {
+            rawArguments[index] = arguments[index] ?? string.Empty;
+        }
+
+        var rawArgumentsArray = ImmutableCollectionsMarshal.AsImmutableArray(rawArguments);
+
+        if (Validators.TryGet(command.Id, out var validators) && !validators.IsEmpty)
+        {
+            var validation = new CommandValidationContext
+            {
+                Descriptor = descriptor,
+                Values = binding.Values,
+                CommandPath = route.Path,
+                RawArguments = rawArgumentsArray,
+                Services = Options.Services,
+            };
+
+            try
+            {
+                foreach (var validator in validators)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    await validator.ValidateAsync(validation, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+            {
+                output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.HandlerFailed,
+                    $"Validating '{descriptor.Name}' failed: " +
+                    $"{exception.GetType().Name}: {exception.Message}",
+                    descriptor.Name));
+
+                return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+            }
+
+            Report(output, validation.Diagnostics);
+
+            if (validation.HasErrors)
+            {
+                EmitUsage(output, Request(), Owns(syntax, HelpOption));
+                return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+            }
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         ICommandInvoker? invoker;
 
@@ -520,13 +679,6 @@ public sealed class CommandLineApplication
             return Complete(output, route.Path, command.Id, ExitCodes.Failure);
         }
 
-        var rawArguments = new string[arguments.Count];
-
-        for (var index = 0; index < rawArguments.Length; index++)
-        {
-            rawArguments[index] = arguments[index] ?? string.Empty;
-        }
-
         var context = new CommandContext
         {
             Descriptor = descriptor,
@@ -534,7 +686,7 @@ public sealed class CommandLineApplication
             Values = binding.Values,
             Output = output,
             Services = Options.Services,
-            RawArguments = ImmutableCollectionsMarshal.AsImmutableArray(rawArguments),
+            RawArguments = rawArgumentsArray,
         };
 
         CommandResult? result;
@@ -794,6 +946,48 @@ public sealed class CommandLineApplication
         return new StandardFlags(helpLong, helpShort, version, json, noColor);
     }
 
+    private static StandardFlags Prescan(ImmutableArray<InputToken> tokens)
+    {
+        var helpLong = false;
+        var helpShort = false;
+        var version = false;
+        var json = false;
+        var noColor = false;
+
+        foreach (var token in tokens)
+        {
+            var argument = token.Text;
+
+            if (argument == "--")
+            {
+                break;
+            }
+
+            switch (argument)
+            {
+                case "--help":
+                    helpLong = true;
+                    break;
+                case "-h":
+                    helpShort = true;
+                    break;
+                case "--version":
+                    version = true;
+                    break;
+                case "--json":
+                    json = true;
+                    break;
+                case "--no-color":
+                    noColor = true;
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        return new StandardFlags(helpLong, helpShort, version, json, noColor);
+    }
+
     private static bool HasError(ImmutableArray<Diagnostic> diagnostics)
     {
         if (diagnostics.IsDefaultOrEmpty)
@@ -953,14 +1147,13 @@ public sealed class CommandLineApplication
         return null;
     }
 
-    private CommandSyntax GetSyntax(CommandDescriptor descriptor)
+    private CommandSyntax GetSyntax(CommandCatalog catalog, CatalogCommand command)
     {
         // One immutable slot, read and written as a unit: two plain fields let a concurrent run
-        // observe one command's descriptor paired with another command's syntax and parse the
-        // wrong option table.
+        // observe one command's syntax paired with another command and parse the wrong option table.
         var last = Volatile.Read(ref _lastSyntax);
 
-        if (last is not null && ReferenceEquals(last.Descriptor, descriptor))
+        if (last is not null && ReferenceEquals(last.Command, command))
         {
             return last.Syntax;
         }
@@ -971,23 +1164,31 @@ public sealed class CommandLineApplication
         {
             if (last is null)
             {
-                var first = CreateSyntax(descriptor);
-                Volatile.Write(ref _lastSyntax, new SyntaxSlot(descriptor, first));
+                var first = CreateSyntax(catalog, command);
+                Volatile.Write(ref _lastSyntax, new SyntaxSlot(command, first));
                 return first;
             }
 
-            var created = new ConditionalWeakTable<CommandDescriptor, CommandSyntax>();
-            created.GetValue(last.Descriptor, _ => last.Syntax);
+            var created = new ConditionalWeakTable<CatalogCommand, CommandSyntax>();
+            created.GetValue(last.Command, _ => last.Syntax);
             cache = Interlocked.CompareExchange(ref _syntaxCache, created, null) ?? created;
         }
 
-        var syntax = cache.GetValue(descriptor, _syntaxFactory);
-        Volatile.Write(ref _lastSyntax, new SyntaxSlot(descriptor, syntax));
+        var syntax = cache.GetValue(command, _ => CreateSyntax(catalog, command));
+        Volatile.Write(ref _lastSyntax, new SyntaxSlot(command, syntax));
         return syntax;
     }
 
-    private CommandSyntax CreateSyntax(CommandDescriptor descriptor)
-        => CommandSyntax.Create(descriptor, _parser);
+    private CommandSyntax CreateSyntax(CommandCatalog catalog, CatalogCommand command)
+    {
+        var projected = command.ToDescriptor();
+        var full = command.FullDescriptor;
+        var descriptor = ReferenceEquals(projected, full)
+            ? projected
+            : full with { Subcommands = projected.Subcommands };
+
+        return CommandSyntax.Create(descriptor, _parser, catalog.GetRecursiveOptions(command));
+    }
 
     private BindingOptions BindingDefaults()
     {
@@ -1265,7 +1466,7 @@ public sealed class CommandLineApplication
             or InvalidOperationException
             or ArgumentException;
 
-    private sealed record SyntaxSlot(CommandDescriptor Descriptor, CommandSyntax Syntax);
+    private sealed record SyntaxSlot(CatalogCommand Command, CommandSyntax Syntax);
 
     private sealed record RootSyntaxSlot(CommandCatalog Catalog, CommandSyntax Syntax);
 

@@ -211,12 +211,69 @@ internal static class BuiltInConverters
             return parsed;
         }),
 
+        new FunctionConverter(ValueTypeNames.Char, "a single character", static (string raw, out object? value) =>
+        {
+            var parsed = raw.Length == 1;
+            value = parsed ? raw[0] : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.SByte, "a signed 8-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = sbyte.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.Byte, "an unsigned 8-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = byte.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.Int16, "a signed 16-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = short.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.UInt16, "an unsigned 16-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = ushort.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.UInt32, "an unsigned 32-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = uint.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.UInt64, "an unsigned 64-bit whole number", static (string raw, out object? value) =>
+        {
+            var parsed = ulong.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
         new FunctionConverter(ValueTypeNames.Double, "a number", static (string raw, out object? value) =>
         {
             // JSON has no representation for NaN or Infinity; accepting them here would make a
             // value that binds successfully but cannot be serialized into --json output later.
             var parsed = double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
                 && double.IsFinite(result);
+            value = parsed ? result : null;
+            return parsed;
+        }),
+
+        new FunctionConverter(ValueTypeNames.Single, "a finite number", static (string raw, out object? value) =>
+        {
+            var parsed = float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out var result)
+                && float.IsFinite(result);
             value = parsed ? result : null;
             return parsed;
         }),
@@ -257,6 +314,26 @@ internal static class BuiltInConverters
             static (string raw, out object? value) =>
             {
                 var parsed = DateOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var result);
+                value = parsed ? result : null;
+                return parsed;
+            }),
+
+        new FunctionConverter(ValueTypeNames.TimeOnly, "a time such as 13:45:00",
+            static (string raw, out object? value) =>
+            {
+                var parsed = TimeOnly.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.None, out var result);
+                value = parsed ? result : null;
+                return parsed;
+            }),
+
+        new FunctionConverter(ValueTypeNames.Version, "a version such as 1.2.3",
+            static (string raw, out object? value) =>
+            {
+                var parsed = Version.TryParse(raw, out var result)
+                    && result.Major >= 0
+                    && result.Minor >= 0
+                    && result.Build >= -1
+                    && result.Revision >= -1;
                 value = parsed ? result : null;
                 return parsed;
             }),

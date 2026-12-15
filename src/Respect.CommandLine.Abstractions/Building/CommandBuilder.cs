@@ -44,6 +44,7 @@ public sealed class CommandBuilder
     private string? _deprecationMessage;
     private string? _since;
     private CommandVisibility _visibility = CommandVisibility.Normal;
+    private bool _allowUnmatchedTokens;
 
     private CommandBuilder(CommandId id, string name)
     {
@@ -304,6 +305,18 @@ public sealed class CommandBuilder
     }
 
     /// <summary>
+    /// Carries unrecognized option tokens and excess operands in the parsed values' unparsed
+    /// tail instead of reporting them as usage errors.
+    /// </summary>
+    /// <returns>The same builder.</returns>
+    /// <remarks>Use for wrapper commands that forward unknown arguments to another program.</remarks>
+    public CommandBuilder AllowUnmatchedTokens()
+    {
+        _allowUnmatchedTokens = true;
+        return this;
+    }
+
+    /// <summary>
     /// Attaches a metadata entry, replacing any previous value for the same key.
     /// </summary>
     /// <param name="key">The key.</param>
@@ -336,6 +349,7 @@ public sealed class CommandBuilder
         Subcommands = [.. _subcommands],
         Examples = [.. _examples],
         Visibility = _visibility,
+        AllowUnmatchedTokens = _allowUnmatchedTokens,
         DeprecationMessage = _deprecationMessage,
         Since = _since,
         Metadata = _metadata.ToImmutableDictionary(StringComparer.Ordinal),

@@ -74,6 +74,9 @@ public enum HelpSectionId
 
     /// <summary><c>SEE ALSO</c>.</summary>
     SeeAlso = 11,
+
+    /// <summary><c>INHERITED OPTIONS</c>.</summary>
+    InheritedOptions = 12,
 }
 
 /// <summary>
@@ -440,6 +443,8 @@ public sealed record HelpModel
         AddIfAny(sections, Definitions("ARGUMENTS", HelpSectionId.Arguments, Arguments(command)));
         AddIfAny(sections, Definitions("OPTIONS", HelpSectionId.Options, Options(command.Options, request.IncludeHidden, request.Syntax)));
         AddIfAny(sections, Definitions(
+            "INHERITED OPTIONS", HelpSectionId.InheritedOptions, Options(request.Syntax.InheritedOptions, request.IncludeHidden, request.Syntax)));
+        AddIfAny(sections, Definitions(
             "GLOBAL OPTIONS", HelpSectionId.GlobalOptions, Options(request.Syntax.GlobalOptions, request.IncludeHidden, request.Syntax)));
         AddIfAny(sections, Definitions("ENVIRONMENT", HelpSectionId.Environment, Environment(request)));
         AddIfAny(sections, Definitions("EXAMPLES", HelpSectionId.Examples, Examples(command)));
@@ -739,6 +744,11 @@ public sealed record HelpModel
             if (option.Repeatable)
             {
                 (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("repeatable");
+            }
+
+            if (option.Recursive)
+            {
+                (annotations ??= ImmutableArray.CreateBuilder<string>(7)).Add("recursive");
             }
 
             Alias(ref annotations, option.Aliases, "--");

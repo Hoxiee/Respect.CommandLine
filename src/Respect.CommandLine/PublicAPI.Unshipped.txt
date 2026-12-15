@@ -193,3 +193,86 @@ Respect.CommandLine.GlobalOptionParseResult.Remaining.get -> System.Collections.
 Respect.CommandLine.GlobalOptionParseResult.HasErrors.get -> bool
 Respect.CommandLine.GlobalOptionParseResult.TryGetOption(string! name, out Respect.CommandLine.ParsedOption? option) -> bool
 static Respect.CommandLine.GlobalOptionParser.Parse(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.ParserOptions? options = null) -> Respect.CommandLine.GlobalOptionParseResult!
+Respect.CommandLine.ApplicationOptions.ResponseFiles.get -> Respect.CommandLine.ResponseFileOptions!
+Respect.CommandLine.ApplicationOptions.ResponseFiles.init -> void
+Respect.CommandLine.CommandCatalog.GetRecursiveOptions(Respect.CommandLine.CatalogCommand! command) -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.OptionDescriptor!>
+Respect.CommandLine.CommandLineApplication.RunAsync(string! commandLine) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.CommandLineApplication.RunAsync(string! commandLine, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.CommandLineApplication.Validators.get -> Respect.CommandLine.CommandValidatorRegistry!
+Respect.CommandLine.CommandLineTokenizer
+Respect.CommandLine.CommandSyntax.InheritedOptions.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.OptionDescriptor!>
+Respect.CommandLine.CommandValidatorRegistry
+Respect.CommandLine.CommandValidatorRegistry.Add(Respect.CommandLine.CommandId commandId, Respect.CommandLine.ICommandValidator! validator) -> Respect.CommandLine.CommandValidatorRegistry!
+Respect.CommandLine.CommandValidatorRegistry.Add(Respect.CommandLine.CommandId commandId, System.Action<Respect.CommandLine.CommandValidationContext!>! validator) -> Respect.CommandLine.CommandValidatorRegistry!
+Respect.CommandLine.CommandValidatorRegistry.Add(Respect.CommandLine.CommandId commandId, System.Func<Respect.CommandLine.CommandValidationContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! validator) -> Respect.CommandLine.CommandValidatorRegistry!
+Respect.CommandLine.CommandValidatorRegistry.CommandValidatorRegistry() -> void
+Respect.CommandLine.CommandValidatorRegistry.Ids.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.CommandId>
+Respect.CommandLine.CommandValidatorRegistry.Remove(Respect.CommandLine.CommandId commandId) -> bool
+Respect.CommandLine.HelpSectionId.InheritedOptions = 12 -> Respect.CommandLine.HelpSectionId
+Respect.CommandLine.ResponseFileExpander
+Respect.CommandLine.ResponseFileExpansion
+Respect.CommandLine.ResponseFileExpansion.<Clone>$() -> Respect.CommandLine.ResponseFileExpansion!
+Respect.CommandLine.ResponseFileExpansion.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.ResponseFileExpansion.Diagnostics.init -> void
+Respect.CommandLine.ResponseFileExpansion.Equals(Respect.CommandLine.ResponseFileExpansion? other) -> bool
+Respect.CommandLine.ResponseFileExpansion.HasErrors.get -> bool
+Respect.CommandLine.ResponseFileExpansion.ResponseFileExpansion() -> void
+Respect.CommandLine.ResponseFileExpansion.Tokens.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.InputToken>
+Respect.CommandLine.ResponseFileExpansion.Tokens.init -> void
+Respect.CommandLine.ResponseFileOptions
+Respect.CommandLine.ResponseFileOptions.<Clone>$() -> Respect.CommandLine.ResponseFileOptions!
+Respect.CommandLine.ResponseFileOptions.AllowComments.get -> bool
+Respect.CommandLine.ResponseFileOptions.AllowComments.init -> void
+Respect.CommandLine.ResponseFileOptions.BaseDirectory.get -> string?
+Respect.CommandLine.ResponseFileOptions.BaseDirectory.init -> void
+Respect.CommandLine.ResponseFileOptions.Enabled.get -> bool
+Respect.CommandLine.ResponseFileOptions.Enabled.init -> void
+Respect.CommandLine.ResponseFileOptions.Equals(Respect.CommandLine.ResponseFileOptions? other) -> bool
+Respect.CommandLine.ResponseFileOptions.MaxDepth.get -> int
+Respect.CommandLine.ResponseFileOptions.MaxDepth.init -> void
+Respect.CommandLine.ResponseFileOptions.MaxDiagnostics.get -> int
+Respect.CommandLine.ResponseFileOptions.MaxDiagnostics.init -> void
+Respect.CommandLine.ResponseFileOptions.MaxFileBytes.get -> int
+Respect.CommandLine.ResponseFileOptions.MaxFileBytes.init -> void
+Respect.CommandLine.ResponseFileOptions.MaxTokens.get -> int
+Respect.CommandLine.ResponseFileOptions.MaxTokens.init -> void
+Respect.CommandLine.ResponseFileOptions.MaxTotalBytes.get -> int
+Respect.CommandLine.ResponseFileOptions.MaxTotalBytes.init -> void
+Respect.CommandLine.ResponseFileOptions.ResponseFileOptions() -> void
+Respect.CommandLine.StaticCommandLineApplication.RunAsync(string! commandLine) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.StaticCommandLineApplication.RunAsync(string! commandLine, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<int>
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(Respect.CommandLine.CommandId commandId, Respect.CommandLine.ICommandValidator! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(Respect.CommandLine.CommandId commandId, System.Action<Respect.CommandLine.CommandValidationContext!>! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(Respect.CommandLine.CommandId commandId, System.Func<Respect.CommandLine.CommandValidationContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(string! commandId, Respect.CommandLine.ICommandValidator! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(string! commandId, System.Action<Respect.CommandLine.CommandValidationContext!>! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.StaticCommandLineApplicationBuilder.Validator(string! commandId, System.Func<Respect.CommandLine.CommandValidationContext!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>! validator) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+Respect.CommandLine.TokenizationResult
+Respect.CommandLine.TokenizationResult.<Clone>$() -> Respect.CommandLine.TokenizationResult!
+Respect.CommandLine.TokenizationResult.Diagnostics.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.Diagnostic!>
+Respect.CommandLine.TokenizationResult.Diagnostics.init -> void
+Respect.CommandLine.TokenizationResult.Equals(Respect.CommandLine.TokenizationResult? other) -> bool
+Respect.CommandLine.TokenizationResult.HasErrors.get -> bool
+Respect.CommandLine.TokenizationResult.TokenizationResult() -> void
+Respect.CommandLine.TokenizationResult.Tokens.get -> System.Collections.Immutable.ImmutableArray<string!>
+Respect.CommandLine.TokenizationResult.Tokens.init -> void
+override Respect.CommandLine.ResponseFileExpansion.Equals(object? obj) -> bool
+override Respect.CommandLine.ResponseFileExpansion.GetHashCode() -> int
+override Respect.CommandLine.ResponseFileExpansion.ToString() -> string!
+override Respect.CommandLine.ResponseFileOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.ResponseFileOptions.GetHashCode() -> int
+override Respect.CommandLine.ResponseFileOptions.ToString() -> string!
+override Respect.CommandLine.TokenizationResult.Equals(object? obj) -> bool
+override Respect.CommandLine.TokenizationResult.GetHashCode() -> int
+override Respect.CommandLine.TokenizationResult.ToString() -> string!
+static Respect.CommandLine.CommandLineTokenizer.Split(string! commandLine) -> System.Collections.Immutable.ImmutableArray<string!>
+static Respect.CommandLine.CommandLineTokenizer.Tokenize(string! commandLine) -> Respect.CommandLine.TokenizationResult!
+static Respect.CommandLine.CommandSyntax.Create(Respect.CommandLine.CommandDescriptor! command, Respect.CommandLine.ParserOptions? options, System.Collections.Immutable.ImmutableArray<Respect.CommandLine.OptionDescriptor!> inheritedOptions) -> Respect.CommandLine.CommandSyntax!
+static Respect.CommandLine.ResponseFileExpander.Expand(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.ResponseFileOptions? options = null) -> Respect.CommandLine.ResponseFileExpansion!
+static Respect.CommandLine.ResponseFileExpansion.operator !=(Respect.CommandLine.ResponseFileExpansion? left, Respect.CommandLine.ResponseFileExpansion? right) -> bool
+static Respect.CommandLine.ResponseFileExpansion.operator ==(Respect.CommandLine.ResponseFileExpansion? left, Respect.CommandLine.ResponseFileExpansion? right) -> bool
+static Respect.CommandLine.ResponseFileOptions.Default.get -> Respect.CommandLine.ResponseFileOptions!
+static Respect.CommandLine.ResponseFileOptions.operator !=(Respect.CommandLine.ResponseFileOptions? left, Respect.CommandLine.ResponseFileOptions? right) -> bool
+static Respect.CommandLine.ResponseFileOptions.operator ==(Respect.CommandLine.ResponseFileOptions? left, Respect.CommandLine.ResponseFileOptions? right) -> bool
+static Respect.CommandLine.TokenizationResult.operator !=(Respect.CommandLine.TokenizationResult? left, Respect.CommandLine.TokenizationResult? right) -> bool
+static Respect.CommandLine.TokenizationResult.operator ==(Respect.CommandLine.TokenizationResult? left, Respect.CommandLine.TokenizationResult? right) -> bool

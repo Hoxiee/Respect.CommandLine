@@ -79,7 +79,8 @@ public sealed class CatalogCommand
         string invocationTarget,
         bool isShadowed,
         ImmutableArray<CatalogCommand> children,
-        FrozenDictionary<string, CatalogCommand> childrenByName)
+        FrozenDictionary<string, CatalogCommand> childrenByName,
+        ImmutableArray<OptionDescriptor> inheritedRecursiveOptions = default)
     {
         Descriptor = descriptor;
         Path = path;
@@ -89,6 +90,7 @@ public sealed class CatalogCommand
         IsShadowed = isShadowed;
         _children = children;
         _childrenByName = childrenByName;
+        InheritedRecursiveOptions = inheritedRecursiveOptions.IsDefault ? [] : inheritedRecursiveOptions;
     }
 
     /// <summary>
@@ -191,6 +193,9 @@ public sealed class CatalogCommand
 
     /// <summary>Gets a value indicating whether this command dispatches to subcommands.</summary>
     public bool HasChildren => _lazy is { } lazy ? lazy.HasChildren(this) : !_children.IsEmpty;
+
+    /// <summary>Gets recursive options inherited from ancestors, nearest ancestor first.</summary>
+    internal ImmutableArray<OptionDescriptor> InheritedRecursiveOptions { get; }
 
     /// <summary>
     /// Finds the child a token resolves to.
@@ -566,6 +571,62 @@ public sealed class CommandCatalog
 
         command = current;
         return true;
+    }
+
+    /// <summary>
+    /// Gets the recursive options inherited by a command from its ancestors in this catalog.
+    /// </summary>
+    /// <param name="command">The command, which should belong to this catalog.</param>
+    /// <returns>The inherited recursive options, nearest ancestor first.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="command"/> is <see langword="null"/>.</exception>
+    /// <remarks>
+    /// A recursive option is declared on an ancestor and applies to every descendant. The
+    /// nearest ancestor wins when two declare the same option name. The result is used to build
+    /// the command's effective syntax for parsing, help, and completion.
+    /// </remarks>
+    public ImmutableArray<OptionDescriptor> GetRecursiveOptions(CatalogCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (_lazyRoots is null)
+        {
+            return command.InheritedRecursiveOptions;
+        }
+
+        var path = command.Path;
+
+        if (path.IsDefaultOrEmpty || path.Length <= 1)
+        {
+            return [];
+        }
+
+        ImmutableArray<OptionDescriptor>.Builder? result = null;
+        HashSet<string>? seen = null;
+
+        for (var length = path.Length - 1; length >= 1; length--)
+        {
+            if (!TryGetByPath(path[..length], out var ancestor) || ancestor is null)
+            {
+                continue;
+            }
+
+            foreach (var option in ancestor.FullDescriptor.Options)
+            {
+                if (option is not { Recursive: true })
+                {
+                    continue;
+                }
+
+                seen ??= new HashSet<string>(StringComparer.Ordinal);
+
+                if (seen.Add(option.Name))
+                {
+                    (result ??= ImmutableArray.CreateBuilder<OptionDescriptor>()).Add(option);
+                }
+            }
+        }
+
+        return result?.ToImmutable() ?? [];
     }
 
     /// <summary>

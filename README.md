@@ -177,8 +177,8 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 
 | Area | Included |
 |---|---|
-| Parsing | POSIX/GNU conventions: short-option bundles, `--name=value`, `--`, GNU prefix matching, operands after options, and `POSIXLY_CORRECT`. |
-| Binding | Typed options and arguments with `command line > environment > configuration > default` precedence; handlers can inspect which source won. |
+| Parsing | POSIX/GNU conventions: short-option bundles, `--name=value`, `--`, GNU prefix matching, operands after options, and `POSIXLY_CORRECT`; recursive options, opt-in unmatched-token passthrough, a shell-independent command-line splitter, and bounded `@file` response files. |
+| Binding | Typed options and arguments with `command line > environment > configuration > default` precedence; handlers can inspect which source won, and host validators run on the bound values before invocation. |
 | Help | Deterministic text help, optional colour, compact policies, and machine-readable `--help --json`. |
 | Diagnostics | Stable `RCL` codes, did-you-mean suggestions, one diagnostic per mistake, and the command's usage block on errors. |
 | Output | A versioned `--json` envelope that keeps prose on standard error and data on standard output; exit codes follow GNU conventions. |
@@ -286,6 +286,7 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 | Guide | What it covers |
 |---|---|
 | [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, and enable completion. |
+| [System.CommandLine compatibility](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/system-command-line-compatibility.md) | Concept mapping, covered features, safety differences, and deliberate CLI-syntax deviations for teams migrating from System.CommandLine. |
 | [Architecture](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/architecture.md) | Commands as data, immutable catalog snapshots, and the execution pipeline. |
 | [Help output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/help-output.md) | Text and JSON help, colours, compact layouts, and global option ownership. |
 | [Machine-readable output](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/json-output.md) | The versioned `--json` envelope and structured handler data. |

@@ -181,6 +181,21 @@ public static class DiagnosticCodes
     /// </summary>
     public const string ValueSourceFailed = "RCL1014";
 
+    /// <summary>A response file named with <c>@path</c> does not exist.</summary>
+    public const string ResponseFileNotFound = "RCL1015";
+
+    /// <summary>
+    /// A response file could not be read, was not valid UTF-8, exceeded a size or nesting
+    /// limit, contained a cycle, or contained malformed quoting.
+    /// </summary>
+    public const string ResponseFileFailed = "RCL1016";
+
+    /// <summary>A host-registered validator rejected the bound values.</summary>
+    public const string ValidationFailed = "RCL1017";
+
+    /// <summary>A command-line string could not be split into arguments.</summary>
+    public const string MalformedCommandLine = "RCL1018";
+
     /// <summary>A descriptor failed validation when it was contributed.</summary>
     public const string InvalidDescriptor = "RCL2001";
 

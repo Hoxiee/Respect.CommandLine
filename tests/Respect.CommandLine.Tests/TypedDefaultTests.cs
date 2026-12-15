@@ -127,21 +127,31 @@ public sealed class TypedDefaultTests
             { ValueTypeNames.String, "plain text", "plain text" },
             { ValueTypeNames.Path, "src/App.csproj", "src/App.csproj" },
             { ValueTypeNames.Boolean, true, "true" },
+            { ValueTypeNames.Char, 'x', "x" },
+            { ValueTypeNames.SByte, (sbyte)-5, "-5" },
+            { ValueTypeNames.Byte, (byte)200, "200" },
+            { ValueTypeNames.Int16, (short)-30000, "-30000" },
+            { ValueTypeNames.UInt16, (ushort)60000, "60000" },
             { ValueTypeNames.Int32, 42, "42" },
+            { ValueTypeNames.UInt32, 4_000_000_000u, "4000000000" },
             { ValueTypeNames.Int64, 9_000_000_000L, "9000000000" },
+            { ValueTypeNames.UInt64, 18_000_000_000_000_000_000UL, "18000000000000000000" },
 
             // Both would carry a thousands separator under a "N" format, which NumberStyles.Float
             // does not allow — the failure this whole test exists to prevent.
+            { ValueTypeNames.Single, 1.5f, "1.5" },
             { ValueTypeNames.Double, 1234567.5d, "1234567.5" },
             { ValueTypeNames.Decimal, 1234567.89m, "1234567.89" },
 
             { ValueTypeNames.Guid, new Guid("6f9619ff-8b86-d011-b42d-00cf4fc964ff"), "6f9619ff-8b86-d011-b42d-00cf4fc964ff" },
+            { ValueTypeNames.Version, new Version(1, 2, 3), "1.2.3" },
             {
                 ValueTypeNames.DateTimeOffset,
                 new DateTimeOffset(2026, 8, 20, 14, 30, 0, TimeSpan.Zero),
                 "2026-08-20T14:30:00.0000000+00:00"
             },
             { ValueTypeNames.DateOnly, new DateOnly(2026, 8, 20), "2026-08-20" },
+            { ValueTypeNames.TimeOnly, new TimeOnly(13, 45, 30), "13:45:30.0000000" },
             { ValueTypeNames.TimeSpan, new TimeSpan(1, 12, 0, 0), "1.12:00:00" },
             { ValueTypeNames.Uri, new Uri("https://example.invalid/a b"), "https://example.invalid/a b" },
         };

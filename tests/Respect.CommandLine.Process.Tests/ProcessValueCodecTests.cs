@@ -17,10 +17,20 @@ public sealed class ProcessValueCodecTests
         var source = new TestValues()
             .Add("name", ValueSource.CommandLine, 1, "Ada")
             .Add("loud", ValueSource.CommandLine, 3, true)
+            .Add("letter", ValueSource.CommandLine, 1, 'x')
+            .Add("tiny", ValueSource.CommandLine, 1, (sbyte)-5)
+            .Add("octet", ValueSource.CommandLine, 1, (byte)200)
+            .Add("short", ValueSource.CommandLine, 1, (short)-30000)
+            .Add("ushort", ValueSource.CommandLine, 1, (ushort)60000)
             .Add("count", ValueSource.Default, 0, 42)
+            .Add("uint", ValueSource.CommandLine, 1, 4_000_000_000u)
             .Add("big", ValueSource.CommandLine, 1, long.MaxValue)
+            .Add("ulong", ValueSource.CommandLine, 1, 18_000_000_000_000_000_000UL)
+            .Add("single", ValueSource.CommandLine, 1, 1.5f)
             .Add("ratio", ValueSource.CommandLine, 1, 1.25d)
             .Add("money", ValueSource.CommandLine, 1, 12.50m)
+            .Add("version", ValueSource.CommandLine, 1, new Version(1, 2, 3))
+            .Add("clock", ValueSource.CommandLine, 1, new TimeOnly(13, 45, 30))
             .Add("id", ValueSource.CommandLine, 1, id)
             .Add("absolute", ValueSource.CommandLine, 1, absolute)
             .Add("relative", ValueSource.CommandLine, 1, relative)
@@ -46,8 +56,18 @@ public sealed class ProcessValueCodecTests
 
         Assert.Equal("Ada", decoded.GetValueOrDefault<string>("name"));
         Assert.True(decoded.HasFlag("loud"));
+        Assert.Equal('x', decoded.GetValueOrDefault<char>("letter"));
+        Assert.Equal((sbyte)-5, decoded.GetValueOrDefault<sbyte>("tiny"));
+        Assert.Equal((byte)200, decoded.GetValueOrDefault<byte>("octet"));
+        Assert.Equal((short)-30000, decoded.GetValueOrDefault<short>("short"));
+        Assert.Equal((ushort)60000, decoded.GetValueOrDefault<ushort>("ushort"));
         Assert.Equal(42, decoded.GetValueOrDefault<int>("count"));
+        Assert.Equal(4_000_000_000u, decoded.GetValueOrDefault<uint>("uint"));
         Assert.Equal(long.MaxValue, decoded.GetValueOrDefault<long>("big"));
+        Assert.Equal(18_000_000_000_000_000_000UL, decoded.GetValueOrDefault<ulong>("ulong"));
+        Assert.Equal(1.5f, decoded.GetValueOrDefault<float>("single"));
+        Assert.Equal(new Version(1, 2, 3), decoded.GetValueOrDefault<Version>("version"));
+        Assert.Equal(new TimeOnly(13, 45, 30), decoded.GetValueOrDefault<TimeOnly>("clock"));
         Assert.Equal(1.25d, decoded.GetValueOrDefault<double>("ratio"));
         Assert.Equal(12.50m, decoded.GetValueOrDefault<decimal>("money"));
         Assert.Equal(id, decoded.GetValueOrDefault<Guid>("id"));
@@ -93,6 +113,11 @@ public sealed class ProcessValueCodecTests
     [InlineData("bool", "maybe", "maybe")]
     [InlineData("datetime", "yesterday", "yesterday")]
     [InlineData("dateonly", "not-a-date", "not-a-date")]
+    [InlineData("float", "NaN", "NaN")]
+    [InlineData("double", "Infinity", "Infinity")]
+    [InlineData("ulong", "-1", "-1")]
+    [InlineData("char", "ab", "ab")]
+    [InlineData("version", "1.2.3.4.5", "1.2.3.4.5")]
     public void DecodingMalformedScalarTextIsAProtocolError(string kind, string text, string expected)
     {
         var payload = new ProcessBoundValues

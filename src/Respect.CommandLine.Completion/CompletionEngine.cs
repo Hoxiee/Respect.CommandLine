@@ -59,7 +59,10 @@ public static class CompletionEngine
         }
 
         var descriptor = route.Command?.FullDescriptor ?? Root;
-        var syntax = CommandSyntax.Create(descriptor, parserOptions);
+        var inherited = route.Command is null
+            ? ImmutableArray<OptionDescriptor>.Empty
+            : request.Catalog.GetRecursiveOptions(route.Command);
+        var syntax = CommandSyntax.Create(descriptor, parserOptions, inherited);
         var parse = ArgumentParser.Parse(syntax, route.Remaining, parserOptions);
         var scope = new Scope(request, route, syntax, parse, current);
 

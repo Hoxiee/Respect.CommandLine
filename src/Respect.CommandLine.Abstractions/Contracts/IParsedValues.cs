@@ -48,11 +48,15 @@ public interface IParsedValues
     IReadOnlyList<string> Names { get; }
 
     /// <summary>
-    /// Gets the tokens that followed a <c>--</c> separator and were deliberately left unparsed.
+    /// Gets the tokens left unparsed: either everything after a <c>--</c> separator, or every
+    /// token a command with <see cref="CommandDescriptor.AllowUnmatchedTokens"/> did not
+    /// recognize.
     /// </summary>
     /// <remarks>
     /// The pass-through channel for a command that forwards a tail of arguments to another
-    /// tool, as in <c>run -- --flag-for-the-other-thing</c>.
+    /// tool, as in <c>run -- --flag-for-the-other-thing</c>. When the command declares
+    /// <see cref="CommandDescriptor.AllowUnmatchedTokens"/>, unknown options and excess operands
+    /// before <c>--</c> join the same list in source order instead of becoming usage errors.
     /// </remarks>
     IReadOnlyList<string> UnparsedTokens { get; }
 
