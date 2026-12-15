@@ -39,13 +39,14 @@ for project in \
     src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj \
     src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj \
     src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj \
-    src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj; do
+    src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj \
+    src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj; do
     dotnet restore "$project" --nologo "$@"
 done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Testing)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Testing Respect.CommandLine.Templates)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -63,11 +64,13 @@ for id in "${packages[@]}"; do
 
     nupkg[$id]="${found[0]}"
 
-    mapfile -t symbols < <(find "$output" -maxdepth 1 -type f -name "${id}.[0-9]*.snupkg" | sort)
+    if [[ "$id" != "Respect.CommandLine.Templates" ]]; then
+        mapfile -t symbols < <(find "$output" -maxdepth 1 -type f -name "${id}.[0-9]*.snupkg" | sort)
 
-    if ((${#symbols[@]} != 1)); then
-        echo "verify-pack: expected exactly one ${id} symbol package, found ${#symbols[@]}." >&2
-        failures=1
+        if ((${#symbols[@]} != 1)); then
+            echo "verify-pack: expected exactly one ${id} symbol package, found ${#symbols[@]}." >&2
+            failures=1
+        fi
     fi
 done
 
@@ -137,9 +140,18 @@ if [[ -n "$typed_package" ]]; then
     fi
 fi
 
+# The Templates package is a dotnet new template package, not a library: its payload is content.
+template_package="${nupkg[Respect.CommandLine.Templates]:-}"
+if [[ -n "$template_package" ]]; then
+    if ! unzip -l "$template_package" 'content/respect-cli/.template.config/template.json' >/dev/null 2>&1; then
+        echo "verify-pack: Respect.CommandLine.Templates has no content/respect-cli/.template.config/template.json." >&2
+        failures=1
+    fi
+fi
+
 if ((failures)); then
     echo "verify-pack: FAILED" >&2
     exit 1
 fi
 
-echo "verify-pack: ${#packages[@]} packages and ${#packages[@]} symbol packages verified."
+echo "verify-pack: ${#packages[@]} packages and $(( ${#packages[@]} - 1 )) symbol packages verified."

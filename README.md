@@ -171,6 +171,13 @@ to AI agents, reference `Respect.CommandLine.Mcp` and add `.AddMcp()` before `.B
 `acme mcp serve` over stdio or `acme mcp describe` to inspect the generated tool and resource
 manifest. See [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md).
 
+To start from a working host, scaffold one:
+
+```sh
+dotnet new install Respect.CommandLine.Templates
+dotnet new respect-cli -n MyCli
+```
+
 The static facade is closed by construction. `StaticCommandLineApplication` exposes only
 `Options`, the immutable `Catalog`, and `RunAsync`; it has no registry, handler registry, provider
 seam, or invoker list to attach to. `Build()` validates the whole tree, fails on declaration or
@@ -213,10 +220,12 @@ the ownership rules.
 | `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping and completion provider registration. |
 | `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, progress, dynamic tool lists, `respect://` resources, structured results and diagnostics, security policy/confirmation/audit, and runtime security flags. |
 | `Respect.CommandLine.Testing` | `dotnet add package Respect.CommandLine.Testing` | In-process `CommandTestHost` and framework-agnostic assertions over captured command results. |
+| `Respect.CommandLine.Templates` | `dotnet new install Respect.CommandLine.Templates` | `dotnet new respect-cli` template: a runnable CLI with an output schema, `--json`, MCP commands, and a greet command. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All seven packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
-no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
+The seven library packages target .NET 10, ship with their README and a `.snupkg` symbol package,
+and have no runtime dependencies outside the BCL; `Respect.CommandLine.Templates` is a `dotnet new`
+template package. A normal CLI needs only `Respect.CommandLine`; add
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
 when commands run in a worker process, `Respect.CommandLine.Typed` for typed declarations whose
 descriptor/binder are generated at build time, `Respect.CommandLine.Mcp` to expose the same

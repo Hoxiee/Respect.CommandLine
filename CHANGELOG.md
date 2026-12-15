@@ -38,6 +38,9 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   `ActivitySource` (`respect.command` span with command id/path/status/exit code tags) and `Meter`
   (`respect.command.executions` counter and `respect.command.duration` histogram), with no
   listener cost when unused.
+- **Project templates (`Respect.CommandLine.Templates`).** `dotnet new respect-cli -n MyCli`
+  scaffolds a runnable host with a `greet` command, output schema, standard flags, and `.AddMcp()`.
+  Install with `dotnet new install Respect.CommandLine.Templates`.
 - **Testing package (`Respect.CommandLine.Testing`).** `CommandTestHost` runs static or dynamic
   applications in-process through captured execution; `CommandResultAssertions` provide
   framework-agnostic `AssertSuccess`/`AssertFailure`/`AssertExitCode`/`AssertDiagnostic`/`AssertNoErrors`

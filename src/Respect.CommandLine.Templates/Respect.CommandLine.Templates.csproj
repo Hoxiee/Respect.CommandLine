@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <PackageId>Respect.CommandLine.Templates</PackageId>
+    <PackageType>Template</PackageType>
+    <Description>dotnet new templates for Respect.CommandLine: a ready-to-run CLI with JSON output, shell completion hooks, MCP exposure, and output schemas.</Description>
+    <PackageTags>dotnet-new;templates;cli;command-line;mcp;aot;respect</PackageTags>
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnablePublicApiAnalyzers>false</EnablePublicApiAnalyzers>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="content/**/*" Pack="true" PackagePath="content/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

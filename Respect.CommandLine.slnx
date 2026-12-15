@@ -15,6 +15,7 @@
     <Project Path="src/Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj" />
     <Project Path="src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj" />
     <Project Path="src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj" />
+    <Project Path="src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj" />
   </Folder>
   <Folder Name="/samples/">
     <Project Path="samples/Sample.Aot/Sample.Aot.csproj" />

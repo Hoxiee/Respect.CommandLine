@@ -25,9 +25,11 @@ Respect.CommandLine.Process        the optional stdio transport and worker host.
 Respect.CommandLine.Typed          optional attributed contracts + build-time source generator.
 Respect.CommandLine.Mcp            optional MCP server generation over stdio (tools and resources).
 Respect.CommandLine.Testing        optional in-process test host and assertions.
+Respect.CommandLine.Templates      dotnet new project templates (template package, no runtime code).
 ```
 
-Seven packages keep the optional contract surface separate from the engine. An ordinary application
+Seven library packages keep the optional contract surface separate from the engine, and the
+Templates package provides the `dotnet new respect-cli` scaffold. An ordinary application
 references `Respect.CommandLine` (which brings in the model transitively); a plugin or shared
 contract project can reference only `Respect.CommandLine.Abstractions`. The Typed package ships a
 build-time Roslyn generator as an analyzer asset, not a runtime dependency.

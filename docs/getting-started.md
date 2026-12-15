@@ -5,6 +5,20 @@ reflection, or assembly discovery. For a concept mapping from System.CommandLine
 deliberate differences, see
 [System.CommandLine compatibility](system-command-line-compatibility.md).
 
+## Scaffold a project
+
+To start from a working host instead of copying the snippets below:
+
+```sh
+dotnet new install Respect.CommandLine.Templates
+dotnet new respect-cli -n MyCli
+```
+
+The template creates `Program.cs` and `MyCli.csproj` with a `greet` command, an output schema,
+`--help`/`--json`, and `.AddMcp()` already wired. Run `dotnet run -- greet --name Ada` or
+`dotnet run -- mcp describe`; publish with `dotnet publish -c Release -p:PublishAot=true` if you
+need a native binary. Continue with the manual setup below to add your own commands.
+
 ## Create a command
 
 An application references `Respect.CommandLine`. Define each command as an immutable descriptor:

@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Respect",
+  "classifications": [
+    "CLI",
+    "Console",
+    "MCP"
+  ],
+  "identity": "Respect.CommandLine.Templates.Cli",
+  "name": "Respect CommandLine CLI",
+  "description": "A command-line application built with Respect.CommandLine, including an output schema, MCP commands, and a ready-to-run greet command.",
+  "shortName": "respect-cli",
+  "sourceName": "Acme",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  }
+}
