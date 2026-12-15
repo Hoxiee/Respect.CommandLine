@@ -174,6 +174,18 @@ public sealed record CommandDescriptor
     /// <summary>Gets the machine payload type this command returns, when it has a stable schema name.</summary>
     public string? PayloadType { get; init; }
 
+    /// <summary>
+    /// Gets the JSON Schema of the command's structured <c>data</c> payload as JSON text, when
+    /// declared.
+    /// </summary>
+    /// <remarks>
+    /// This describes what the handler puts under <c>data</c> in the output envelope, not the
+    /// envelope itself. It is serialized with the descriptor and surfaced by MCP as the
+    /// <c>data</c> member of the tool's <c>outputSchema</c>. <see langword="null"/> means the
+    /// payload schema is open.
+    /// </remarks>
+    public string? OutputSchema { get; init; }
+
     /// <summary>Gets how this command behaves when invoked.</summary>
     public CommandExecutionMode Execution { get; init; }
 
@@ -316,6 +328,7 @@ public sealed record CommandDescriptor
             && string.Equals(Group, other.Group, StringComparison.Ordinal)
             && Order == other.Order
             && string.Equals(PayloadType, other.PayloadType, StringComparison.Ordinal)
+            && string.Equals(OutputSchema, other.OutputSchema, StringComparison.Ordinal)
             && Execution == other.Execution
             && Effects == other.Effects
             && StructuralEquality.SequenceEqual(Aliases, other.Aliases)
@@ -341,6 +354,7 @@ public sealed record CommandDescriptor
         hash.Add(Group);
         hash.Add(Order);
         hash.Add(PayloadType);
+        hash.Add(OutputSchema);
         hash.Add(Execution);
         hash.Add(Effects);
         hash.Add(StructuralEquality.Combine(Aliases));

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Testing.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

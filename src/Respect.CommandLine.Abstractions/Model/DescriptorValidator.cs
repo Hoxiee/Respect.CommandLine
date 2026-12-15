@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 
 namespace Respect.CommandLine;
 
@@ -176,6 +177,7 @@ public static class DescriptorValidator
         }
 
         ValidateIdentity(descriptor, path, ref state);
+        ValidateOutputSchema(descriptor, path, ref state);
         ValidateOptions(descriptor, path, ref state);
         ValidateArguments(descriptor, path, ref state);
         ValidateValueNameCollisions(descriptor, path, ref state);
@@ -659,6 +661,35 @@ public static class DescriptorValidator
                     $"Option '{option.Name}' on '{path}' depends on '{other}', which '{path}' does not declare.",
                     option.Name);
             }
+        }
+    }
+
+    private static void ValidateOutputSchema(
+        CommandDescriptor descriptor,
+        string path,
+        ref State state)
+    {
+        if (descriptor.OutputSchema is not { } schemaJson)
+        {
+            return;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(schemaJson);
+
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                state.Error(
+                    $"Command '{path}' declares OutputSchema that is not a JSON object.",
+                    path);
+            }
+        }
+        catch (JsonException exception)
+        {
+            state.Error(
+                $"Command '{path}' declares OutputSchema that is not valid JSON: {exception.Message}",
+                path);
         }
     }
 

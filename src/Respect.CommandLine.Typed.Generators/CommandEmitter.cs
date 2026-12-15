@@ -199,6 +199,11 @@ internal static class CommandEmitter
             AppendLine(builder, fieldIndent, "PayloadType = " + Literal(model.PayloadType) + ",");
         }
 
+        if (model.OutputSchema is not null)
+        {
+            AppendLine(builder, fieldIndent, "OutputSchema = " + Literal(model.OutputSchema) + ",");
+        }
+
         if (model.ReadOnly)
         {
             AppendLine(builder, fieldIndent, "Execution = global::Respect.CommandLine.CommandExecutionMode.ReadOnly,");

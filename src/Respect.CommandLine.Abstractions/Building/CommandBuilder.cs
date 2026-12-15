@@ -46,6 +46,7 @@ public sealed class CommandBuilder
     private string? _group;
     private int _order;
     private string? _payloadType;
+    private string? _outputSchema;
     private CommandExecutionMode _execution;
     private CommandEffect _effects;
     private CommandVisibility _visibility = CommandVisibility.Normal;
@@ -383,6 +384,34 @@ public sealed class CommandBuilder
     }
 
     /// <summary>
+    /// Sets the JSON Schema describing the command's structured <c>data</c> payload.
+    /// </summary>
+    /// <param name="schemaJson">A JSON object containing the schema.</param>
+    /// <returns>The same builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaJson"/> is <see langword="null"/>.</exception>
+    public CommandBuilder OutputSchema(string schemaJson)
+    {
+        ArgumentNullException.ThrowIfNull(schemaJson);
+        _outputSchema = schemaJson;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the JSON Schema describing the command's structured <c>data</c> payload from
+    /// source-generated metadata.
+    /// </summary>
+    /// <typeparam name="T">The payload type.</typeparam>
+    /// <param name="typeInfo">Source-generated metadata for the payload type.</param>
+    /// <returns>The same builder.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="typeInfo"/> is <see langword="null"/>.</exception>
+    public CommandBuilder OutputSchema<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        _outputSchema = JsonSchemaBuilder.FromTypeInfo(typeInfo).ToJsonString();
+        return this;
+    }
+
+    /// <summary>
     /// Produces the descriptor.
     /// </summary>
     /// <returns>The command descriptor.</returns>
@@ -404,6 +433,7 @@ public sealed class CommandBuilder
         Group = _group,
         Order = _order,
         PayloadType = _payloadType,
+        OutputSchema = _outputSchema,
         Execution = _execution,
         Effects = _effects,
         Metadata = _metadata.ToImmutableDictionary(StringComparer.Ordinal),

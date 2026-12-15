@@ -12,8 +12,10 @@ commands without loading this assembly.
 - `data.command` validates against the schema root;
 - `data.inheritedOptions[*]` and `data.globalOptions[*]` validate against `#/$defs/option`, and
   `data.shadowed[*].command` validates against the schema root;
-- command metadata (`group`, `order`, `payloadType`, `execution`, `effects`) and option/argument
-  metadata (`secret`, `effects`) use the same camel-cased shape and schema definitions;
+- command metadata (`group`, `order`, `payloadType`, `outputSchema`, `execution`, `effects`) and
+  option/argument metadata (`secret`, `effects`) use the same camel-cased shape and schema
+  definitions; `outputSchema` is JSON text for the command's structured `data` payload, not the
+  output envelope;
 - a descriptor received over IPC, or one a host wants to post back, uses the same shape.
 
 Any draft-2020-12 validator can load the file; no Respect package is involved. For example:

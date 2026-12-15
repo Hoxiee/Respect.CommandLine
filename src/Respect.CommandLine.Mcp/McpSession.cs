@@ -21,8 +21,12 @@ internal sealed class McpSession
     private readonly Dictionary<string, TaskCompletionSource<JsonObject?>> _pendingClientRequests = new(StringComparer.Ordinal);
     private readonly object _pendingGate = new();
     private readonly object _clientRequestsGate = new();
+    private readonly object _notificationGate = new();
     private readonly List<Task> _tasks = [];
+    private readonly List<Task> _notificationTasks = [];
     private McpFrameWriter? _writer;
+    private CancellationTokenSource? _sessionCancellation;
+    private bool _closing;
     private long _serverRequestCounter;
     private bool _legacyElicitationSupported;
     private string _legacyVersion = McpVersions.LatestLegacy;
@@ -45,6 +49,9 @@ internal sealed class McpSession
         var exitCode = ExitCodes.Success;
         var gracefulEndOfInput = false;
         _writer = writer;
+        _sessionCancellation = loopCts;
+        _closing = false;
+        _host.CatalogChanged += OnCatalogChanged;
 
         try
         {
@@ -108,6 +115,13 @@ internal sealed class McpSession
         }
         finally
         {
+            _host.CatalogChanged -= OnCatalogChanged;
+
+            lock (_notificationGate)
+            {
+                _closing = true;
+            }
+
             if (!gracefulEndOfInput)
             {
                 loopCts.Cancel();
@@ -152,6 +166,26 @@ internal sealed class McpSession
                 // Every task handles its own failures; this is only awaiting their completion so
                 // no handler writes after the loop has returned.
             }
+
+            Task[] notifications;
+
+            lock (_notificationGate)
+            {
+                notifications = _notificationTasks.ToArray();
+                _notificationTasks.Clear();
+            }
+
+            try
+            {
+                await Task.WhenAll(notifications).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Notification writes are best effort; the protocol stream may already be closed.
+            }
+
+            _writer = null;
+            _sessionCancellation = null;
         }
 
     Done:
@@ -484,6 +518,39 @@ internal sealed class McpSession
         _tasks.Add(task);
     }
 
+    private void OnCatalogChanged(object? sender, CatalogChangedEventArgs e)
+    {
+        _ = sender;
+        _ = e;
+
+        var writer = _writer;
+        var tokenSource = _sessionCancellation;
+
+        if (writer is null || tokenSource is null || tokenSource.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var notification = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = "notifications/tools/list_changed",
+        };
+
+        var token = tokenSource.Token;
+
+        lock (_notificationGate)
+        {
+            if (_closing)
+            {
+                return;
+            }
+
+            _notificationTasks.RemoveAll(static item => item.IsCompleted);
+            _notificationTasks.Add(Task.Run(async () => await writer.TryWriteAsync(notification, token).ConfigureAwait(false)));
+        }
+    }
+
     private async ValueTask<JsonObject?> RequestClientAsync(
         string method,
         JsonObject parameters,
@@ -710,7 +777,7 @@ internal sealed class McpSession
         return new JsonObject
         {
             ["protocolVersion"] = negotiated,
-            ["capabilities"] = McpServerShapes.Capabilities(_options),
+            ["capabilities"] = McpServerShapes.Capabilities(_options, _host.SupportsCatalogChanges),
             ["serverInfo"] = McpServerShapes.ServerInfo(identity, context),
             ["instructions"] = identity.Instructions,
         };
@@ -723,7 +790,7 @@ internal sealed class McpSession
         var result = new JsonObject
         {
             ["supportedVersions"] = McpJson.StringArray([McpVersions.Modern]),
-            ["capabilities"] = McpServerShapes.Capabilities(_options),
+            ["capabilities"] = McpServerShapes.Capabilities(_options, _host.SupportsCatalogChanges),
             ["instructions"] = identity.Instructions,
         };
 
@@ -879,8 +946,30 @@ internal sealed class McpSession
             }
         }
 
+        McpProgressReporter? progress = null;
+
+        if (McpProgressReporter.TryGetProgressToken(parameters, out var progressToken)
+            && _writer is { } writer
+            && progressToken is not null)
+        {
+            progress = new McpProgressReporter(writer, progressToken, cancellationToken);
+        }
+
         var started = Stopwatch.GetTimestamp();
-        var execution = await _host.ExecuteAsync(plan.Arguments!, cancellationToken).ConfigureAwait(false);
+        CommandExecutionResult execution;
+
+        try
+        {
+            execution = await _host.ExecuteAsync(plan.Arguments!, progress, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (progress is not null)
+            {
+                await progress.CompleteAsync().ConfigureAwait(false);
+            }
+        }
+
         var duration = Stopwatch.GetElapsedTime(started);
         var completed = await AuditAsync(
             new McpAuditEvent

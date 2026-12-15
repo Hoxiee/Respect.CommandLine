@@ -14,3 +14,4 @@ RCLT006 | Respect.CommandLine.Typed | Error | Invalid value converter
 RCLT007 | Respect.CommandLine.Typed | Error | Invalid enum binding
 RCLT008 | Respect.CommandLine.Typed | Error | Generated member collision
 RCLT009 | Respect.CommandLine.Typed | Error | Invalid typed command attribute use
+RCLT010 | Respect.CommandLine.Typed | Error | Invalid typed command output type

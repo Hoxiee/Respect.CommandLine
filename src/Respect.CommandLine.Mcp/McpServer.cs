@@ -8,10 +8,15 @@ internal interface IMcpHost
 {
     ApplicationOptions Options { get; }
 
+    bool SupportsCatalogChanges { get; }
+
+    event EventHandler<CatalogChangedEventArgs>? CatalogChanged;
+
     ValueTask<CommandCatalog> GetCatalogAsync(CancellationToken cancellationToken);
 
     ValueTask<CommandExecutionResult> ExecuteAsync(
         IReadOnlyList<string> arguments,
+        IProgressReporter? progress,
         CancellationToken cancellationToken);
 }
 
@@ -26,13 +31,25 @@ internal sealed class ApplicationMcpHost : IMcpHost
 
     public ApplicationOptions Options => _application.Options;
 
+    public bool SupportsCatalogChanges => true;
+
+    public event EventHandler<CatalogChangedEventArgs>? CatalogChanged
+    {
+        add => _application.Registry.CatalogChanged += value;
+        remove => _application.Registry.CatalogChanged -= value;
+    }
+
     public ValueTask<CommandCatalog> GetCatalogAsync(CancellationToken cancellationToken)
         => _application.Registry.GetCatalogAsync(cancellationToken);
 
     public ValueTask<CommandExecutionResult> ExecuteAsync(
         IReadOnlyList<string> arguments,
+        IProgressReporter? progress,
         CancellationToken cancellationToken)
-        => _application.ExecuteAsync(arguments, cancellationToken);
+        => _application.ExecuteAsync(
+            arguments,
+            new CommandExecutionOptions { Progress = progress },
+            cancellationToken);
 }
 
 internal sealed class StaticMcpHost : IMcpHost
@@ -50,6 +67,14 @@ internal sealed class StaticMcpHost : IMcpHost
 
     public ApplicationOptions Options => Application.Options;
 
+    public bool SupportsCatalogChanges => false;
+
+    public event EventHandler<CatalogChangedEventArgs>? CatalogChanged
+    {
+        add { }
+        remove { }
+    }
+
     internal void Bind(StaticCommandLineApplication application)
     {
         ArgumentNullException.ThrowIfNull(application);
@@ -64,8 +89,12 @@ internal sealed class StaticMcpHost : IMcpHost
 
     public ValueTask<CommandExecutionResult> ExecuteAsync(
         IReadOnlyList<string> arguments,
+        IProgressReporter? progress,
         CancellationToken cancellationToken)
-        => Application.ExecuteAsync(arguments, cancellationToken);
+        => Application.ExecuteAsync(
+            arguments,
+            new CommandExecutionOptions { Progress = progress },
+            cancellationToken);
 
     private StaticCommandLineApplication Application
         => _application ?? throw new InvalidOperationException(
@@ -185,7 +214,7 @@ public sealed class McpServer
             ["server"] = McpServerShapes.ServerInfo(identity, context),
             ["protocolVersions"] = McpJson.StringArray([McpVersions.Modern]),
             ["legacyProtocolVersions"] = McpJson.StringArray(McpVersions.Legacy),
-            ["capabilities"] = McpServerShapes.Capabilities(_options),
+            ["capabilities"] = McpServerShapes.Capabilities(_options, _host.SupportsCatalogChanges),
             ["instructions"] = identity.Instructions,
             ["tools"] = tools,
             ["resources"] = _options.ExposeResources

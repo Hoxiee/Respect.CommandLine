@@ -11,7 +11,26 @@ Respect.CommandLine.CommandExecutionResult.IsSuccess.get -> bool
 Respect.CommandLine.CommandExecutionResult.Text.get -> string!
 Respect.CommandLine.CommandExecutionResult.Text.init -> void
 Respect.CommandLine.CommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.CommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.CommandExecutionOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.CommandExecutionOptions
+Respect.CommandLine.CommandExecutionOptions.<Clone>$() -> Respect.CommandLine.CommandExecutionOptions!
+Respect.CommandLine.CommandExecutionOptions.CommandExecutionOptions() -> void
+Respect.CommandLine.CommandExecutionOptions.Equals(Respect.CommandLine.CommandExecutionOptions? other) -> bool
+Respect.CommandLine.CommandExecutionOptions.Progress.get -> Respect.CommandLine.IProgressReporter?
+Respect.CommandLine.CommandExecutionOptions.Progress.init -> void
+Respect.CommandLine.RespectDiagnostics
+const Respect.CommandLine.RespectDiagnostics.SourceName = "Respect.CommandLine" -> string!
+static Respect.CommandLine.RespectDiagnostics.ActivitySource.get -> System.Diagnostics.ActivitySource!
+static Respect.CommandLine.RespectDiagnostics.CommandDuration.get -> System.Diagnostics.Metrics.Histogram<double>!
+static Respect.CommandLine.RespectDiagnostics.CommandExecutions.get -> System.Diagnostics.Metrics.Counter<long>!
+static Respect.CommandLine.RespectDiagnostics.Meter.get -> System.Diagnostics.Metrics.Meter!
 Respect.CommandLine.StaticCommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.StaticCommandLineApplication.ExecuteAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.CommandExecutionOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+override Respect.CommandLine.CommandExecutionOptions.Equals(object? obj) -> bool
+override Respect.CommandLine.CommandExecutionOptions.GetHashCode() -> int
+override Respect.CommandLine.CommandExecutionOptions.ToString() -> string!
+static Respect.CommandLine.CommandExecutionOptions.operator !=(Respect.CommandLine.CommandExecutionOptions? left, Respect.CommandLine.CommandExecutionOptions? right) -> bool
+static Respect.CommandLine.CommandExecutionOptions.operator ==(Respect.CommandLine.CommandExecutionOptions? left, Respect.CommandLine.CommandExecutionOptions? right) -> bool
 override Respect.CommandLine.CommandExecutionResult.Equals(object? obj) -> bool
 override Respect.CommandLine.CommandExecutionResult.GetHashCode() -> int
 override Respect.CommandLine.CommandExecutionResult.ToString() -> string!

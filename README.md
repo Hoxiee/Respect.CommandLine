@@ -190,10 +190,11 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Security | Secret-marked options/arguments plus `SecretRedactor` redact prose, diagnostics, JSON data, envelopes and completion contexts; confined completion file I/O resists symlink/FIFO/parent-swap races. |
 | Help | Deterministic text help in display-cell widths, optional colour, compact policies, metadata annotations/groups, and machine-readable `--help --json`. |
 | Diagnostics | Stable `RCL` codes, did-you-mean suggestions, remedies and structured next-command hints, one diagnostic per mistake, and the command's usage block on errors. |
-| Output | A versioned `--json` envelope (contract 2) with structured data and next-command hints, prose on standard error, and GNU exit codes. |
+| Output | A versioned `--json` envelope (contract 2) with structured data, per-command payload JSON Schemas, optional handler progress, and next-command hints, prose on standard error, and GNU exit codes. |
+| Observability | BCL-based `ActivitySource` spans and `Meter` metrics for command executions under `Respect.CommandLine`, compatible with OpenTelemetry listeners. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
-| Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, and an optional out-of-process transport. |
-| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, and redacted JSON Lines audit logging. |
+| Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, an optional out-of-process transport, and an in-process testing host with assertions. |
+| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input and per-command output schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, progress notifications, dynamic `tools/list_changed`, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, redacted JSON Lines audit logging, and `mcp serve` security flags. |
 | Deployment | .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
@@ -210,15 +211,17 @@ the ownership rules.
 | `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
 | `Respect.CommandLine.Process` | `dotnet add package Respect.CommandLine.Process` | Optional out-of-process command transport over stdio. |
 | `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping and completion provider registration. |
-| `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, `respect://` resources, structured results and diagnostics. |
+| `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, progress, dynamic tool lists, `respect://` resources, structured results and diagnostics, security policy/confirmation/audit, and runtime security flags. |
+| `Respect.CommandLine.Testing` | `dotnet add package Respect.CommandLine.Testing` | In-process `CommandTestHost` and framework-agnostic assertions over captured command results. |
 | `Respect.CommandLine.Abstractions` | `dotnet add package Respect.CommandLine.Abstractions` | Plugin and shared-contract projects that must not depend on the engine. Applications receive it transitively. |
 
-All six packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
+All seven packages target .NET 10, ship with their README and a `.snupkg` symbol package, and have
 no runtime dependencies outside the BCL. A normal CLI needs only `Respect.CommandLine`; add
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
 when commands run in a worker process, `Respect.CommandLine.Typed` for typed declarations whose
-descriptor/binder are generated at build time, or `Respect.CommandLine.Mcp` to expose the same
-command catalog to AI agents. There is no plugin loader or assembly discovery involved.
+descriptor/binder are generated at build time, `Respect.CommandLine.Mcp` to expose the same
+command catalog to AI agents, or `Respect.CommandLine.Testing` for in-process command tests. There
+is no plugin loader or assembly discovery involved.
 
 ## Runtime-extensible hosts
 
@@ -310,7 +313,9 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 | [Completion internals](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/completion-internals.md) | Shell-specific notes for script authors and maintainers. |
 | [Plugins](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/plugins.md) | The optional plugin contract, loading, unloading, and trust boundary. |
 | [Out-of-process commands](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/out-of-process.md) | Process workers, descriptor discovery, the stdio protocol, and limits. |
-| [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md) | MCP tool and resource generation, schema and annotation mapping, dual modern/legacy protocol support, and limits. |
+| [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md) | MCP tool and resource generation, schema and annotation mapping, progress, dynamic tool lists, security/confirmation/audit, dual modern/legacy protocol support, and limits. |
+| [Testing commands](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/testing.md) | The in-process test host, assertions, and captured execution options. |
+| [Observability](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/observability.md) | Activity spans, metrics, tags, and OpenTelemetry listener setup. |
 | [JSON Schema](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
 | [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) | Methodology, full tables, caveats, and reproduction commands. |

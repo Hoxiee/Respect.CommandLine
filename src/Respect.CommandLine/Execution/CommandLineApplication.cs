@@ -240,12 +240,37 @@ public sealed class CommandLineApplication
     /// programmatically, not typed on a command line.
     /// </para>
     /// </remarks>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ApiDesign",
+        "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
+        Justification = "The options overload takes a distinct host-services type and is additive.")]
     public ValueTask<CommandExecutionResult> ExecuteAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        return ExecuteCapturedAsync(arguments, cancellationToken);
+        return ExecuteCapturedAsync(arguments, progress: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs one command line with optional host services and returns its structured outcome.
+    /// </summary>
+    /// <param name="arguments">
+    /// The arguments, without the program name. They are treated as literal tokens: response files
+    /// are not expanded and no shell-style splitting is performed.
+    /// </param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The exit code, the redacted output envelope, and the human text produced.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        IReadOnlyList<string> arguments,
+        CommandExecutionOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(options);
+        return ExecuteCapturedAsync(arguments, options.Progress, cancellationToken);
     }
 
     /// <summary>
@@ -294,6 +319,7 @@ public sealed class CommandLineApplication
 
     private async ValueTask<CommandExecutionResult> ExecuteCapturedAsync(
         IReadOnlyList<string> arguments,
+        IProgressReporter? progress,
         CancellationToken cancellationToken)
     {
         var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
@@ -307,7 +333,7 @@ public sealed class CommandLineApplication
             standardOutput,
             standardError,
             redaction);
-        var slot = new OutputSlot { Redactor = redaction, Output = output };
+        var slot = new OutputSlot { Redactor = redaction, Output = output, Progress = progress };
 
         CancellationTokenSource? cancellation = null;
         var token = cancellationToken;
@@ -456,6 +482,46 @@ public sealed class CommandLineApplication
             }
 
             cancellation?.Dispose();
+        }
+    }
+
+    private static async ValueTask<CommandResult?> InvokeWithTelemetryAsync(
+        CommandDescriptor descriptor,
+        ImmutableArray<string> path,
+        ICommandInvoker invoker,
+        CommandContext context,
+        CancellationToken cancellationToken)
+    {
+        using var activity = RespectDiagnostics.StartCommand(descriptor, string.Join(' ', path));
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        var exitCode = ExitCodes.Failure;
+        Exception? exception = null;
+
+        try
+        {
+            var result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
+            exitCode = result?.ExitCode ?? ExitCodes.Failure;
+            return result;
+        }
+        catch (OperationCanceledException cancelled)
+        {
+            exitCode = ExitCodes.Cancelled;
+            exception = cancelled;
+            throw;
+        }
+        catch (Exception failure)
+        {
+            exception = failure;
+            throw;
+        }
+        finally
+        {
+            RespectDiagnostics.RecordCommand(
+                descriptor.Id,
+                activity,
+                exitCode,
+                System.Diagnostics.Stopwatch.GetElapsedTime(started),
+                exception);
         }
     }
 
@@ -861,6 +927,7 @@ public sealed class CommandLineApplication
             Output = output,
             Redaction = slot.Redactor,
             Services = Options.Services,
+            Progress = slot.Progress,
             RawArguments = rawArgumentsArray,
         };
 
@@ -868,7 +935,12 @@ public sealed class CommandLineApplication
 
         try
         {
-            result = await invoker.InvokeAsync(context, cancellationToken).ConfigureAwait(false);
+            result = await InvokeWithTelemetryAsync(
+                descriptor,
+                route.Path,
+                invoker,
+                context,
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -1769,6 +1841,8 @@ public sealed class CommandLineApplication
         public ConsoleOutput? Output { get; set; }
 
         public SecretRedactor Redactor { get; init; } = new();
+
+        public IProgressReporter? Progress { get; init; }
 
         public ImmutableArray<string> RoutePath { get; set; }
 

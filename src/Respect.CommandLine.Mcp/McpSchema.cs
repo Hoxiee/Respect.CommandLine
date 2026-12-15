@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -16,7 +17,35 @@ internal static class McpSchema
 {
     private static readonly JsonObject OutputSchema = BuildOutputSchema();
 
-    internal static JsonObject CreateOutputSchema() => (JsonObject)OutputSchema.DeepClone();
+    internal static JsonObject CreateOutputSchema(JsonObject? payloadSchema = null)
+    {
+        var schema = (JsonObject)OutputSchema.DeepClone();
+
+        if (payloadSchema is not null
+            && schema["properties"] is JsonObject properties)
+        {
+            properties["data"] = payloadSchema.DeepClone();
+        }
+
+        return schema;
+    }
+
+    internal static JsonObject? TryParsePayloadSchema(string? schemaJson)
+    {
+        if (string.IsNullOrWhiteSpace(schemaJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonNode.Parse(schemaJson) is JsonObject schema ? schema : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     private static JsonObject BuildOutputSchema()
     {

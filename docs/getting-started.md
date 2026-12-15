@@ -389,8 +389,46 @@ Attributes map to the same descriptor fields: `Requires`-style dependencies via 
 `[Completion]`/`[CompletionProvider]` hints, `[ValueConverter]` custom types, `Secret`,
 `Effects`, `Group`/`Order`, `PayloadType`, `ReadOnly`, recursive options, passthrough and
 `AllowUnmatchedTokens`. Enum tokens become `AllowedValues` with kebab-case defaults overridable by
-`[Value("…")]`; invalid combinations produce generator diagnostics `RCLT001`–`RCLT009`. See
+`[Value("…")]`; invalid combinations produce generator diagnostics `RCLT001`–`RCLT010`. See
 [`samples/Sample.Typed`](../samples/Sample.Typed/Program.cs) for a native-AOT-published example.
+
+### Describe the result payload
+
+A command can declare a JSON Schema for its structured `data` payload. Non-typed commands use
+`CommandBuilder.OutputSchema(string)` with JSON text, or `OutputSchema<T>(JsonTypeInfo<T>)` with
+source-generated metadata. Typed commands set `OutputType`:
+
+```csharp
+public sealed record GreetResult
+{
+    public string Message { get; init; } = string.Empty;
+    public int Times { get; init; }
+}
+
+[Command("acme.greet", "greet", OutputType = typeof(GreetResult))]
+public sealed partial class GreetArgs
+{
+    // ...
+}
+```
+
+The generator emits a schema for the public properties using camelCase names, honoring
+`[JsonPropertyName]` and `[JsonIgnore]`. The schema is stored as `CommandDescriptor.OutputSchema`
+and surfaced in MCP as the tool's `outputSchema.properties.data`; it does not change input parsing.
+The descriptor schema is documented in [Command descriptor schema](schema/README.md).
+
+### Report progress
+
+Handlers can report progress when their host supplies a reporter:
+
+```csharp
+context.Progress?.Report(1, 3, "compiling");
+```
+
+Ordinary CLI runs leave `context.Progress` null. Captured hosts can pass
+`new CommandExecutionOptions { Progress = reporter }` to `ExecuteAsync`; the MCP server creates one
+when a `tools/call` carries a `progressToken` and turns updates into `notifications/progress`. See
+[MCP server](mcp.md#progress-notifications).
 
 ## Run commands out of process
 

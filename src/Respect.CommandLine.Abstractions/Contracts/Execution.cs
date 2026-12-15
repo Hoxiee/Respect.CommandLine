@@ -223,6 +223,15 @@ public sealed class CommandContext
     /// </summary>
     public IServiceProvider? Services { get; init; }
 
+    /// <summary>
+    /// Gets the optional progress reporter supplied by the host for this invocation.
+    /// </summary>
+    /// <remarks>
+    /// Null for ordinary CLI runs that do not carry progress. Hosts such as the MCP server set
+    /// this when the caller supplied a progress token.
+    /// </remarks>
+    public IProgressReporter? Progress { get; init; }
+
     /// <summary>Gets the original arguments, before routing or parsing.</summary>
     public ImmutableArray<string> RawArguments
     {

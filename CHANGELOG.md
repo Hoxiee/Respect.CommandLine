@@ -22,6 +22,26 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   (`server/discover`, per-request `_meta`, `resultType`, caching fields) and legacy
   initialization-handshake revisions 2025-11-25, 2025-06-18, 2025-03-26, and 2024-11-05, with
   feature shapes gated per revision. See `docs/mcp.md`.
+- **Payload output schemas.** `CommandDescriptor.OutputSchema` stores a JSON Schema for a
+  command's structured `data` payload. `CommandBuilder.OutputSchema(string)` accepts JSON text,
+  `OutputSchema<T>(JsonTypeInfo<T>)` builds a trim-safe schema through source-generated metadata
+  (`JsonSchemaBuilder`), and typed commands can declare `[Command(OutputType = typeof(T))]` to emit
+  a schema at build time (camelCase, honoring `[JsonPropertyName]` and `[JsonIgnore]`). MCP embeds
+  the schema at `outputSchema.properties.data` for each tool.
+- **Progress and dynamic tool catalogs in MCP.** `IProgressReporter`/`CommandContext.Progress`
+  plus `CommandExecutionOptions.Progress` let handlers report progress; MCP maps
+  `tools/call` `progressToken` updates to `notifications/progress` notifications. Mutable
+  `CommandLineApplication` hosts advertise `tools.listChanged` and emit
+  `notifications/tools/list_changed` on registry changes. `mcp serve` gained `--read-only`,
+  `--allow`, `--deny`, `--confirm`, and `--audit FILE` runtime security flags.
+- **Built-in observability.** `RespectDiagnostics` exposes a `Respect.CommandLine`
+  `ActivitySource` (`respect.command` span with command id/path/status/exit code tags) and `Meter`
+  (`respect.command.executions` counter and `respect.command.duration` histogram), with no
+  listener cost when unused.
+- **Testing package (`Respect.CommandLine.Testing`).** `CommandTestHost` runs static or dynamic
+  applications in-process through captured execution; `CommandResultAssertions` provide
+  framework-agnostic `AssertSuccess`/`AssertFailure`/`AssertExitCode`/`AssertDiagnostic`/`AssertNoErrors`
+  checks and `CommandAssertionException`.
 - **MCP security layer.** `McpSecurityOptions` adds allowlist/denylist tool patterns, read-only
   mode, destructive confirmation with host handlers or MCP client elicitation (legacy `elicitation/create`
   and modern 2026-07-28 `InputRequiredResult` with signed single-use `requestState`), fail-closed

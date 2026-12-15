@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Testing</RootNamespace>
+    <PackageId>Respect.CommandLine.Testing</PackageId>
+    <Description>In-process test host and assertions for Respect.CommandLine. Runs captured commands without writers and asserts on exit codes, envelopes, and diagnostics.</Description>
+    <PackageTags>cli;command-line;dotnet;testing;unit-testing;assertions</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Respect.CommandLine.Testing.Tests" />
+  </ItemGroup>
+
+</Project>

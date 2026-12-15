@@ -110,10 +110,29 @@ public sealed class StaticCommandLineApplication
     /// <param name="cancellationToken">Cancels the run.</param>
     /// <returns>The exit code, the redacted output envelope, and the human text produced.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "ApiDesign",
+        "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
+        Justification = "The options overload takes a distinct host-services type and is additive.")]
     public ValueTask<CommandExecutionResult> ExecuteAsync(
         IReadOnlyList<string> arguments,
         CancellationToken cancellationToken = default)
         => _application.ExecuteAsync(arguments, cancellationToken);
+
+    /// <summary>Runs one command line with optional host services and returns its structured outcome.</summary>
+    /// <param name="arguments">
+    /// The arguments, without the program name. They are treated as literal tokens: response files
+    /// are not expanded and no shell-style splitting is performed.
+    /// </param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>The exit code, the redacted output envelope, and the human text produced.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        IReadOnlyList<string> arguments,
+        CommandExecutionOptions options,
+        CancellationToken cancellationToken)
+        => _application.ExecuteAsync(arguments, options, cancellationToken);
 
     /// <summary>Splits one command-line string and runs it against the sealed command tree.</summary>
     /// <param name="commandLine">The line to split and run, without the program name.</param>

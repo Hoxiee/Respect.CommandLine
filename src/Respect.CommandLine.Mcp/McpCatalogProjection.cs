@@ -46,6 +46,8 @@ internal sealed class McpTool
 
     internal required bool ReadOnly { get; init; }
 
+    internal JsonObject? OutputSchema { get; init; }
+
     internal bool Destructive
         => !ReadOnly && (Effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) != 0;
 
@@ -358,6 +360,7 @@ internal sealed class McpCatalogProjection
             Parameters = parameters.ToImmutable(),
             Effects = effects,
             ReadOnly = readOnly,
+            OutputSchema = McpSchema.TryParsePayloadSchema(descriptor.OutputSchema),
         };
 
         usedNames.Add(name);

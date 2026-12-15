@@ -1,7 +1,21 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Respect.CommandLine.Typed;
 
 namespace Respect.CommandLine.Typed.Tests;
+
+public sealed record KitchenResult
+{
+    public required string Name { get; init; }
+
+    [JsonPropertyName("total_count")]
+    public int Count { get; init; }
+
+    public List<string> Tags { get; init; } = [];
+
+    [JsonIgnore]
+    public string Ignored { get; init; } = string.Empty;
+}
 
 [Command(
     "tests.kitchen",
@@ -13,6 +27,7 @@ namespace Respect.CommandLine.Typed.Tests;
     Group = "tools",
     Order = 3,
     PayloadType = "tests.payload",
+    OutputType = typeof(KitchenResult),
     ReadOnly = true,
     Effects = CommandEffect.FileRead | CommandEffect.Network,
     AllowUnmatchedTokens = true,

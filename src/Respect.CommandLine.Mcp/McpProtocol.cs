@@ -212,6 +212,10 @@ internal sealed class McpFrameWriter(Stream stream) : IDisposable
         {
             return false;
         }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
 
         try
         {

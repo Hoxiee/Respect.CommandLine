@@ -5,8 +5,7 @@ namespace Respect.CommandLine;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Returned by <see cref="CommandLineApplication.ExecuteAsync"/> and
-/// <see cref="StaticCommandLineApplication.ExecuteAsync"/>, where a host wants to inspect what a
+/// Returned by the captured <c>ExecuteAsync</c> APIs, where a host wants to inspect what a
 /// command produced without providing writers or parsing the JSON envelope out of a stream.
 /// </para>
 /// <para>
@@ -30,4 +29,13 @@ public sealed record CommandExecutionResult
 
     /// <summary>Gets a value indicating whether the run succeeded.</summary>
     public bool IsSuccess => ExitCode == ExitCodes.Success;
+}
+
+/// <summary>
+/// Optional host services for a captured command run.
+/// </summary>
+public sealed record CommandExecutionOptions
+{
+    /// <summary>Gets an optional progress reporter passed to <see cref="CommandContext.Progress"/>.</summary>
+    public IProgressReporter? Progress { get; init; }
 }

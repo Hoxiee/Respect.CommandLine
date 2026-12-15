@@ -63,6 +63,14 @@ public sealed class CommandAttribute : Attribute
     /// <summary>Gets or sets the machine payload type name returned by the command.</summary>
     public string? PayloadType { get; set; }
 
+    /// <summary>
+    /// Gets or sets the CLR type whose public properties describe the command's structured
+    /// <c>data</c> payload. The generator emits a JSON Schema for it as the descriptor's
+    /// <c>OutputSchema</c>, using camelCase names and honoring <c>[JsonPropertyName]</c> and
+    /// <c>[JsonIgnore]</c>.
+    /// </summary>
+    public Type? OutputType { get; set; }
+
     /// <summary>Gets or sets a value indicating whether the command only reads state.</summary>
     public bool ReadOnly { get; set; }
 

@@ -325,6 +325,37 @@ internal static partial class CommandModelBuilder
         model.ReadOnly = GetNamedBool(attribute, "ReadOnly", false);
         model.Effects = GetNamedInt(attribute, "Effects", 0);
 
+        var outputTypeArgument = attribute.NamedArguments.FirstOrDefault(
+            static pair => string.Equals(pair.Key, "OutputType", StringComparison.Ordinal));
+
+        if (outputTypeArgument.Key is not null)
+        {
+            if (outputTypeArgument.Value.Kind == TypedConstantKind.Type
+                && outputTypeArgument.Value.Value is ITypeSymbol outputType)
+            {
+                model.OutputSchema = OutputSchemaEmitter.Build(outputType, out var outputError);
+
+                if (model.OutputSchema is null)
+                {
+                    AddDiagnostic(
+                        model,
+                        GeneratorDiagnostics.InvalidOutputType,
+                        targetLocation,
+                        outputError ?? "the output type could not be converted to a JSON Schema");
+                    return false;
+                }
+            }
+            else if (outputTypeArgument.Value.Value is not null)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.InvalidOutputType,
+                    targetLocation,
+                    "OutputType must be a non-void type");
+                return false;
+            }
+        }
+
         if (model.Hidden && model.Deprecated is not null)
         {
             AddDiagnostic(

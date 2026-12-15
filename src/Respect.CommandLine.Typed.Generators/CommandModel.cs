@@ -239,6 +239,8 @@ internal sealed class CommandModel
 
     public string? PayloadType;
 
+    public string? OutputSchema;
+
     public bool AllowUnmatchedTokens;
 
     public bool Hidden;

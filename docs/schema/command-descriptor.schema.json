@@ -95,6 +95,10 @@
           "type": "string",
           "description": "Stable machine payload schema name returned by this command, when it has one."
         },
+        "outputSchema": {
+          "type": "string",
+          "description": "JSON Schema, as JSON text, describing the command's structured data payload. Null or absent means the payload schema is open."
+        },
         "execution": {
           "type": "string",
           "enum": [

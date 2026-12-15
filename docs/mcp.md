@@ -156,10 +156,37 @@ with `isError: true`; the envelope carries the stable diagnostic codes, suggesti
 sees the message and can correct them. JSON-RPC protocol errors are reserved for malformed
 requests, unknown tools, and unsupported protocol versions.
 
-Every tool advertises the same `outputSchema`: the Respect envelope. `data` is open because a
-command's payload is its own contract. Read [Machine-readable output](json-output.md) for the
+Every tool advertises an `outputSchema` for the Respect envelope. Its `data` member is
+command-specific: when the command descriptor declares `OutputSchema` — set with
+`CommandBuilder.OutputSchema(...)`, `CommandBuilder.OutputSchema<T>(JsonTypeInfo<T>)`, or
+`[Command(OutputType = typeof(T))]` on a typed command — that payload schema is embedded at
+`properties.data`; otherwise `data` stays open (`{}`). The generic envelope schema is also exposed
+as the `respect://schema/output` resource. Read [Machine-readable output](json-output.md) for the
 envelope keys, and use `context.Output.AddData` / `CommandResult.Data` in handlers exactly as for
 `--json`.
+
+### Progress notifications
+
+When a `tools/call` request carries `params._meta.progressToken`, the engine passes a progress
+reporter to the handler through `CommandContext.Progress`. Calls to
+`context.Progress?.Report(progress, total, message)` are written as MCP
+`notifications/progress` frames with the same token before the final tool response:
+
+```csharp
+context.Progress?.Report(1, 3, "compiling");
+```
+
+`progress` and `total` are finite numbers; `total` and `message` are optional. Without a token the
+reporter is not created and no notification is sent. Ordinary CLI runs leave `Progress` null, so
+handlers treat progress as optional and never depend on it for correctness.
+
+### Dynamic catalogs
+
+For a mutable `CommandLineApplication`, the server advertises `capabilities.tools.listChanged:
+true` and emits `notifications/tools/list_changed` when the registry raises `CatalogChanged`
+(registration, removal, provider invalidation). Clients should then call `tools/list` again; the
+next request also reads a fresh catalog snapshot. `StaticCommandLineApplication` has no mutable
+catalog, so it omits `listChanged` and never sends the notification.
 
 Shape checks happen before invocation and use CLI diagnostic codes:
 
@@ -288,6 +315,24 @@ the resource contents. If the sink fails only when recording the completed tool 
 handler ran, the result is returned with an `RCL4005` warning diagnostic because the side effect
 cannot be undone.
 
+### Runtime flags for `mcp serve`
+
+`mcp serve` accepts policy flags so the server operator can tighten security without changing host
+code:
+
+| Flag | Effect |
+|---|---|
+| `--read-only` | Enables `ReadOnlyMode`; it cannot disable a read-only policy already configured in code. |
+| `--allow PATTERN` | Repeats for multiple patterns. An explicit flag replaces the configured `AllowedTools` list. |
+| `--deny PATTERN` | Repeats; patterns are appended to the configured `DeniedTools` list. Deny always wins. |
+| `--confirm MODE` | `none`, `destructive`, or `all`; overrides the configured confirmation policy. |
+| `--audit FILE` | Opens a `McpJsonLinesAuditSink` in append mode and writes to it alongside any configured `AuditSink`. |
+
+The `--audit` file is opened before the server starts and disposed when it stops. All flags are
+ordinary options of the built-in command, so `mcp serve --help` documents them and standard
+diagnostics apply to malformed values. They are process operator controls, not model-controlled
+tool arguments.
+
 ## Resources
 
 When `McpOptions.ExposeResources` is `true` (the default), the server advertises `resources` and
@@ -297,7 +342,7 @@ exposes:
 |---|---|
 | `respect://commands` | `application/json`: `{ "contractVersion": 1, "server": "acme", "commands": [{ "id", "path", "sourceId", "descriptor" }] }` for every exposed tool. Descriptors use the same wire shape as `--help --json`; secret defaults are masked. |
 | `respect://commands/{id}` | `application/json`: one command descriptor by stable id, with its `path`, `sourceId`, and inherited recursive options; also masks secret defaults. |
-| `respect://schema/output` | `application/schema+json`: the JSON Schema returned in every tool's `outputSchema`. |
+| `respect://schema/output` | `application/schema+json`: the generic Respect envelope schema; individual tools add their command-specific `data` schema when declared. |
 
 `resources/templates/list` advertises `respect://commands/{id}` as a resource template. Unknown
 URIs use `-32602` on the modern protocol and `-32002` on legacy revisions, matching each
@@ -346,14 +391,16 @@ answers legacy-style requests that omit `initialize` using the latest legacy rev
 matching server request id. Clients that do not declare elicitation fall back to the host
 confirmation handler or fail closed.
 
-### Dispatch, concurrency, and cancellation
+### Dispatch, concurrency, cancellation, and notifications
 
 `tools/call` requests run concurrently, so a slow command cannot block another call or a
 cancellation notification. `notifications/cancelled` cancels the matching request token; the
-engine unwinds the handler and the server sends no response for that id. Closing input is a
-graceful shutdown: requests already received are allowed to finish and write their responses, then
-`RunAsync` returns. Cancelling the token passed to `RunAsync` cancels in-flight requests and returns
-`130`. `mcp serve` exits with the server's exit code.
+engine unwinds the handler and the server sends no response for that id. Handler progress becomes
+`notifications/progress` when the request carried a `progressToken`. A mutable catalog raises
+`notifications/tools/list_changed` on registry changes. Closing input is a graceful shutdown:
+requests already received are allowed to finish and write their responses, then `RunAsync` returns.
+Cancelling the token passed to `RunAsync` cancels in-flight requests and returns `130`.
+`mcp serve` exits with the server's exit code.
 
 Malformed JSON, invalid JSON-RPC objects, unknown methods, and unsupported protocol versions return
 standard JSON-RPC errors and do not end the session. A broken output stream ends with exit `1`.
@@ -374,9 +421,9 @@ handlers already write there.
   validators together.
 - Elicitation supports form mode with the boolean confirmation field; URL-mode elicitation,
   sampling, and arbitrary form schemas are not implemented.
-- `mcp serve` does not create an audit sink itself; configure `McpSecurityOptions.AuditSink` (for
-  example `McpJsonLinesAuditSink.OpenFile`) in the host. Do not point the audit sink at standard
-  output, which is the protocol channel.
+- `mcp serve --audit` covers the built-in JSON Lines sink; custom sinks and confirmation handlers
+  are configured in host code. Do not point an audit sink at standard output, which is the
+  protocol channel.
 
 ## Options
 

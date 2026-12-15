@@ -24,7 +24,21 @@ namespace Sample.Typed
         JsonLines,
     }
 
-    [Command("sample.greet", "greet", Summary = "Greet someone.", AllowUnmatchedTokens = true)]
+    public sealed record GreetResult
+    {
+        public required string Message { get; init; }
+
+        public int Times { get; init; }
+
+        public string Style { get; init; } = string.Empty;
+    }
+
+    [Command(
+        "sample.greet",
+        "greet",
+        Summary = "Greet someone.",
+        AllowUnmatchedTokens = true,
+        OutputType = typeof(GreetResult))]
     [Example("typed greet Ada --times 2")]
     public sealed partial class GreetArgs
     {

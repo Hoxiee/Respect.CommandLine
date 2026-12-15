@@ -33,14 +33,15 @@ internal static class McpTestWire
         int id,
         string method,
         string? parametersJson = null,
-        string? clientCapabilitiesJson = null)
+        string? clientCapabilitiesJson = null,
+        string? extraMetaJson = null)
     {
         var parameters = parametersJson is null
             ? new JsonObject()
             : JsonNode.Parse(parametersJson)!.AsObject();
 
-        parameters["_meta"] = clientCapabilitiesJson is null
-            ? JsonNode.Parse(ModernMetaJson)
+        var meta = clientCapabilitiesJson is null
+            ? JsonNode.Parse(ModernMetaJson)!.AsObject()
             : new JsonObject
             {
                 ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
@@ -52,6 +53,15 @@ internal static class McpTestWire
                 },
             };
 
+        if (extraMetaJson is not null)
+        {
+            foreach (var pair in JsonNode.Parse(extraMetaJson)!.AsObject())
+            {
+                meta[pair.Key] = pair.Value?.DeepClone();
+            }
+        }
+
+        parameters["_meta"] = meta;
         return Request(id, method, parameters.ToJsonString());
     }
 

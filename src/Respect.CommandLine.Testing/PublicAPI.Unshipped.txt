@@ -1,0 +1,17 @@
+#nullable enable
+Respect.CommandLine.Testing.CommandAssertionException
+Respect.CommandLine.Testing.CommandAssertionException.CommandAssertionException(string! message, Respect.CommandLine.CommandExecutionResult! result) -> void
+Respect.CommandLine.Testing.CommandAssertionException.Result.get -> Respect.CommandLine.CommandExecutionResult!
+Respect.CommandLine.Testing.CommandResultAssertions
+Respect.CommandLine.Testing.CommandTestHost
+Respect.CommandLine.Testing.CommandTestHost.CommandTestHost(Respect.CommandLine.CommandLineApplication! application) -> void
+Respect.CommandLine.Testing.CommandTestHost.CommandTestHost(Respect.CommandLine.StaticCommandLineApplication! application) -> void
+Respect.CommandLine.Testing.CommandTestHost.Options.get -> Respect.CommandLine.ApplicationOptions!
+Respect.CommandLine.Testing.CommandTestHost.RunAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.Testing.CommandTestHost.RunAsync(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.CommandExecutionOptions! options, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+Respect.CommandLine.Testing.CommandTestHost.RunAsync(params string![]! arguments) -> System.Threading.Tasks.ValueTask<Respect.CommandLine.CommandExecutionResult!>
+static Respect.CommandLine.Testing.CommandResultAssertions.AssertDiagnostic(this Respect.CommandLine.CommandExecutionResult! result, string! code) -> Respect.CommandLine.CommandExecutionResult!
+static Respect.CommandLine.Testing.CommandResultAssertions.AssertExitCode(this Respect.CommandLine.CommandExecutionResult! result, int exitCode) -> Respect.CommandLine.CommandExecutionResult!
+static Respect.CommandLine.Testing.CommandResultAssertions.AssertFailure(this Respect.CommandLine.CommandExecutionResult! result) -> Respect.CommandLine.CommandExecutionResult!
+static Respect.CommandLine.Testing.CommandResultAssertions.AssertNoErrors(this Respect.CommandLine.CommandExecutionResult! result) -> Respect.CommandLine.CommandExecutionResult!
+static Respect.CommandLine.Testing.CommandResultAssertions.AssertSuccess(this Respect.CommandLine.CommandExecutionResult! result) -> Respect.CommandLine.CommandExecutionResult!

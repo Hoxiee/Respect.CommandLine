@@ -33,7 +33,9 @@ public static class McpCommands
                 "responses to standard output. Every visible leaf command in the catalog is exposed " +
                 "as a tool, and the command model is exposed as resources. Supported protocol " +
                 "revisions are 2026-07-28 (stateless) and the initialization-handshake revisions " +
-                "through 2025-11-25.",
+                "through 2025-11-25. Security can be tightened per process with --read-only, " +
+                "--allow, --deny, --confirm, and --audit.",
+            Options = [.. McpCommandSecurity.CreateOptions()],
         };
 
         var describe = new CommandDescriptor
@@ -74,13 +76,22 @@ internal sealed class McpServeHandler(IMcpHost host, McpOptions options) : IComm
             consoleOutput.SuppressEnvelope();
         }
 
-        var server = new McpServer(host, options);
-        var exitCode = await server.RunAsync(
-            Console.OpenStandardInput(),
-            Console.OpenStandardOutput(),
-            cancellationToken).ConfigureAwait(false);
+        var resolution = McpCommandSecurity.Apply(options, context.Values);
 
-        return CommandResult.FromExitCode(exitCode);
+        try
+        {
+            var server = new McpServer(host, resolution.Options);
+            var exitCode = await server.RunAsync(
+                Console.OpenStandardInput(),
+                Console.OpenStandardOutput(),
+                cancellationToken).ConfigureAwait(false);
+
+            return CommandResult.FromExitCode(exitCode);
+        }
+        finally
+        {
+            resolution.OwnedResource?.Dispose();
+        }
     }
 }
 

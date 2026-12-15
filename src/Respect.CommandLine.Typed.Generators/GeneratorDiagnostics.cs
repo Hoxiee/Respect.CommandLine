@@ -51,6 +51,11 @@ internal static class GeneratorDiagnostics
         "Invalid typed command attribute use",
         "Typed command attribute use is invalid: {0}");
 
+    public static readonly DiagnosticDescriptor InvalidOutputType = Create(
+        "RCLT010",
+        "Invalid typed command output type",
+        "Typed command output type is invalid: {0}");
+
     private static DiagnosticDescriptor Create(string id, string title, string message)
         => new(id, title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 }
