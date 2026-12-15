@@ -722,6 +722,60 @@ public sealed class DescriptorValidatorTests
         Assert.Empty(result.Diagnostics);
     }
 
+    [Fact]
+    public void NullOptionBeforeAValidOptionIsReportedWithoutThrowing()
+    {
+        var result = DescriptorValidator.Validate(new CommandDescriptor
+        {
+            Id = new CommandId("acme.broken"),
+            Name = "broken",
+            Options = [null!, new OptionDescriptor { Name = "ok" }],
+        });
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics,
+            diagnostic => diagnostic.Message.Contains("null option", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CompletionFilePatternWithShellQualifierSyntaxIsRejected()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(new OptionDescriptor
+        {
+            Name = "output",
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.Path,
+            Completion = new CompletionHint
+            {
+                Kind = CompletionKind.File,
+                FilePattern = "*.cs(e:touch pwned)",
+            },
+        }));
+
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Diagnostics,
+            diagnostic => diagnostic.Message.Contains("file pattern", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void NormalCompletionFilePatternIsAccepted()
+    {
+        var result = DescriptorValidator.Validate(WithOptions(new OptionDescriptor
+        {
+            Name = "output",
+            Arity = Arity.ExactlyOne,
+            ValueType = ValueTypeRef.Path,
+            Completion = new CompletionHint
+            {
+                Kind = CompletionKind.File,
+                FilePattern = "*.cs",
+            },
+        }));
+
+        Assert.True(result.IsValid);
+        Assert.Empty(result.Diagnostics);
+    }
+
     private static CommandDescriptor Command(string name)
         => new() { Id = new CommandId("acme.build"), Name = name };
 

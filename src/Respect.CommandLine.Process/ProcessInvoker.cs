@@ -89,9 +89,7 @@ public sealed class ProcessInvoker : ICommandInvoker
             return Cancelled(context);
         }
 
-        using var timeoutSource = Timeout is { } declaredTimeout && declaredTimeout > TimeSpan.Zero
-            ? new CancellationTokenSource(declaredTimeout)
-            : null;
+        using var timeoutSource = CreateTimeoutSource(Timeout);
         using var linkedSource = timeoutSource is null
             ? null
             : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
@@ -385,27 +383,140 @@ public sealed class ProcessInvoker : ICommandInvoker
     }
 
     private const int MaxDiagnosticFieldLength = 64 * 1024;
+    private const int MaxDescriptorDepth = 32;
+    private static readonly TimeSpan MaximumTimeout = TimeSpan.FromMilliseconds(int.MaxValue);
+
+    internal static CancellationTokenSource? CreateTimeoutSource(TimeSpan? timeout)
+    {
+        if (timeout is not { } declared || declared <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        if (declared > MaximumTimeout)
+        {
+            declared = MaximumTimeout;
+        }
+
+        return new CancellationTokenSource(declared);
+    }
 
     private static string LimitMessage(string message)
-        => message.Length <= MaxDiagnosticFieldLength
-            ? message
-            : message[..MaxDiagnosticFieldLength] + "...";
+        => ProcessProtocol.Limit(message, MaxDiagnosticFieldLength);
+
+    internal static void ValidateDescriptorTree(CommandDescriptor command, string target)
+    {
+        var pending = new Stack<(CommandDescriptor Descriptor, int Depth)>();
+        pending.Push((command, 1));
+
+        while (pending.Count > 0)
+        {
+            var (descriptor, depth) = pending.Pop();
+
+            if (depth > MaxDescriptorDepth)
+            {
+                throw new ProcessProtocolException(
+                    $"Worker '{target}' described a command tree deeper than {MaxDescriptorDepth}.");
+            }
+
+            foreach (var option in descriptor.Options)
+            {
+                if (option is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' described a command with a null option.");
+                }
+            }
+
+            foreach (var argument in descriptor.Arguments)
+            {
+                if (argument is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' described a command with a null argument.");
+                }
+            }
+
+            foreach (var child in descriptor.Subcommands)
+            {
+                if (child is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' described a command with a null subcommand.");
+                }
+
+                pending.Push((child, depth + 1));
+            }
+        }
+    }
 
     private Diagnostic ValidDiagnostic(Diagnostic? diagnostic)
+        => ValidateDiagnostic(diagnostic, Target);
+
+    internal static Diagnostic ValidateDiagnostic(Diagnostic? diagnostic, string target)
     {
         if (diagnostic is null)
         {
             throw new ProcessProtocolException(
-                $"Worker '{Target}' sent a diagnostic frame without a diagnostic.");
+                $"Worker '{target}' sent a diagnostic frame without a diagnostic.");
         }
 
         if (string.IsNullOrWhiteSpace(diagnostic.Code) || diagnostic.Message is null)
         {
             throw new ProcessProtocolException(
-                $"Worker '{Target}' sent a diagnostic without a code or message.");
+                $"Worker '{target}' sent a diagnostic without a code or message.");
         }
 
-        return diagnostic;
+        if (!Enum.IsDefined(diagnostic.Severity))
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{target}' sent a diagnostic with an unknown severity.");
+        }
+
+        if (!diagnostic.Suggestions.IsDefault)
+        {
+            foreach (var suggestion in diagnostic.Suggestions)
+            {
+                if (suggestion is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' sent a diagnostic with a null suggestion.");
+                }
+            }
+        }
+
+        return diagnostic with
+        {
+            NextCommand = diagnostic.NextCommand is null
+                ? null
+                : ValidateNextCommand(diagnostic.NextCommand, target),
+        };
+    }
+
+    private NextCommand ValidNextCommand(NextCommand? command)
+        => ValidateNextCommand(command, Target);
+
+    private static NextCommand ValidateNextCommand(NextCommand? command, string target)
+    {
+        if (command is null || string.IsNullOrWhiteSpace(command.Command))
+        {
+            throw new ProcessProtocolException(
+                $"Worker '{target}' sent a next-command hint without a command path.");
+        }
+
+        if (!command.Arguments.IsDefault)
+        {
+            foreach (var argument in command.Arguments)
+            {
+                if (argument is null)
+                {
+                    throw new ProcessProtocolException(
+                        $"Worker '{target}' sent a next-command hint with a null argument.");
+                }
+            }
+        }
+
+        return command;
     }
 
     private Diagnostic[] ValidDiagnostics(Diagnostic[]? diagnostics)
@@ -436,22 +547,7 @@ public sealed class ProcessInvoker : ICommandInvoker
 
         foreach (var command in commands)
         {
-            if (command is null || string.IsNullOrWhiteSpace(command.Command))
-            {
-                throw new ProcessProtocolException(
-                    $"Worker '{Target}' sent a next-command hint without a command path.");
-            }
-
-            foreach (var argument in command.Arguments)
-            {
-                if (argument is null)
-                {
-                    throw new ProcessProtocolException(
-                        $"Worker '{Target}' sent a next-command hint with a null argument.");
-                }
-            }
-
-            validated.Add(command);
+            validated.Add(ValidNextCommand(command));
         }
 
         return validated.ToImmutable();
@@ -535,6 +631,8 @@ public sealed class ProcessInvoker : ICommandInvoker
                     {
                         throw new ProcessProtocolException($"Worker '{target}' described a null command.");
                     }
+
+                    ValidateDescriptorTree(command, target);
                 }
 
                 return commands;

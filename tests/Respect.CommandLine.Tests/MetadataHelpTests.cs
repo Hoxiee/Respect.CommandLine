@@ -59,6 +59,111 @@ public sealed class MetadataHelpTests
     }
 
     [Fact]
+    public async Task JsonHelpMasksSecretDefaultsInChildAndShadowedCommands()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(
+        [
+            CommandBuilder.Create("acme.parent", "parent")
+                .Subcommand("acme.parent.child", "child", child => child
+                    .Option("token", option => option
+                        .Takes(ValueTypeRef.String)
+                        .Secret()
+                        .Default("child-secret")))
+                .ToContribution("acme"),
+            CommandBuilder.Create("acme.dup", "dup")
+                .Option("token", option => option
+                    .Takes(ValueTypeRef.String)
+                    .Secret()
+                    .Default("winner-secret"))
+                .ToContribution("one"),
+            CommandBuilder.Create("acme.dup.two", "dup")
+                .Option("token", option => option
+                    .Takes(ValueTypeRef.String)
+                    .Secret()
+                    .Default("shadow-secret"))
+                .ToContribution("two"),
+        ]);
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+        });
+
+        var rootExit = await app.RunAsync(["--help", "--json"], TestContext.Current.CancellationToken);
+        Assert.Equal(0, rootExit);
+        var rootJson = stdout.ToString();
+        Assert.DoesNotContain("child-secret", rootJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("winner-secret", rootJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("shadow-secret", rootJson, StringComparison.Ordinal);
+        var rootData = JsonNode.Parse(rootJson)!.AsObject()["data"]!.AsObject();
+        var parent = rootData["command"]!["subcommands"]!.AsArray()
+            .Select(node => node!.AsObject())
+            .Single(command => (string?)command["name"] == "parent");
+        var child = parent["subcommands"]!.AsArray()
+            .Select(node => node!.AsObject())
+            .Single(command => (string?)command["name"] == "child");
+        Assert.Equal("[REDACTED]", (string?)child["options"]![0]!["defaultValue"]);
+        Assert.Contains(rootData["shadowed"]!.AsArray(),
+            item => (string?)item?["command"]?["options"]?[0]?["defaultValue"] == "[REDACTED]");
+
+        stdout.GetStringBuilder().Clear();
+        var childExit = await app.RunAsync(["parent", "--help", "--json"], TestContext.Current.CancellationToken);
+        Assert.Equal(0, childExit);
+        Assert.DoesNotContain("child-secret", stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MountedContributionsPastTheDepthLimitAreDroppedAndHelpStillSerializes()
+    {
+        var registry = new CommandRegistry();
+
+        for (var index = 0; index <= 34; index++)
+        {
+            var path = new string[index];
+            for (var segment = 0; segment < index; segment++)
+            {
+                path[segment] = "c" + segment.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            registry.Register(new CommandContribution
+            {
+                SourceId = "deep",
+                Descriptor = CommandBuilder.Create(
+                    "deep.c" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    "c" + index.ToString(System.Globalization.CultureInfo.InvariantCulture)).Build(),
+                ParentPath = System.Collections.Immutable.ImmutableArray.Create(path),
+            });
+        }
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+        });
+
+        var exit = await app.RunAsync(["--help", "--json"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, exit);
+        Assert.Equal(string.Empty, stderr.ToString());
+        var envelope = JsonNode.Parse(
+            stdout.ToString().Trim(),
+            documentOptions: new System.Text.Json.JsonDocumentOptions { MaxDepth = 256 })!.AsObject();
+        Assert.Contains(envelope["diagnostics"]!.AsArray(),
+            diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.InvalidDescriptor
+                && ((string?)diagnostic["message"])!.Contains("more than 32 deep", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task JsonHelpCarriesNewMetadataFields()
     {
         var registry = new CommandRegistry();

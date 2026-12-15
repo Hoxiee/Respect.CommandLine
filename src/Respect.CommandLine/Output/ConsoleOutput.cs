@@ -125,13 +125,31 @@ public sealed class ConsoleOutput : IOutput
     }
 
     /// <summary>Gets every diagnostic reported so far, in order.</summary>
+    /// <remarks>Values are re-redacted against the secrets known at read time.</remarks>
     public ImmutableArray<Diagnostic> Diagnostics
     {
         get
         {
             lock (_gate)
             {
-                return _diagnostics?.ToImmutable() ?? [];
+                if (_diagnostics is null)
+                {
+                    return [];
+                }
+
+                if (!_redactor.HasSecrets)
+                {
+                    return _diagnostics.ToImmutable();
+                }
+
+                var builder = ImmutableArray.CreateBuilder<Diagnostic>(_diagnostics.Count);
+
+                foreach (var diagnostic in _diagnostics)
+                {
+                    builder.Add(_redactor.RedactDiagnostic(diagnostic));
+                }
+
+                return builder.ToImmutable();
             }
         }
     }

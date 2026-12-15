@@ -89,7 +89,7 @@ public static class AcmeHost
         var application = new CommandLineApplication(registry, new ApplicationOptions
         {
             Name = "acme",
-            Version = "0.2.0",
+            Version = "1.0.0",
             Summary = "A sample host for Respect.CommandLine.",
             StandardOutput = standardOutput,
             StandardError = standardError,

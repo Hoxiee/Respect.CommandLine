@@ -152,6 +152,15 @@ public sealed class TypedCommandTests
         Assert.NotNull(invalidDiagnostic);
         Assert.Equal(DiagnosticCodes.InvalidValue, invalidDiagnostic!.Code);
         Assert.Equal("mode", invalidDiagnostic.Target);
+
+        var nullableEnum = new FakeParsedValues().Single("optional-mode", null);
+        Assert.True(EnumArgs.TryBind(nullableEnum, out var nullBound, out _));
+        Assert.Null(nullBound!.OptionalMode);
+
+        var nonNullableEnum = new FakeParsedValues().Single("mode", null);
+        Assert.False(EnumArgs.TryBind(nonNullableEnum, out _, out var enumNullDiagnostic));
+        Assert.Equal(DiagnosticCodes.InvalidValue, enumNullDiagnostic?.Code);
+        Assert.Equal("mode", enumNullDiagnostic?.Target);
     }
 
     [Fact]
@@ -325,7 +334,7 @@ public sealed class TypedCommandTests
             .Build();
 
         var run = await staticApp.RunAsync(
-            ["kitchen", "target", "--mode", "fast", "--output", "out"],
+            ["kitchen", "secret-target", "--mode", "fast", "--output", "out"],
             TestContext.Current.CancellationToken);
 
         Assert.Equal(ExitCodes.Success, run);
@@ -346,7 +355,7 @@ public sealed class TypedCommandTests
         staticErr.GetStringBuilder().Clear();
 
         var json = await staticApp.RunAsync(
-            ["kitchen", "target", "--mode", "safe", "--json"],
+            ["kitchen", "secret-target", "--mode", "safe", "--json"],
             TestContext.Current.CancellationToken);
 
         Assert.Equal(ExitCodes.Success, json);
@@ -377,7 +386,7 @@ public sealed class TypedCommandTests
         app.Handlers.Add(KitchenArgs.Descriptor.Id, new TypedCommandHandler<KitchenArgs>(dynamicHandler));
 
         var dynamicRun = await app.RunAsync(
-            ["kitchen", "target", "--mode", "safe", "--output", "out"],
+            ["kitchen", "secret-target", "--mode", "safe", "--output", "out"],
             TestContext.Current.CancellationToken);
 
         Assert.Equal(ExitCodes.Success, dynamicRun);
@@ -405,6 +414,73 @@ public sealed class TypedCommandTests
         Assert.Single(result.Diagnostics);
         Assert.Equal(DiagnosticCodes.InvalidValue, result.Diagnostics[0].Code);
         Assert.Equal(0, handler.Calls);
+    }
+
+    [Fact]
+    public void BinderAcceptsNullOnlyForExplicitlyNullableReferencesAndElements()
+    {
+        var accepted = new FakeParsedValues()
+            .Single("required-text", "value")
+            .Single("nullable-text", null)
+            .Many("required-array", "one")
+            .Many("nullable-array", "one", null)
+            .Many("required-list", "one")
+            .Many("nullable-list", "one", null)
+            .Many("required-immutable", "one")
+            .Many("nullable-immutable", "one", null)
+            .Single("required-custom", new Duration(1))
+            .Single("nullable-custom", null)
+            .Single("required-arg", "arg")
+            .Single("nullable-arg", null);
+
+        Assert.True(NullabilityArgs.TryBind(accepted, out var arguments, out var diagnostic));
+        Assert.Null(diagnostic);
+        Assert.Equal("value", arguments!.RequiredText);
+        Assert.Null(arguments.NullableText);
+        Assert.Equal(["one"], arguments.RequiredArray);
+        Assert.Collection(arguments.NullableArray, item => Assert.Equal("one", item), item => Assert.Null(item));
+        Assert.Equal(["one"], arguments.RequiredList);
+        Assert.Collection(arguments.NullableList, item => Assert.Equal("one", item), item => Assert.Null(item));
+        Assert.Equal(["one"], arguments.RequiredImmutable);
+        Assert.Collection(arguments.NullableImmutable, item => Assert.Equal("one", item), item => Assert.Null(item));
+        Assert.Null(arguments.NullableCustom);
+        Assert.Null(arguments.NullableArg);
+
+        AssertInvalidNull("required-text", new FakeParsedValues().Single("required-text", null));
+        AssertInvalidNull("required-arg", new FakeParsedValues().Single("required-arg", null));
+        AssertInvalidNull("required-custom", new FakeParsedValues().Single("required-custom", null));
+        AssertInvalidNull("required-array", new FakeParsedValues().Many("required-array", "one", null));
+        AssertInvalidNull("required-list", new FakeParsedValues().Many("required-list", (object?)null));
+        AssertInvalidNull("required-immutable", new FakeParsedValues().Many("required-immutable", "one", null));
+    }
+
+    [Fact]
+    public async Task CustomConverterReturningNullIsSubjectToTargetNullability()
+    {
+        var invoked = false;
+        var rejected = await RunStaticAsync<NullabilityArgs>(
+            ["nullability", "a", "--required-text", "x", "--required-custom", "anything"],
+            (_, _) => invoked = true);
+
+        Assert.NotEqual(ExitCodes.Success, rejected.Exit);
+        Assert.False(invoked);
+
+        NullabilityArgs? captured = null;
+        var accepted = await RunStaticAsync<NullabilityArgs>(
+            ["nullability", "a", "--required-text", "x", "--nullable-custom", "anything"],
+            (arguments, _) => captured = arguments);
+
+        Assert.Equal(ExitCodes.Success, accepted.Exit);
+        Assert.NotNull(captured);
+        Assert.Null(captured!.NullableCustom);
+    }
+
+    private static void AssertInvalidNull(string optionName, FakeParsedValues values)
+    {
+        Assert.False(NullabilityArgs.TryBind(values, out var rejected, out var diagnostic));
+        Assert.Null(rejected);
+        Assert.Equal(DiagnosticCodes.InvalidValue, diagnostic?.Code);
+        Assert.Equal(optionName, diagnostic?.Target);
     }
 
     private static async Task<HostRun> RunStaticAsync<TArgs>(

@@ -76,6 +76,65 @@ public sealed class ZshScriptTests
     }
 
     [Fact]
+    public async Task AFileNamePatternWithZshQualifiersFallsBackToPlainFiles()
+    {
+        Assert.SkipUnless(ZshPath is not null, "zsh is not installed.");
+
+        var directory = Directory.CreateTempSubdirectory("rcl-zsh-pattern-").FullName;
+
+        try
+        {
+            await WriteExecutableAsync(
+                Path.Combine(directory, "stub"),
+                "#!/bin/sh\nprintf ':1\\t*.cs(e:touch pwned)\\n'\n",
+                Token);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "completion.zsh"),
+                CompletionScripts.Render("zsh", "stub", frontend: null),
+                Token);
+            await File.WriteAllTextAsync(
+                Path.Combine(directory, "drive.zsh"),
+                """
+                compdef() { :; }
+                compadd() { :; }
+                compset() { :; }
+                _files() { print -r -- 'files-called'; }
+                _command_names() { :; }
+                _path_files() { print -r -- "path-files:$*"; }
+                source ./completion.zsh
+                BUFFER=$1
+                CURSOR=${#BUFFER}
+                _respect_completion_stub
+                """,
+                Token);
+
+            var start = new ProcessStartInfo(ZshPath!)
+            {
+                WorkingDirectory = directory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add("-f");
+            start.ArgumentList.Add("./drive.zsh");
+            start.ArgumentList.Add("stub build ");
+            start.Environment["PATH"] = directory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH");
+
+            using var process = Process.Start(start)!;
+            var stdout = await process.StandardOutput.ReadToEndAsync(Token);
+            var stderr = await process.StandardError.ReadToEndAsync(Token);
+            await process.WaitForExitAsync(Token);
+
+            Assert.True(process.ExitCode == 0, stderr);
+            Assert.Contains("files-called", stdout, StringComparison.Ordinal);
+            Assert.DoesNotContain("path-files:", stdout, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ACachePathReachesTheFrontendVerbatim()
     {
         Assert.SkipUnless(ZshPath is not null, "zsh is not installed.");

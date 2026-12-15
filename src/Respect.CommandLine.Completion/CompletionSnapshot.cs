@@ -513,6 +513,11 @@ public static class CompletionSnapshot
                         throw new ArgumentException("A snapshot environment input needs a name.");
                     }
 
+                    if (!IsValidEnvironmentName(name))
+                    {
+                        throw new ArgumentException($"'{name}' is not a valid environment variable name.");
+                    }
+
                     environment[name] = FingerprintEnvironment(name);
                 }
             }
@@ -544,7 +549,20 @@ public static class CompletionSnapshot
             }
 
             RejectHomePath(path);
+
+            if (path.StartsWith("\\\\", StringComparison.Ordinal)
+                || path.StartsWith("//", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"'{path}' is not a local absolute file path.");
+            }
+
             var full = Path.GetFullPath(path);
+
+            if (!IsSafeInputPath(full))
+            {
+                throw new ArgumentException($"'{full}' is not a local absolute file path.");
+            }
+
             if (PathComparer.Equals(full, snapshotPath)
                 || files.ContainsKey(full) || directories.ContainsKey(full))
             {
@@ -569,7 +587,20 @@ public static class CompletionSnapshot
         void AddDirectory(string path)
         {
             RejectHomePath(path);
+
+            if (path.StartsWith("\\\\", StringComparison.Ordinal)
+                || path.StartsWith("//", StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"'{path}' is not a local absolute directory path.");
+            }
+
             var full = Path.GetFullPath(path);
+
+            if (!IsSafeInputPath(full))
+            {
+                throw new ArgumentException($"'{full}' is not a local absolute directory path.");
+            }
+
             if (PathComparer.Equals(full, snapshotPath)
                 || files.ContainsKey(full) || directories.ContainsKey(full))
             {
@@ -804,7 +835,7 @@ public static class CompletionSnapshot
 
     private static bool Matches(SnapshotEnvironment variable)
     {
-        if (variable.Name is null)
+        if (!IsValidEnvironmentName(variable.Name))
         {
             return false;
         }
@@ -993,6 +1024,22 @@ public static class CompletionSnapshot
                     return false;
                 }
             }
+
+            if (hint.FilePattern is { } pattern)
+            {
+                if (pattern.Length == 0)
+                {
+                    return false;
+                }
+
+                foreach (var character in pattern)
+                {
+                    if (char.IsControl(character) || character is '(' or ')')
+                    {
+                        return false;
+                    }
+                }
+            }
         }
 
         return true;
@@ -1043,21 +1090,52 @@ public static class CompletionSnapshot
         }
     }
 
-    private static bool IsAbsoluteInputPath(string? path)
+    private static bool IsAbsoluteInputPath(string? path) => IsSafeInputPath(path);
+
+    private static bool IsSafeInputPath(string? path)
     {
-        if (string.IsNullOrEmpty(path) || path.Contains('\0', StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(path)
+            || path.Contains('\0', StringComparison.Ordinal)
+            || path.StartsWith("\\\\", StringComparison.Ordinal)
+            || path.StartsWith("//", StringComparison.Ordinal))
         {
             return false;
         }
 
         try
         {
-            return Path.IsPathFullyQualified(path);
+            var full = Path.GetFullPath(path);
+            return Path.IsPathFullyQualified(full)
+                && !full.StartsWith("\\\\", StringComparison.Ordinal)
+                && !full.StartsWith("//", StringComparison.Ordinal);
         }
-        catch (ArgumentException)
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return false;
         }
+    }
+
+    private static bool IsValidEnvironmentName(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 256)
+        {
+            return false;
+        }
+
+        if (!(char.IsAsciiLetter(name[0]) || name[0] == '_'))
+        {
+            return false;
+        }
+
+        foreach (var character in name)
+        {
+            if (!(char.IsAsciiLetterOrDigit(character) || character == '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool Reject(string path)

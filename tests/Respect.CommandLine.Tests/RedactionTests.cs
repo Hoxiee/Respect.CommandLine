@@ -75,7 +75,7 @@ public sealed class RedactionTests
     }
 
     [Fact]
-    public void JsonRedactionCopiesPreservesTypesAndKeys()
+    public void JsonRedactionCopiesPreservesTypesAndRedactsKeys()
     {
         var redactor = new SecretRedactor(["token"]);
         var node = new JsonObject
@@ -89,13 +89,155 @@ public sealed class RedactionTests
 
         var redacted = redactor.Redact(node)!.AsObject();
 
-        Assert.Equal("[REDACTED]-value", (string?)redacted["token"]);
+        Assert.Equal("[REDACTED]-value", (string?)redacted["[REDACTED]"]);
+        Assert.Null(redacted["token"]);
         Assert.Equal(7, (int?)redacted["number"]);
         Assert.True((bool?)redacted["flag"]);
         Assert.Null(redacted["nothing"]);
         Assert.Equal("a [REDACTED]", (string?)redacted["nested"]![0]);
         Assert.Equal(2, (int?)redacted["nested"]![1]);
         Assert.Equal("token-value", (string?)node["token"]);
+    }
+
+    [Fact]
+    public void RedactionMarkerCannotRecreateASecretAcrossItsBoundaries()
+    {
+        var redactor = new SecretRedactor(["a[REDACTED]b", "X"]);
+        var output = redactor.Redact("aXb");
+        Assert.DoesNotContain("a[REDACTED]b", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("X", output, StringComparison.Ordinal);
+
+        var session = redactor.CreateSession();
+        var streamed = session.Write("a") + session.Write("X") + session.Write("b") + session.Flush();
+        Assert.Equal(output, streamed);
+        Assert.DoesNotContain("a[REDACTED]b", streamed, StringComparison.Ordinal);
+        Assert.DoesNotContain("X", streamed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MarkerSelectionSurvivesPathologicalThreeCharacterCandidates()
+    {
+        var secrets = new List<string> { "[REDACTED]" };
+        var block = new System.Text.StringBuilder(64 * 1024);
+
+        for (var code = 0x21; code <= 0xFFFF; code++)
+        {
+            if (code is >= 0xD800 and <= 0xDFFF)
+            {
+                continue;
+            }
+
+            if (block.Length + 4 > 64 * 1024)
+            {
+                secrets.Add(block.ToString());
+                block.Clear();
+            }
+
+            var character = (char)code;
+            block.Append(character).Append(character).Append(character).Append(' ');
+        }
+
+        if (block.Length > 0)
+        {
+            secrets.Add(block.ToString());
+        }
+
+        secrets.Add("@");
+        var redactor = new SecretRedactor(secrets);
+        var output = redactor.Redact("@");
+
+        Assert.DoesNotContain("@", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("[REDACTED]", redactor.Marker, StringComparison.Ordinal);
+        Assert.DoesNotContain(redactor.Marker, "[REDACTED]", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void BatchSeedingRejectsOversizedSecretsAtomically()
+    {
+        var redactor = new SecretRedactor();
+        var oversized = new string('x', SecretRedactor.MaxSecretLength + 1);
+
+        Assert.False(redactor.AddSecrets(["small", oversized]));
+        Assert.Equal(0, redactor.Count);
+        Assert.False(redactor.AddSecret(oversized));
+        Assert.True(redactor.AddSecret("small"));
+        Assert.Equal(1, redactor.Count);
+        Assert.True(redactor.AddSecrets(["small", "other"]));
+        Assert.Equal(2, redactor.Count);
+    }
+
+    [Fact]
+    public void FlushRedactsSecretsAddedAfterTextWasBuffered()
+    {
+        var redactor = new SecretRedactor(["aaaa"]);
+        var session = redactor.CreateSession();
+
+        Assert.Equal(string.Empty, session.Write("xx"));
+        redactor.AddSecret("xx");
+
+        var output = session.Flush();
+
+        Assert.DoesNotContain("xx", output, StringComparison.Ordinal);
+        Assert.Equal(redactor.Marker, output);
+    }
+
+    [Fact]
+    public void DiagnosticsPropertyReRedactsNewlyRegisteredSecrets()
+    {
+        var redactor = new SecretRedactor();
+        var output = new ConsoleOutput(
+            TerminalCapabilities.Plain,
+            machineReadable: true,
+            standardOutput: new StringWriter(),
+            standardError: new StringWriter(),
+            redactor);
+
+        output.WriteDiagnostic(Diagnostic.Error(DiagnosticCodes.HandlerFailed, "token=late-secret"));
+        Assert.Contains("late-secret", output.Diagnostics[0].Message, StringComparison.Ordinal);
+
+        redactor.AddSecret("late-secret");
+
+        Assert.DoesNotContain("late-secret", output.Diagnostics[0].Message, StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", output.Diagnostics[0].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task OversizedSecretFailsClosedBeforeTheHandlerRuns()
+    {
+        var registry = new CommandRegistry();
+        registry.Register(CommandBuilder.Create("acme.login", "login")
+            .Option("token", option => option.Takes(ValueTypeRef.String).Secret())
+            .ToContribution("acme"));
+
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var called = false;
+        var app = new CommandLineApplication(registry, new ApplicationOptions
+        {
+            Name = "acme",
+            Terminal = TerminalCapabilities.Plain,
+            StandardOutput = stdout,
+            StandardError = stderr,
+        });
+
+        app.Handlers.Add(new CommandId("acme.login"), (_, _) =>
+        {
+            called = true;
+            return ValueTask.FromResult(CommandResult.Success);
+        });
+
+        var oversized = new string('x', SecretRedactor.MaxSecretLength + 1);
+        var exit = await app.RunAsync(
+            ["login", "--token", oversized, "--json"],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExitCodes.UsageError, exit);
+        Assert.False(called);
+        Assert.Equal(string.Empty, stderr.ToString());
+        var envelope = JsonNode.Parse(stdout.ToString().Trim())!.AsObject();
+        Assert.Contains(envelope["diagnostics"]!.AsArray(),
+            diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.SecretRejected);
+        Assert.DoesNotContain(oversized, stdout.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

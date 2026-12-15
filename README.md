@@ -306,9 +306,10 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 
 ## Project status
 
-`0.2.0` is the current release. The engine is covered by unit, conformance, completion,
-integration, and Native AOT build tests. The public API may still change before 1.0; breaking
-changes require a minor release and a changelog entry.
+`1.0.0` is the current stable release. The engine is covered by unit, conformance, completion,
+integration, and Native AOT build tests. The public API, plugin ABI, JSON envelope and diagnostic
+codes follow the versioning policy: compatible additions require a minor release, breaking changes
+a major release, and every change is recorded in the changelog.
 
 Current limits:
 

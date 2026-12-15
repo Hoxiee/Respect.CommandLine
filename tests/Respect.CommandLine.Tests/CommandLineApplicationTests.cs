@@ -1105,6 +1105,8 @@ public sealed class CommandLineApplicationTests
         var json = JsonNode.Parse(stdout.ToString());
         Assert.NotNull(json);
         Assert.Equal(130, (int?)json["exitCode"]);
+        Assert.Equal("work", (string?)json["command"]);
+        Assert.Equal("acme.work", (string?)json["commandId"]);
         var diagnostics = json["diagnostics"]!.AsArray();
         Assert.Contains(diagnostics, diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.Cancelled);
         Assert.Contains(diagnostics, diagnostic => (string?)diagnostic?["code"] == DiagnosticCodes.InvalidValue);

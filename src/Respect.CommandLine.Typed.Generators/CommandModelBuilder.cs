@@ -18,6 +18,14 @@ internal static partial class CommandModelBuilder
         typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
         genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes
+            | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
+            | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+
+    private static readonly SymbolDisplayFormat RuntimeTypeFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Included,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes
             | SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
 
     public static CommandModel? Build(GeneratorAttributeSyntaxContext context, System.Threading.CancellationToken cancellationToken)
@@ -361,6 +369,12 @@ internal static partial class CommandModelBuilder
 
         foreach (var example in examples)
         {
+            if (string.IsNullOrWhiteSpace(example))
+            {
+                AddDiagnostic(model, GeneratorDiagnostics.InvalidCommandShape, targetLocation, "[Command] Examples entries cannot be empty");
+                return false;
+            }
+
             model.Examples.Add(new ExampleModel(example, null));
         }
 
@@ -780,7 +794,165 @@ internal static partial class CommandModelBuilder
             }
         }
 
+        var optionNames = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var binding in model.Bindings)
+        {
+            if (binding.Kind != BindingKind.Option && binding.Kind != BindingKind.Flag)
+            {
+                continue;
+            }
+
+            optionNames.Add(binding.DescriptorName!);
+
+            foreach (var alias in binding.Aliases)
+            {
+                optionNames.Add(alias);
+            }
+        }
+
+        foreach (var binding in model.Bindings)
+        {
+            if (binding.Kind == BindingKind.Passthrough)
+            {
+                continue;
+            }
+
+            ValidateBindingInvariants(model, binding, locations[binding], optionNames);
+        }
+
         _ = symbol;
+    }
+
+    private static void ValidateBindingInvariants(
+        CommandModel model,
+        BindingModel binding,
+        Location location,
+        HashSet<string> optionNames)
+    {
+        var name = binding.DescriptorName!;
+
+        if (binding.Kind == BindingKind.Option || binding.Kind == BindingKind.Flag)
+        {
+            if (string.Equals(name, "help", StringComparison.Ordinal)
+                || string.Equals(name, "version", StringComparison.Ordinal))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' uses reserved option name '--{name}'");
+            }
+
+            if (binding.Kind == BindingKind.Option && binding.Negatable)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' cannot declare Negatable; only [Flag] may be negated");
+            }
+
+            if (binding.Kind == BindingKind.Flag && binding.Required)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"flag property '{binding.PropertyName}' cannot be required");
+            }
+
+            if (binding.Kind == BindingKind.Flag && binding.AllowedValues.Count > 0)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"flag property '{binding.PropertyName}' cannot declare AllowedValues");
+            }
+
+            if (binding.Required && binding.DefaultValue is not null)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' cannot be both required and declare a default");
+            }
+        }
+
+        if (binding.AllowedValues.Count > 0)
+        {
+            var seenAllowedValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var allowed in binding.AllowedValues)
+            {
+                if (!seenAllowedValues.Add(allowed))
+                {
+                    AddDiagnostic(
+                        model,
+                        GeneratorDiagnostics.UnsupportedProperty,
+                        location,
+                        $"property '{binding.PropertyName}' lists '{allowed}' more than once in AllowedValues");
+                }
+            }
+
+            if (binding.DefaultValue is not null
+                && !binding.AllowedValues.Any(
+                    value => string.Equals(value, binding.DefaultValue, StringComparison.OrdinalIgnoreCase)))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"property '{binding.PropertyName}' defaults to '{binding.DefaultValue}', which is not among its allowed values");
+            }
+        }
+
+        if (binding.Kind != BindingKind.Option && binding.Kind != BindingKind.Flag)
+        {
+            return;
+        }
+
+        foreach (var other in binding.ConflictsWith)
+        {
+            if (string.Equals(other, name, StringComparison.Ordinal))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' lists itself in ConflictsWith");
+            }
+            else if (!optionNames.Contains(other))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' conflicts with '{other}', which this command does not declare");
+            }
+        }
+
+        foreach (var other in binding.DependsOn)
+        {
+            if (string.Equals(other, name, StringComparison.Ordinal))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' lists itself in DependsOn");
+            }
+            else if (!optionNames.Contains(other))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.UnsupportedProperty,
+                    location,
+                    $"option property '{binding.PropertyName}' depends on '{other}', which this command does not declare");
+            }
+        }
     }
 
     private static bool AddLongName(
@@ -879,18 +1051,32 @@ internal static partial class CommandModelBuilder
 
     private static string MakeHintName(INamedTypeSymbol symbol)
     {
-        var builder = new System.Text.StringBuilder();
+        // The hint name has to be unique per compiled type, not just per spelling: a namespace
+        // A.B containing C and a namespace A containing a nested B.C both render as A.B.C, and
+        // sanitizing identifier characters can collapse distinct names as well. Include the
+        // metadata-shaped identity (which distinguishes '+' containing types from '.' namespace
+        // segments) and a stable hash of it.
+        var identity = new System.Text.StringBuilder();
 
-        if (!symbol.ContainingNamespace.IsGlobalNamespace)
+        var namespaceParts = new List<string>();
+
+        for (var ns = symbol.ContainingNamespace; ns is not null && !ns.IsGlobalNamespace; ns = ns.ContainingNamespace)
         {
-            builder.Append(symbol.ContainingNamespace.ToDisplayString()).Append('.');
+            namespaceParts.Add(ns.Name);
         }
 
-        var chain = new List<string>();
+        namespaceParts.Reverse();
+
+        foreach (var part in namespaceParts)
+        {
+            identity.Append(part).Append('.');
+        }
+
+        var chain = new List<INamedTypeSymbol>();
 
         for (var current = symbol; current is not null; current = current.ContainingType)
         {
-            chain.Add(current.Name);
+            chain.Add(current);
         }
 
         chain.Reverse();
@@ -899,22 +1085,51 @@ internal static partial class CommandModelBuilder
         {
             if (index > 0)
             {
-                builder.Append('.');
+                identity.Append('+');
             }
 
-            builder.Append(chain[index]);
+            identity.Append(chain[index].MetadataName);
         }
 
-        builder.Append(".TypedCommand.g.cs");
+        var fullName = identity.ToString();
+        var sanitized = new System.Text.StringBuilder(fullName.Length);
 
-        var sanitized = new System.Text.StringBuilder(builder.Length);
-
-        foreach (var character in builder.ToString())
+        foreach (var character in fullName)
         {
-            sanitized.Append(char.IsLetterOrDigit(character) || character is '.' or '_' ? character : '_');
+            sanitized.Append((character >= 'a' && character <= 'z')
+                || (character >= 'A' && character <= 'Z')
+                || (character >= '0' && character <= '9')
+                || character is '.' or '+' or '_'
+                    ? character
+                    : '_');
         }
 
-        return sanitized.ToString();
+        if (sanitized.Length > 120)
+        {
+            sanitized.Length = 120;
+        }
+
+        var hash = StableHash(fullName).ToString("x16", CultureInfo.InvariantCulture);
+        return sanitized.Append('.').Append(hash).Append(".TypedCommand.g.cs").ToString();
+    }
+
+    private static ulong StableHash(string text)
+    {
+        const ulong Offset = 14695981039346656037UL;
+        const ulong Prime = 1099511628211UL;
+
+        unchecked
+        {
+            var hash = Offset;
+
+            foreach (var character in text)
+            {
+                hash ^= character;
+                hash *= Prime;
+            }
+
+            return hash;
+        }
     }
 
     private static void AddDiagnostic(CommandModel model, DiagnosticDescriptor descriptor, Location? location, string message)

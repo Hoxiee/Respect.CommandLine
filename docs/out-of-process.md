@@ -273,7 +273,10 @@ Current limits, kept deliberately small for version 1:
 - a worker serves requests sequentially, and host calls are serialized within one handler;
 - host call payloads and results use the same 1 MiB frame bound and are opaque to the transport;
 - `ProcessInvoker.Timeout` and `ProcessCommandProvider.Timeout` are opt-in; `null` or a non-positive
-  value means no limit;
+  value means no limit, and values beyond the runtime timer ceiling are clamped to it;
+- worker descriptor trees reject null nested declarations; worker diagnostics reject unknown
+  severities, null suggestions and malformed nested next commands; non-finite floating-point values
+  are rejected before the request frame is sent;
 - worker shutdown after a kill is bounded, so a stuck process or an inherited stderr pipe cannot
   hold the host forever;
 - descriptors are discovered at catalog materialization time, not hot-reloaded from a running

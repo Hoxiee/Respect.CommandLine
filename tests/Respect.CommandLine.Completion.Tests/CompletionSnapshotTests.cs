@@ -693,6 +693,29 @@ public sealed class CompletionSnapshotTests : IDisposable
     }
 
     [Fact]
+    public async Task UnsafeSnapshotInputPathsAndEnvironmentNamesAreRejected()
+    {
+        using var stdout = new StringWriter();
+        var app = Build(stdout);
+
+        Assert.False(await CompletionSnapshot.TryWriteAsync(
+            app,
+            Cache,
+            new CompletionSnapshotInputs { Files = [@"\\server\share\file"] },
+            Token));
+        Assert.False(await CompletionSnapshot.TryWriteAsync(
+            app,
+            Cache,
+            new CompletionSnapshotInputs { Files = ["//server/share/file"] },
+            Token));
+        Assert.False(await CompletionSnapshot.TryWriteAsync(
+            app,
+            Cache,
+            new CompletionSnapshotInputs { EnvironmentVariables = ["BAD-NAME"] },
+            Token));
+    }
+
+    [Fact]
     public async Task ADeclaredHomePathIsRejected()
     {
         using var stdout = new StringWriter();

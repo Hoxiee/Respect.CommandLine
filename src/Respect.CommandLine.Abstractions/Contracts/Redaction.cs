@@ -38,7 +38,10 @@ public static class Redaction
 /// </remarks>
 public sealed class SecretRedactor
 {
-    private const int MaxSecretLength = 64 * 1024;
+    /// <summary>Gets the maximum length in UTF-16 code units of one registered secret (64 KiB).</summary>
+    public const int MaxSecretLength = 64 * 1024;
+    internal const int MaxSecretCount = 65_536;
+    internal const int MaxTotalSecretCharacters = 16 * 1024 * 1024;
     private readonly object _gate = new();
     private Snapshot _snapshot = Snapshot.Empty;
 
@@ -48,7 +51,7 @@ public sealed class SecretRedactor
     }
 
     /// <summary>Creates a redactor seeded with the given secrets.</summary>
-    /// <param name="secrets">The values to redact; null and empty entries are ignored.</param>
+    /// <param name="secrets">The values to redact; null, empty, oversized, or over-capacity entries are ignored.</param>
     public SecretRedactor(IEnumerable<string?>? secrets)
     {
         if (secrets is null)
@@ -56,10 +59,7 @@ public sealed class SecretRedactor
             return;
         }
 
-        foreach (var secret in secrets)
-        {
-            AddSecret(secret);
-        }
+        AddSecrets(secrets);
     }
 
     /// <summary>Gets a value indicating whether any secret is registered.</summary>
@@ -72,14 +72,24 @@ public sealed class SecretRedactor
     public string Marker => Volatile.Read(ref _snapshot).Marker;
 
     /// <summary>
-    /// Registers a secret. Empty values and values longer than 64 KiB are ignored.
+    /// Registers a secret.
     /// </summary>
-    /// <param name="secret">The secret value.</param>
-    public void AddSecret(string? secret)
+    /// <param name="secret">The secret value; null and empty values are ignored.</param>
+    /// <returns>
+    /// <see langword="true"/> when the value is registered or was already present (or is
+    /// null/empty); <see langword="false"/> when the value exceeds the 64 KiB secret limit or
+    /// the redactor capacity, in which case nothing is registered.
+    /// </returns>
+    public bool AddSecret(string? secret)
     {
-        if (string.IsNullOrEmpty(secret) || secret.Length > MaxSecretLength)
+        if (string.IsNullOrEmpty(secret))
         {
-            return;
+            return true;
+        }
+
+        if (secret.Length > MaxSecretLength)
+        {
+            return false;
         }
 
         lock (_gate)
@@ -88,11 +98,91 @@ public sealed class SecretRedactor
 
             if (Array.IndexOf(current.Secrets, secret) >= 0)
             {
-                return;
+                return true;
+            }
+
+            if (current.Secrets.Length >= MaxSecretCount
+                || TotalCharacters(current.Secrets) + secret.Length > MaxTotalSecretCharacters)
+            {
+                return false;
             }
 
             _snapshot = Snapshot.Create([.. current.Secrets, secret]);
+            return true;
         }
+    }
+
+    /// <summary>
+    /// Registers a batch of secrets with one snapshot rebuild. The batch is atomic: if any
+    /// non-empty value is too long or the result would exceed the redactor capacity, nothing
+    /// from the batch is registered.
+    /// </summary>
+    /// <param name="secrets">The secret values; null and empty entries are ignored.</param>
+    /// <returns><see langword="true"/> when every value was accepted; otherwise <see langword="false"/>.</returns>
+    public bool AddSecrets(IEnumerable<string?>? secrets)
+    {
+        if (secrets is null)
+        {
+            return true;
+        }
+
+        lock (_gate)
+        {
+            var current = _snapshot;
+            var existing = new HashSet<string>(current.Secrets, StringComparer.Ordinal);
+            var additions = new List<string>();
+            var total = TotalCharacters(current.Secrets);
+
+            foreach (var secret in secrets)
+            {
+                if (string.IsNullOrEmpty(secret))
+                {
+                    continue;
+                }
+
+                if (secret.Length > MaxSecretLength)
+                {
+                    return false;
+                }
+
+                if (!existing.Add(secret))
+                {
+                    continue;
+                }
+
+                if (existing.Count > MaxSecretCount
+                    || total + secret.Length > MaxTotalSecretCharacters)
+                {
+                    return false;
+                }
+
+                total += secret.Length;
+                additions.Add(secret);
+            }
+
+            if (additions.Count == 0)
+            {
+                return true;
+            }
+
+            var combined = new string[current.Secrets.Length + additions.Count];
+            Array.Copy(current.Secrets, combined, current.Secrets.Length);
+            additions.CopyTo(combined, current.Secrets.Length);
+            _snapshot = Snapshot.Create(combined);
+            return true;
+        }
+    }
+
+    private static int TotalCharacters(string[] secrets)
+    {
+        var total = 0;
+
+        foreach (var secret in secrets)
+        {
+            total += secret.Length;
+        }
+
+        return total;
     }
 
     /// <summary>Removes a previously registered secret.</summary>
@@ -268,7 +358,7 @@ public sealed class SecretRedactor
 
                     foreach (var property in obj)
                     {
-                        copy[property.Key] = RedactNode(property.Value, snapshot);
+                        copy[snapshot.Redact(property.Key)] = RedactNode(property.Value, snapshot);
                     }
 
                     return copy;
@@ -296,16 +386,23 @@ public sealed class SecretRedactor
 
     internal sealed class Snapshot
     {
-        internal static readonly Snapshot Empty = new([], Redaction.Marker, 0, []);
+        internal static readonly Snapshot Empty = new([], Redaction.Marker, 0, [], []);
 
         private readonly Dictionary<char, string[]> _byFirst;
+        private readonly HashSet<string> _secretSet;
 
-        private Snapshot(string[] secrets, string marker, int maxLength, Dictionary<char, string[]> byFirst)
+        private Snapshot(
+            string[] secrets,
+            string marker,
+            int maxLength,
+            Dictionary<char, string[]> byFirst,
+            HashSet<string> secretSet)
         {
             Secrets = secrets;
             Marker = marker;
             MaxLength = maxLength;
             _byFirst = byFirst;
+            _secretSet = secretSet;
         }
 
         internal string[] Secrets { get; }
@@ -351,7 +448,8 @@ public sealed class SecretRedactor
                 groups.Add(pair.Key, [.. pair.Value]);
             }
 
-            return new Snapshot(sorted, ChooseMarker(sorted), maxLength, groups);
+            var secretSet = new HashSet<string>(sorted, StringComparer.Ordinal);
+            return new Snapshot(sorted, ChooseMarker(sorted, secretSet), maxLength, groups, secretSet);
         }
 
         internal bool TryMatch(string text, int index, out int length)
@@ -428,13 +526,21 @@ public sealed class SecretRedactor
             return builder.ToString();
         }
 
-        private static string ChooseMarker(string[] secrets)
+        private static string ChooseMarker(string[] secrets, HashSet<string> secretSet)
         {
-            var candidate = Redaction.Marker;
-
-            if (!ContainsAnySecret(candidate, secrets))
+            if (IsSafeMarker(Redaction.Marker, secrets, secretSet))
             {
-                return candidate;
+                return Redaction.Marker;
+            }
+
+            var present = new HashSet<char>();
+
+            foreach (var secret in secrets)
+            {
+                foreach (var character in secret)
+                {
+                    present.Add(character);
+                }
             }
 
             for (var code = 0x21; code <= 0xFFFF; code++)
@@ -445,28 +551,81 @@ public sealed class SecretRedactor
                 }
 
                 var character = (char)code;
+
+                if (present.Contains(character))
+                {
+                    continue;
+                }
+
                 var marker = new string(character, 3);
 
-                if (!ContainsAnySecret(marker, secrets))
+                if (IsSafeMarker(marker, secrets, secretSet))
                 {
                     return marker;
                 }
             }
 
-            return candidate;
-        }
-
-        private static bool ContainsAnySecret(string text, string[] secrets)
-        {
-            foreach (var secret in secrets)
+            for (var attempt = 0; attempt < 128; attempt++)
             {
-                if (text.Contains(secret, StringComparison.Ordinal))
+                var candidate = "[" + Guid.NewGuid().ToString("N") + "]";
+
+                if (IsSafeMarker(candidate, secrets, secretSet))
                 {
-                    return true;
+                    return candidate;
                 }
             }
 
-            return false;
+            // A safe marker cannot fail to exist for any finite secret set that fits the
+            // redactor limits, but fail closed rather than emit a marker that could recreate
+            // a secret across its boundary.
+            throw new InvalidOperationException("Unable to choose a safe redaction marker.");
+        }
+
+        private static bool IsSafeMarker(string marker, string[] secrets, HashSet<string> secretSet)
+        {
+            if (marker.Length == 0)
+            {
+                return true;
+            }
+
+            // A secret wholly inside the marker.
+            for (var start = 0; start < marker.Length; start++)
+            {
+                var limit = Math.Min(marker.Length - start, MaxSecretLength);
+
+                for (var length = 1; length <= limit; length++)
+                {
+                    if (secretSet.Contains(marker.Substring(start, length)))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            foreach (var secret in secrets)
+            {
+                // The marker wholly inside a secret (a match spanning both marker boundaries).
+                if (secret.Length >= marker.Length
+                    && secret.Contains(marker, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                // A secret spanning the left boundary: a proper prefix of the marker is a
+                // suffix of the secret.
+                var boundary = Math.Min(marker.Length - 1, secret.Length);
+
+                for (var length = 1; length <= boundary; length++)
+                {
+                    if (secret.EndsWith(marker.AsSpan(0, length), StringComparison.Ordinal)
+                        || secret.StartsWith(marker.AsSpan(marker.Length - length, length), StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
         }
     }
 }
@@ -482,7 +641,6 @@ public sealed class SecretRedactionSession
     private string _pending = string.Empty;
     private int _covered;
     private bool _active;
-    private string _activeMarker = string.Empty;
 
     internal SecretRedactionSession(SecretRedactor owner)
     {
@@ -520,16 +678,21 @@ public sealed class SecretRedactionSession
     public string Flush() => Drain(final: true);
 
     /// <summary>Gets whether any characters are still held for lookahead.</summary>
-    public bool HasPending => _pending.Length > 0;
+    public bool HasPending => _pending.Length > 0 || _active;
 
     private string Drain(bool final)
     {
+        var snapshot = _owner.CurrentSnapshot;
+
+        if (!ReferenceEquals(snapshot, _snapshot))
+        {
+            _snapshot = snapshot;
+        }
+
         if (_pending.Length == 0 && !_active)
         {
             return string.Empty;
         }
-
-        var snapshot = _snapshot;
 
         if (snapshot.Secrets.Length == 0 && !_active)
         {
@@ -547,7 +710,7 @@ public sealed class SecretRedactionSession
         {
             if (_covered == 0 && _active)
             {
-                result.Append(_activeMarker);
+                result.Append(snapshot.Marker);
                 _active = false;
             }
 
@@ -558,7 +721,6 @@ public sealed class SecretRedactionSession
                 if (!_active)
                 {
                     _active = true;
-                    _activeMarker = snapshot.Marker;
                 }
             }
 
@@ -578,7 +740,7 @@ public sealed class SecretRedactionSession
         {
             if (_active)
             {
-                result.Append(_activeMarker);
+                result.Append(snapshot.Marker);
                 _active = false;
             }
 

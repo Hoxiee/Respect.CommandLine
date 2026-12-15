@@ -11,11 +11,11 @@
   </PropertyGroup>
 
   <!--
-    Version is the semver contract for the whole repo. Abstractions and the engine
-    ship in lockstep for 0.x; once 1.0 lands they diverge (see docs/versioning.md).
+    Version is the semver contract for the whole repository; all shipping packages are
+    released together under this version (see docs/versioning.md).
   -->
   <PropertyGroup>
-    <VersionPrefix>0.2.0</VersionPrefix>
+    <VersionPrefix>1.0.0</VersionPrefix>
 
     <!--
       A build that needs a pre-release label passes

@@ -664,7 +664,7 @@ internal static class CommandEmitter
 
         var targetType = binding.TargetTypeFq;
         var defaultExpression = "default(" + targetType + ")";
-        var acceptsNull = binding.TargetIsReference || binding.TargetIsNullableValue;
+        var acceptsNull = binding.TargetIsNullableReference || binding.TargetIsNullableValue;
         AppendLine(builder, indent, $"{targetType} {valueName} = {defaultExpression};");
 
         var rawName = "__raw" + index.ToString(CultureInfo.InvariantCulture);
@@ -787,7 +787,7 @@ internal static class CommandEmitter
         var raw = "__raw" + index.ToString(CultureInfo.InvariantCulture);
         var element = "__element" + index.ToString(CultureInfo.InvariantCulture);
         var elementType = binding.ElementTypeFq;
-        var acceptsNullElement = binding.ElementIsReference || binding.ElementIsNullableValue;
+        var acceptsNullElement = binding.ElementIsNullableReference || binding.ElementIsNullableValue;
 
         AppendLine(builder, indent, $"var {rawValues} = values.GetRawValues({Literal(binding.DescriptorName!)});");
         AppendLine(builder, indent, $"var {list} = new global::System.Collections.Generic.List<{elementType}>({rawValues}.Count);");

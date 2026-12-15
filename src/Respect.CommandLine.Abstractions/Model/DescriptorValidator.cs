@@ -420,6 +420,11 @@ public static class DescriptorValidator
         {
             var previous = options[previousIndex];
 
+            if (previous is null)
+            {
+                continue;
+            }
+
             if (string.Equals(previous.Name, name, StringComparison.Ordinal)
                 || (previous.SupportsNegation && IsNegatedName(previous.Name, name)))
             {
@@ -467,6 +472,11 @@ public static class DescriptorValidator
         for (var previousIndex = 0; previousIndex < index; previousIndex++)
         {
             var previous = options[previousIndex];
+
+            if (previous is null)
+            {
+                continue;
+            }
 
             if (previous.Short == shortName && NameSyntax.IsValidShortName(previous.Short.Value))
             {
@@ -857,6 +867,21 @@ public static class DescriptorValidator
         }
 
         ValidateStringEntries(hint.Values, $"{owner} completion hint", "Values", target, ref state);
+
+        if (hint.FilePattern is { } pattern)
+        {
+            foreach (var character in pattern)
+            {
+                if (char.IsControl(character) || character is '(' or ')')
+                {
+                    state.Error(
+                        $"{owner} completion file pattern contains a control character or parenthesis, " +
+                        "which is not allowed in a shell-safe filename pattern.",
+                        target);
+                    break;
+                }
+            }
+        }
     }
 
     private static void ReportDuplicateAllowedValues(

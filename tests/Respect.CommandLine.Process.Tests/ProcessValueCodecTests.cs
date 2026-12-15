@@ -97,6 +97,20 @@ public sealed class ProcessValueCodecTests
         Assert.Equal(ValueSource.None, values.GetSource("anything"));
     }
 
+    [Theory]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(double.NaN)]
+    [InlineData(double.NegativeInfinity)]
+    public void EncodingRejectsNonFiniteFloatingPointValues(object value)
+    {
+        var values = new TestValues().Add("value", ValueSource.CommandLine, 1, value);
+
+        var exception = Assert.Throws<NotSupportedException>(() => ProcessValueCodec.Encode(values));
+
+        Assert.Contains("non-finite", exception.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EncodingRejectsAValueTypeOutsideTheBuiltInSet()
     {

@@ -212,6 +212,9 @@ public static class DiagnosticCodes
     /// <summary>A command-line string could not be split into arguments.</summary>
     public const string MalformedCommandLine = "RCL1018";
 
+    /// <summary>A secret value could not be registered for redaction because it exceeds the supported limit.</summary>
+    public const string SecretRejected = "RCL1019";
+
     /// <summary>A descriptor failed validation when it was contributed.</summary>
     public const string InvalidDescriptor = "RCL2001";
 

@@ -1,9 +1,9 @@
 # Versioning
 
-The current release is `0.2.0`; the next release includes the additive contracts described in the
-changelog. All packages ship in lockstep and the public API may still change before 1.0; a breaking
-change requires a minor release and a changelog entry. Previously released overloads are kept, not
-removed, so a compiled host keeps loading when the packages are updated.
+The current release is `1.0.0`. All packages are released together under the same version and
+follow semantic versioning: compatible additions raise the minor version, compatible fixes raise
+the patch version, and breaking changes require a new major version. Previously released overloads
+are kept, not removed, so a compiled host keeps loading when the packages are updated.
 
 Respect has four compatibility contracts:
 

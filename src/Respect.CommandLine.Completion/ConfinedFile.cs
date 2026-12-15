@@ -14,7 +14,8 @@ namespace Respect.CommandLine;
 /// opened relative to an anchored directory file descriptor with no-follow flags, and reads verify
 /// the opened descriptor's type and size before exposing a stream. Windows uses relative
 /// <c>NtCreateFile</c> calls against a root directory handle and rejects reparse points. Other
-/// platforms fall back to best-effort path-based checks and remain subject to TOCTOU races.
+/// platforms fail closed (reads miss, writes and deletes return <see langword="false"/>) rather
+/// than falling back to path-based checks that remain subject to TOCTOU races.
 /// </remarks>
 internal static partial class ConfinedFile
 {
@@ -48,7 +49,7 @@ internal static partial class ConfinedFile
                 return TryOpenReadUnix(rootPath, parts, maxBytes, out length);
             }
 
-            return TryOpenReadPortable(rootPath, parts, maxBytes, out length);
+            return null;
         }
         catch (Exception exception) when (IsUnavailable(exception) || exception is IOException or UnauthorizedAccessException)
         {
@@ -170,7 +171,7 @@ internal static partial class ConfinedFile
                 return DeleteUnix(rootPath, parts, createParents);
             }
 
-            return DeletePortable(rootPath, parts, createParents);
+            return false;
         }
         catch (Exception exception) when (IsUnavailable(exception) || exception is IOException or UnauthorizedAccessException)
         {
@@ -206,7 +207,7 @@ internal static partial class ConfinedFile
                 return WriteAtomicUnix(rootPath, parts, first, second, third, unixMode, replace, createParents, beforePublish);
             }
 
-            return WriteAtomicPortable(rootPath, parts, first, second, third, unixMode, replace, createParents, beforePublish);
+            return false;
         }
         catch (Exception exception) when (IsUnavailable(exception) || exception is IOException or UnauthorizedAccessException)
         {
@@ -370,205 +371,4 @@ internal static partial class ConfinedFile
         offset += data.Length;
     }
 
-    private static FileStream? TryOpenReadPortable(string root, string[] parts, long maxBytes, out long length)
-    {
-        length = 0;
-        string current = root;
-
-        for (int index = 0; index < parts.Length; index++)
-        {
-            current = Path.Combine(current, parts[index]);
-
-            if (index < parts.Length - 1)
-            {
-                var directory = new DirectoryInfo(current);
-                if (!directory.Exists
-                    || directory.LinkTarget is not null
-                    || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return null;
-                }
-            }
-            else
-            {
-                var file = new FileInfo(current);
-                if (!file.Exists
-                    || file.LinkTarget is not null
-                    || (file.Attributes & FileAttributes.ReparsePoint) != 0
-                    || file.Length < 0
-                    || file.Length > maxBytes)
-                {
-                    return null;
-                }
-
-                // Fallback platforms only: the path-based checks above are best effort and a
-                // parent swapped between the check and the open is not prevented.
-                var stream = new FileStream(
-                    file.FullName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-                    4096, FileOptions.SequentialScan);
-
-                try
-                {
-                    long actual = stream.Length;
-                    if (actual < 0 || actual > maxBytes)
-                    {
-                        stream.Dispose();
-                        return null;
-                    }
-
-                    length = actual;
-                    return stream;
-                }
-                catch
-                {
-                    stream.Dispose();
-                    throw;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static bool WriteAtomicPortable(
-        string root,
-        string[] parts,
-        ReadOnlySpan<byte> first,
-        ReadOnlySpan<byte> second,
-        ReadOnlySpan<byte> third,
-        UnixFileMode? unixMode,
-        bool replace,
-        bool createParents,
-        Func<bool>? beforePublish)
-    {
-        string current = root;
-        for (int index = 0; index < parts.Length - 1; index++)
-        {
-            current = Path.Combine(current, parts[index]);
-            var directory = new DirectoryInfo(current);
-            if (directory.Exists)
-            {
-                if (directory.LinkTarget is not null || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            else if (createParents)
-            {
-                directory.Create();
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        string finalPath = Path.Combine(current, parts[^1]);
-        string temporary = Path.Combine(
-            current, ".respect-" + Guid.NewGuid().ToString("N") + ".tmp");
-        bool published = false;
-
-        try
-        {
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-            };
-
-            if (!OperatingSystem.IsWindows() && unixMode is { } mode)
-            {
-                options.UnixCreateMode = mode;
-            }
-
-            using (var stream = new FileStream(temporary, options))
-            {
-                if (!first.IsEmpty)
-                {
-                    stream.Write(first);
-                }
-
-                if (!second.IsEmpty)
-                {
-                    stream.Write(second);
-                }
-
-                if (!third.IsEmpty)
-                {
-                    stream.Write(third);
-                }
-
-                stream.Flush(flushToDisk: true);
-            }
-
-            if (!(beforePublish?.Invoke() ?? true))
-            {
-                return false;
-            }
-
-            File.Move(temporary, finalPath, overwrite: replace);
-            published = true;
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
-        finally
-        {
-            if (!published)
-            {
-                try
-                {
-                    File.Delete(temporary);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    // Cleanup must not mask the operation's result.
-                }
-            }
-        }
-    }
-
-    private static bool DeletePortable(string root, string[] parts, bool createParents)
-    {
-        string current = root;
-        for (int index = 0; index < parts.Length - 1; index++)
-        {
-            current = Path.Combine(current, parts[index]);
-            var directory = new DirectoryInfo(current);
-            if (directory.Exists)
-            {
-                if (directory.LinkTarget is not null || (directory.Attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    return false;
-                }
-            }
-            else if (createParents)
-            {
-                directory.Create();
-            }
-            else
-            {
-                return false;
-            }
-        }
-
-        string full = Path.Combine(current, parts[^1]);
-        if (Directory.Exists(full) || !File.Exists(full))
-        {
-            return false;
-        }
-
-        try
-        {
-            File.Delete(full);
-            return !File.Exists(full);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
-    }
 }

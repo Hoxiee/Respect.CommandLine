@@ -95,7 +95,7 @@ _respect_completion_%FUNCTION%()
     fi
 
     if (( directive & 1 )); then
-        if [[ -n $pattern ]]; then
+        if [[ -n $pattern && $pattern != *'('* && $pattern != *')'* ]]; then
             _path_files -g "$pattern"
         else
             _files

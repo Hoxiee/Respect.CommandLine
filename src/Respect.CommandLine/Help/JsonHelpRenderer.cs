@@ -46,13 +46,13 @@ public static class JsonHelpRenderer
             ["contractVersion"] = JsonValue.Create(ContractVersion.Current),
             ["path"] = Segments(request.InvocationPath),
             ["command"] = JsonSerializer.SerializeToNode(
-                Visible(request.Syntax.Command, request.IncludeHidden),
+                Safe(request.Syntax.Command, request.IncludeHidden),
                 CommandModelJson.DescriptorTypeInfo),
             ["inheritedOptions"] = JsonSerializer.SerializeToNode(
-                VisibleOptions(request.Syntax.InheritedOptions, request.IncludeHidden),
+                SafeOptions(request.Syntax.InheritedOptions, request.IncludeHidden),
                 CommandModelJson.OptionListTypeInfo),
             ["globalOptions"] = JsonSerializer.SerializeToNode(
-                VisibleOptions(request.Syntax.GlobalOptions, request.IncludeHidden),
+                SafeOptions(request.Syntax.GlobalOptions, request.IncludeHidden),
                 CommandModelJson.OptionListTypeInfo),
             ["shadowed"] = Shadowed(request),
         };
@@ -104,7 +104,7 @@ public static class JsonHelpRenderer
                 ["id"] = JsonValue.Create(shadowed.Id.Value),
                 ["sourceId"] = JsonValue.Create(shadowed.SourceId),
                 ["command"] = JsonSerializer.SerializeToNode(
-                    Visible(shadowed.Command, request.IncludeHidden),
+                    Safe(shadowed.Command, request.IncludeHidden),
                     CommandModelJson.DescriptorTypeInfo),
             });
         }
@@ -133,56 +133,68 @@ public static class JsonHelpRenderer
     }
 
     /// <summary>
-    /// Strips what the caller did not ask to see, throughout the subtree.
+    /// Strips what the caller did not ask to see and masks secret defaults throughout the
+    /// subtree.
     /// </summary>
     /// <remarks>
     /// Hidden means hidden in both renderings. A hidden option that a person cannot find in
     /// <c>--help</c> but a script can read out of <c>--help --json</c> would be hidden from
-    /// exactly the wrong audience.
+    /// exactly the wrong audience. Secret defaults are masked in every command in the tree,
+    /// including descendants and shadowed commands, because the JSON document carries the whole
+    /// projected descriptor tree rather than only the current command.
     /// </remarks>
-    private static CommandDescriptor Visible(CommandDescriptor command, bool includeHidden)
+    private static CommandDescriptor Safe(CommandDescriptor command, bool includeHidden)
     {
-        if (includeHidden)
-        {
-            return command;
-        }
-
         var children = ImmutableArray.CreateBuilder<CommandDescriptor>(command.Subcommands.Length);
 
         foreach (var child in command.Subcommands)
         {
-            if (child.Visibility != CommandVisibility.Hidden)
+            if (includeHidden || child.Visibility != CommandVisibility.Hidden)
             {
-                children.Add(Visible(child, includeHidden: false));
+                children.Add(Safe(child, includeHidden));
             }
         }
 
         return command with
         {
-            Options = VisibleOptions(command.Options, includeHidden: false),
+            Options = SafeOptions(command.Options, includeHidden),
+            Arguments = SafeArguments(command.Arguments),
             Subcommands = children.ToImmutable(),
         };
     }
 
-    private static ImmutableArray<OptionDescriptor> VisibleOptions(
+    private static ImmutableArray<OptionDescriptor> SafeOptions(
         ImmutableArray<OptionDescriptor> options,
         bool includeHidden)
     {
-        if (includeHidden)
-        {
-            return options;
-        }
-
         var visible = ImmutableArray.CreateBuilder<OptionDescriptor>(options.Length);
 
         foreach (var option in options)
         {
-            if (!option.Hidden)
+            if (!includeHidden && option.Hidden)
             {
-                visible.Add(option);
+                continue;
             }
+
+            visible.Add(option.Secret && option.DefaultValue is { Length: > 0 }
+                ? option with { DefaultValue = Redaction.Marker }
+                : option);
         }
 
         return visible.ToImmutable();
+    }
+
+    private static ImmutableArray<ArgumentDescriptor> SafeArguments(ImmutableArray<ArgumentDescriptor> arguments)
+    {
+        var safe = ImmutableArray.CreateBuilder<ArgumentDescriptor>(arguments.Length);
+
+        foreach (var argument in arguments)
+        {
+            safe.Add(argument.Secret && argument.DefaultValue is { Length: > 0 }
+                ? argument with { DefaultValue = Redaction.Marker }
+                : argument);
+        }
+
+        return safe.ToImmutable();
     }
 }

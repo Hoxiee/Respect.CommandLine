@@ -69,7 +69,10 @@ public static class CompletionProtocol
 
             if (result.FilePattern is { Length: > 0 } filePattern)
             {
-                writer.Write(Flatten(filePattern));
+                if (IsSafeFilePattern(filePattern))
+                {
+                    writer.Write(Flatten(filePattern));
+                }
             }
 
             if (result.InsertionPrefix is { Length: > 0 } insertionPrefix)
@@ -179,6 +182,19 @@ public static class CompletionProtocol
     /// and prose occasionally contains a newline. Refusing to complete because of it would punish
     /// the user for the author's formatting.
     /// </remarks>
+    private static bool IsSafeFilePattern(string pattern)
+    {
+        foreach (var character in pattern)
+        {
+            if (char.IsControl(character) || character is '(' or ')')
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static string? Flatten(string? text)
     {
         if (text is null)

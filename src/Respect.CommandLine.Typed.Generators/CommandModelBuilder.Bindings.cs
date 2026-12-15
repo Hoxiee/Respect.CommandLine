@@ -64,9 +64,11 @@ internal static partial class CommandModelBuilder
             TargetTypeFq = shape.TargetTypeFq,
             TargetIsReference = shape.TargetIsReference,
             TargetIsNullableValue = shape.TargetIsNullableValue,
+            TargetIsNullableReference = shape.TargetIsNullableReference,
             ElementTypeFq = shape.ElementTypeFq,
             ElementIsReference = shape.ElementIsReference,
             ElementIsNullableValue = shape.ElementIsNullableValue,
+            ElementIsNullableReference = shape.ElementIsNullableReference,
         };
 
         var valueTypeSymbol = shape.IsCollection ? shape.ElementUnderlyingType! : shape.ValueUnderlyingType!;
@@ -115,10 +117,10 @@ internal static partial class CommandModelBuilder
 
             binding.ValueKind = ValueKind.BuiltIn;
             binding.DescriptorValueType = KnownNames.Boolean;
-            binding.RawTypeFq = FullyQualified(valueTypeSymbol);
+            binding.RawTypeFq = FullyQualifiedForPattern(valueTypeSymbol);
             binding.ArityMin = 0;
             binding.ArityMax = 0;
-            binding.Required = false;
+            binding.Required = GetNamedBool(bindingAttribute, "Required", false);
             binding.Repeatable = false;
             binding.Negatable = GetNamedBool(bindingAttribute, "Negatable", false);
             binding.Recursive = GetNamedBool(bindingAttribute, "Recursive", false);
@@ -159,11 +161,11 @@ internal static partial class CommandModelBuilder
             binding.ValueKind = ValueKind.CustomConverter;
             binding.ConverterFieldName = AddOrGetConverter(model, converterTypeFq);
             binding.DescriptorValueTypeIsConverterExpression = true;
-            binding.RawTypeFq = FullyQualified(valueTypeSymbol);
+            binding.RawTypeFq = FullyQualifiedForPattern(valueTypeSymbol);
 
             if (shape.IsCollection && shape.ElementIsNullableValue)
             {
-                binding.RawTypeFq = FullyQualified(shape.ElementUnderlyingType!);
+                binding.RawTypeFq = FullyQualifiedForPattern(shape.ElementUnderlyingType!);
             }
         }
         else if (valueTypeSymbol.TypeKind == TypeKind.Enum)
@@ -207,7 +209,7 @@ internal static partial class CommandModelBuilder
 
                     binding.ValueKind = ValueKind.BuiltIn;
                     binding.DescriptorValueType = explicitValueType;
-                    binding.RawTypeFq = FullyQualified(valueTypeSymbol);
+                    binding.RawTypeFq = FullyQualifiedForPattern(valueTypeSymbol);
                 }
                 else
                 {
@@ -215,14 +217,14 @@ internal static partial class CommandModelBuilder
                     // host; the generated binder checks the property's CLR type directly.
                     binding.ValueKind = ValueKind.BuiltIn;
                     binding.DescriptorValueType = explicitValueType;
-                    binding.RawTypeFq = FullyQualified(valueTypeSymbol);
+                    binding.RawTypeFq = FullyQualifiedForPattern(valueTypeSymbol);
                 }
             }
             else if (TryGetBuiltInTypeName(valueTypeSymbol, out var builtInName))
             {
                 binding.ValueKind = ValueKind.BuiltIn;
                 binding.DescriptorValueType = builtInName;
-                binding.RawTypeFq = FullyQualified(valueTypeSymbol);
+                binding.RawTypeFq = FullyQualifiedForPattern(valueTypeSymbol);
             }
             else
             {
@@ -500,7 +502,7 @@ internal static partial class CommandModelBuilder
         binding.ValueKind = ValueKind.Enum;
         binding.Enum = enumModel;
         binding.DescriptorValueType = KnownNames.String;
-        binding.RawTypeFq = FullyQualified(compilation.GetSpecialType(SpecialType.System_String));
+        binding.RawTypeFq = FullyQualifiedForPattern(compilation.GetSpecialType(SpecialType.System_String));
 
         foreach (var token in enumModel.Tokens)
         {
@@ -756,9 +758,20 @@ internal static partial class CommandModelBuilder
         }
         else if (kind == (int)CompletionKindValue.Values)
         {
+            var completionHadNull = false;
             var values = completionAttribute is null
                 ? new List<string>()
-                : ReadCompletionValues(completionAttribute);
+                : ReadCompletionValues(completionAttribute, out completionHadNull);
+
+            if (completionAttribute is not null && completionHadNull)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.InvalidCompletion,
+                    location,
+                    $"property '{binding.PropertyName}' has a null completion value");
+                return false;
+            }
 
             if (values.Count == 0 || values.Any(static value => string.IsNullOrWhiteSpace(value)))
             {
@@ -775,15 +788,26 @@ internal static partial class CommandModelBuilder
         else if (kind == (int)CompletionKindValue.File)
         {
             completion.FilePattern = completionAttribute is null ? null : GetNamedString(completionAttribute, "FilePattern");
+
+            if (completion.FilePattern is { } filePattern
+                && filePattern.Any(static character => char.IsControl(character) || character is '(' or ')'))
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.InvalidCompletion,
+                    location,
+                    $"property '{binding.PropertyName}' has a completion file pattern containing a control character or parenthesis");
+                return false;
+            }
         }
 
         binding.Completion = completion;
         return true;
     }
 
-    private static List<string> ReadCompletionValues(AttributeData attribute)
+    private static List<string> ReadCompletionValues(AttributeData attribute, out bool hadNull)
     {
-        var named = GetNamedStringArray(attribute, "Values", out _);
+        var named = GetNamedStringArray(attribute, "Values", out hadNull);
 
         if (named.Count > 0)
         {
@@ -792,7 +816,8 @@ internal static partial class CommandModelBuilder
 
         if (attribute.ConstructorArguments.Length > 1)
         {
-            var values = ReadStringArray(attribute.ConstructorArguments[1], out _);
+            var values = ReadStringArray(attribute.ConstructorArguments[1], out var constructorHadNull);
+            hadNull = hadNull || constructorHadNull;
 
             if (values.Count > 0)
             {
@@ -1024,11 +1049,15 @@ internal static partial class CommandModelBuilder
 
         public bool TargetIsNullableValue;
 
+        public bool TargetIsNullableReference;
+
         public string ElementTypeFq = string.Empty;
 
         public bool ElementIsReference;
 
         public bool ElementIsNullableValue;
+
+        public bool ElementIsNullableReference;
 
         public ITypeSymbol? ValueUnderlyingType;
 
@@ -1078,6 +1107,8 @@ internal static partial class CommandModelBuilder
                 shape.ElementUnderlyingType = elementType;
                 shape.ElementTypeFq = FullyQualified(elementType);
                 shape.ElementIsReference = elementType.IsReferenceType;
+                shape.ElementIsNullableReference = elementType.IsReferenceType
+                    && elementType.NullableAnnotation == NullableAnnotation.Annotated;
             }
 
             return shape;
@@ -1093,6 +1124,8 @@ internal static partial class CommandModelBuilder
         else
         {
             shape.TargetIsReference = type.IsReferenceType;
+            shape.TargetIsNullableReference = type.IsReferenceType
+                && type.NullableAnnotation == NullableAnnotation.Annotated;
             shape.TargetTypeFq = FullyQualified(type);
             shape.ValueUnderlyingType = type;
         }
@@ -1641,6 +1674,9 @@ internal static partial class CommandModelBuilder
 
     private static string FullyQualified(ITypeSymbol type)
         => type.ToDisplayString(TypeFormat);
+
+    private static string FullyQualifiedForPattern(ITypeSymbol type)
+        => type.ToDisplayString(RuntimeTypeFormat);
 
     private static string EscapeIdentifier(string identifier)
     {

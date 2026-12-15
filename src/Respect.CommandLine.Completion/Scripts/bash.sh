@@ -9,7 +9,7 @@ _respect_completion_%FUNCTION%()
     local line=${COMP_LINE:0:$COMP_POINT}
     local trailer directive pattern insertionPrefix item
     local word prefix value stem index char wordQuote valueQuote escaped
-    local -a lines paths
+    local -a lines paths commands
 
     # COMP_POINT counts bytes and the truncation above counts characters, so a cursor placed
     # after multibyte text is off by the difference. At the end of the line, which is where
@@ -163,10 +163,6 @@ _respect_completion_%FUNCTION%()
         compopt -o filenames
     fi
 
-    if (( directive & 4 )); then
-        mapfile -t -O "${#paths[@]}" paths < <(compgen -c -- "$value")
-    fi
-
     for item in ${paths[@]+"${paths[@]}"}; do
         item=$stem$item
 
@@ -176,6 +172,29 @@ _respect_completion_%FUNCTION%()
 
         COMPREPLY+=("${item#"$prefix"}")
     done
+
+    if (( directive & 4 )); then
+        mapfile -t commands < <(compgen -c -- "$value")
+
+        for item in ${commands[@]+"${commands[@]}"}; do
+            item=$stem$item
+
+            if [[ -n $valueQuote ]]; then
+                item=$item$valueQuote
+            fi
+
+            item=${item#"$prefix"}
+            printf -v escaped '%q' "$item"
+
+            if [[ -n $wordQuote && $escaped == "$item" ]]; then
+                item=$wordQuote$item$wordQuote
+            else
+                item=$escaped
+            fi
+
+            COMPREPLY+=("$item")
+        done
+    fi
 
     if (( directive & 16 )); then
         compopt -o nospace

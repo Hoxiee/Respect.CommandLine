@@ -739,6 +739,20 @@ internal sealed class CompletionSnapshotReader : IDisposable
                     return false;
                 }
             }
+            else if (json.ValueTextEquals("filePattern"u8))
+            {
+                if (!json.Read() || json.TokenType != JsonTokenType.String)
+                {
+                    return false;
+                }
+
+                var pattern = json.GetString();
+
+                if (pattern is null || !IsSafeFilePattern(pattern))
+                {
+                    return false;
+                }
+            }
             else if (!json.Read() || !SkipValue(ref json))
             {
                 return false;
@@ -746,6 +760,19 @@ internal sealed class CompletionSnapshotReader : IDisposable
         }
 
         return false;
+    }
+
+    private static bool IsSafeFilePattern(string pattern)
+    {
+        foreach (var character in pattern)
+        {
+            if (char.IsControl(character) || character is '(' or ')')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ParseNames(

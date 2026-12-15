@@ -128,6 +128,25 @@ public sealed class BashScriptTests
     }
 
     [Fact]
+    public async Task ShellMetacharactersInCommandCandidatesAreInert()
+    {
+        const string candidate = "rclx$(touch pwned)";
+        var result = await CompleteAsync(":4\n", "stub rclx", directory =>
+        {
+            var path = Path.Combine(directory, candidate);
+            File.WriteAllText(path, "");
+
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        });
+
+        Assert.Contains(@"rclx\$\(touch\ pwned\)", result.Candidates);
+        Assert.DoesNotContain(candidate, result.Candidates);
+    }
+
+    [Fact]
     public async Task ShellMetacharactersInCandidatesAreInert()
     {
         const string candidate = "x$(touch pwned)";

@@ -5,7 +5,14 @@
 Report a vulnerability privately through GitHub's **Report a vulnerability** button on the
 Security tab, not as a public issue. Expect an acknowledgement within a few days.
 
-While `0.x`, fixes go to the current release only.
+## Supported versions
+
+| Version | Security fixes |
+|---|---|
+| `1.0.x` | Yes |
+| `< 1.0` | No |
+
+Fixes go to the current supported 1.0.x release; earlier releases are not patched separately.
 
 ## What is in scope
 

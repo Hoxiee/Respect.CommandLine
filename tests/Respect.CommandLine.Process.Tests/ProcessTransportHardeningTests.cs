@@ -78,6 +78,68 @@ public sealed class ProcessTransportHardeningTests
     }
 
     [Fact]
+    public void WorkerDescriptorValidationRejectsNullNestedDeclarations()
+    {
+        var descriptor = CommandBuilder.Create("worker.broken", "broken")
+            .Option("ok", option => option.Takes(ValueTypeRef.String))
+            .Build() with
+        {
+            Options = [null!, new OptionDescriptor { Name = "ok", Arity = Arity.ExactlyOne, ValueType = ValueTypeRef.String }],
+        };
+
+        var exception = Assert.Throws<ProcessProtocolException>(
+            () => ProcessInvoker.ValidateDescriptorTree(descriptor, "worker"));
+
+        Assert.Contains("null option", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WorkerDiagnosticValidationRejectsUnknownSeverityAndNestedNulls()
+    {
+        Assert.Throws<ProcessProtocolException>(() => ProcessInvoker.ValidateDiagnostic(
+            new Diagnostic
+            {
+                Code = DiagnosticCodes.HandlerFailed,
+                Severity = (DiagnosticSeverity)99,
+                Message = "bad severity",
+            },
+            "worker"));
+        Assert.Throws<ProcessProtocolException>(() => ProcessInvoker.ValidateDiagnostic(
+            new Diagnostic
+            {
+                Code = DiagnosticCodes.HandlerFailed,
+                Severity = DiagnosticSeverity.Error,
+                Message = "bad next command",
+                NextCommand = new NextCommand { Command = "x", Arguments = [null!] },
+            },
+            "worker"));
+        Assert.Throws<ProcessProtocolException>(() => ProcessInvoker.ValidateDiagnostic(
+            new Diagnostic
+            {
+                Code = DiagnosticCodes.HandlerFailed,
+                Severity = DiagnosticSeverity.Warning,
+                Message = "bad suggestion",
+                Suggestions = [null!],
+            },
+            "worker"));
+
+        var valid = ProcessInvoker.ValidateDiagnostic(
+            Diagnostic.Error(DiagnosticCodes.HandlerFailed, "fine"),
+            "worker");
+        Assert.Equal("fine", valid.Message);
+    }
+
+    [Fact]
+    public void OversizedTimeoutIsClampedInsteadOfThrowing()
+    {
+        using var source = ProcessInvoker.CreateTimeoutSource(TimeSpan.MaxValue);
+
+        Assert.NotNull(source);
+        Assert.Null(ProcessInvoker.CreateTimeoutSource(TimeSpan.Zero));
+        Assert.Null(ProcessInvoker.CreateTimeoutSource(TimeSpan.FromSeconds(-1)));
+    }
+
+    [Fact]
     public void CloningAWorkerTemplatePreservesCredentialsAndEnvironment()
     {
         var template = new ProcessStartInfo

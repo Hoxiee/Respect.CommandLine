@@ -109,6 +109,8 @@ internal sealed class BindingModel
 
     public bool TargetIsNullableValue;
 
+    public bool TargetIsNullableReference;
+
     public string? ExpectedTypeDisplay;
 
     public bool IsCollection;
@@ -120,6 +122,8 @@ internal sealed class BindingModel
     public bool ElementIsReference;
 
     public bool ElementIsNullableValue;
+
+    public bool ElementIsNullableReference;
 
     public ValueKind ValueKind;
 

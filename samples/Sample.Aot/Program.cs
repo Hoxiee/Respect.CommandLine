@@ -20,7 +20,7 @@ using var registration = registry.Register(new CommandContribution
 var application = new CommandLineApplication(registry, new ApplicationOptions
 {
     Name = "aot",
-    Version = "0.2.0",
+    Version = "1.0.0",
     Summary = "Proof that Respect.CommandLine runs as a native executable.",
 });
 

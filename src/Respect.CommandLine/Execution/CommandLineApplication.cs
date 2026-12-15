@@ -326,7 +326,7 @@ public sealed class CommandLineApplication
             current.WriteDiagnostic(Diagnostic.Error(
                 DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
 
-            return Complete(current, [], null, ExitCodes.Cancelled);
+            return Complete(current, output.RoutePath, output.RouteCommandId, ExitCodes.Cancelled);
         }
         finally
         {
@@ -384,6 +384,8 @@ public sealed class CommandLineApplication
         {
             syntax = GetSyntax(catalog, route.Command!);
             descriptor = syntax.Command;
+            slot.RoutePath = route.Path;
+            slot.RouteCommandId = route.Command!.Id;
         }
         else
         {
@@ -403,11 +405,12 @@ public sealed class CommandLineApplication
         {
             var rootSyntax = syntax;
             ParseResult? rootParse = null;
+            var rootSecretsAccepted = true;
 
             if (!route.Remaining.IsEmpty)
             {
                 rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
-                SeedSecrets(rootSyntax, rootParse, slot.Redactor);
+                rootSecretsAccepted = SeedSecrets(rootSyntax, rootParse, slot.Redactor);
 
                 // The prescan is intentionally value-blind and stops at the first `--`. When an
                 // option consumes that `--` as its value, a later --json/--no-color/--help/
@@ -440,6 +443,13 @@ public sealed class CommandLineApplication
                 return Complete(output, [], null, ExitCodes.UsageError);
             }
 
+            if (!rootSecretsAccepted)
+            {
+                output.WriteDiagnostic(SecretRejectedDiagnostic(rootSyntax.Command.Name));
+                EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
+                return Complete(output, [], null, ExitCodes.UsageError);
+            }
+
             if (flags.Version && !flags.Help)
             {
                 // Reported before the version line, not swallowed: `acme --version buld` is still
@@ -463,8 +473,13 @@ public sealed class CommandLineApplication
 
                 if (flags.Help)
                 {
-                    EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: true);
-                    return Complete(output, [], null, ExitCodes.Success);
+                    return Complete(
+                        output,
+                        [],
+                        null,
+                        EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: true)
+                            ? ExitCodes.Success
+                            : ExitCodes.Failure);
                 }
 
                 // A line made only of valid global options names no command, but it is not a
@@ -477,8 +492,13 @@ public sealed class CommandLineApplication
                     return Complete(output, [], null, ExitCodes.UsageError);
                 }
 
-                EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help);
-                return Complete(output, [], null, ExitCodes.Success);
+                return Complete(
+                    output,
+                    [],
+                    null,
+                    EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
+                        ? ExitCodes.Success
+                        : ExitCodes.Failure);
             }
 
             // A bare invocation is a request for help, not a mistake: full help, standard output,
@@ -492,8 +512,13 @@ public sealed class CommandLineApplication
                 return Complete(output, [], null, ExitCodes.UsageError);
             }
 
-            EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help);
-            return Complete(output, [], null, ExitCodes.Success);
+            return Complete(
+                output,
+                [],
+                null,
+                EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
+                    ? ExitCodes.Success
+                    : ExitCodes.Failure);
         }
 
         var command = route.Command!;
@@ -521,7 +546,7 @@ public sealed class CommandLineApplication
 
         // Register secret command-line tokens before any parser diagnostic can quote them. A
         // malformed value for a secret option must be redacted even though the command never runs.
-        SeedSecrets(syntax, parse, slot.Redactor);
+        var secretsAccepted = SeedSecrets(syntax, parse, slot.Redactor);
 
         AdoptLateStandardFlags(ref output, terminal, syntax, parse, slot.Redactor);
         slot.Output = output;
@@ -534,6 +559,13 @@ public sealed class CommandLineApplication
         Report(output, syntax.Diagnostics);
 
         Report(output, inputDiagnostics);
+
+        if (!secretsAccepted)
+        {
+            output.WriteDiagnostic(SecretRejectedDiagnostic(descriptor.Name));
+            EmitUsage(output, Request(), Owns(syntax, HelpOption));
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
 
         // A response file or quoted command line that could not be read is an input error, not a
         // usage detail help is allowed to hide: the missing arguments might be exactly the ones
@@ -561,8 +593,13 @@ public sealed class CommandLineApplication
         // mistyping something needs the help, and printing both would bury it.
         if (helpRequested)
         {
-            EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true);
-            return Complete(output, route.Path, command.Id, ExitCodes.Success);
+            return Complete(
+                output,
+                route.Path,
+                command.Id,
+                EmitHelp(output, Request(), catalog, isRoot: false, isExplicitHelp: true)
+                    ? ExitCodes.Success
+                    : ExitCodes.Failure);
         }
 
         if (Owns(syntax, VersionOption) && parse.WasSpecified(VersionOption.Name))
@@ -585,8 +622,15 @@ public sealed class CommandLineApplication
                 ? BindingDefaults()
                 : BindingDefaults().WithCommandPath(route.Path));
 
-        SeedBoundSecrets(syntax, binding.Values, slot.Redactor);
+        var boundSecretsAccepted = SeedBoundSecrets(syntax, binding.Values, slot.Redactor);
         Report(output, binding.Diagnostics);
+
+        if (!boundSecretsAccepted)
+        {
+            output.WriteDiagnostic(SecretRejectedDiagnostic(descriptor.Name));
+            EmitUsage(output, Request(), Owns(syntax, HelpOption));
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
 
         if (binding.HasErrors)
         {
@@ -1005,8 +1049,10 @@ public sealed class CommandLineApplication
         return new StandardFlags(helpLong, helpShort, version, json, noColor);
     }
 
-    private static void SeedSecrets(CommandSyntax syntax, ParseResult parse, SecretRedactor redactor)
+    private static bool SeedSecrets(CommandSyntax syntax, ParseResult parse, SecretRedactor redactor)
     {
+        var secrets = new List<string?>();
+
         foreach (var option in syntax.Options)
         {
             if (option?.Secret != true)
@@ -1016,7 +1062,7 @@ public sealed class CommandLineApplication
 
             if (option.DefaultValue is { Length: > 0 } declared)
             {
-                redactor.AddSecret(declared);
+                secrets.Add(declared);
             }
 
             if (!parse.TryGetOption(option.Name, out var parsed))
@@ -1026,7 +1072,7 @@ public sealed class CommandLineApplication
 
             foreach (var value in parsed.Values)
             {
-                redactor.AddSecret(value.Text);
+                secrets.Add(value.Text);
             }
         }
 
@@ -1039,7 +1085,7 @@ public sealed class CommandLineApplication
 
             if (argument.DefaultValue is { Length: > 0 } declared)
             {
-                redactor.AddSecret(declared);
+                secrets.Add(declared);
             }
 
             if (!parse.TryGetArgument(argument.Name, out var parsed))
@@ -1049,18 +1095,22 @@ public sealed class CommandLineApplication
 
             foreach (var value in parsed.Values)
             {
-                redactor.AddSecret(value.Text);
+                secrets.Add(value.Text);
             }
         }
+
+        return redactor.AddSecrets(secrets);
     }
 
-    private static void SeedBoundSecrets(CommandSyntax syntax, IParsedValues values, SecretRedactor redactor)
+    private static bool SeedBoundSecrets(CommandSyntax syntax, IParsedValues values, SecretRedactor redactor)
     {
+        var secrets = new List<string?>();
+
         foreach (var option in syntax.Options)
         {
             if (option?.Secret == true)
             {
-                SeedBoundSecretValues(values, option.Name, redactor);
+                CollectBoundSecretValues(values, option.Name, secrets);
             }
         }
 
@@ -1068,12 +1118,14 @@ public sealed class CommandLineApplication
         {
             if (argument?.Secret == true)
             {
-                SeedBoundSecretValues(values, argument.Name, redactor);
+                CollectBoundSecretValues(values, argument.Name, secrets);
             }
         }
+
+        return redactor.AddSecrets(secrets);
     }
 
-    private static void SeedBoundSecretValues(IParsedValues values, string name, SecretRedactor redactor)
+    private static void CollectBoundSecretValues(IParsedValues values, string name, List<string?> secrets)
     {
         foreach (var value in values.GetRawValues(name))
         {
@@ -1082,9 +1134,16 @@ public sealed class CommandLineApplication
                 continue;
             }
 
-            redactor.AddSecret(value is string text ? text : DefaultValueText.From(value));
+            secrets.Add(value is string text ? text : DefaultValueText.From(value));
         }
     }
+
+    private static Diagnostic SecretRejectedDiagnostic(string target)
+        => Diagnostic.Error(
+            DiagnosticCodes.SecretRejected,
+            $"A secret value for '{target}' exceeds the maximum length of {SecretRedactor.MaxSecretLength} characters " +
+            "and cannot be redacted safely. Shorten the secret or pass it through a different channel.",
+            target);
 
     private static bool HasError(ImmutableArray<Diagnostic> diagnostics)
     {
@@ -1346,7 +1405,7 @@ public sealed class CommandLineApplication
         };
     }
 
-    private void EmitHelp(
+    private bool EmitHelp(
         ConsoleOutput output,
         HelpRequest request,
         CommandCatalog catalog,
@@ -1355,8 +1414,21 @@ public sealed class CommandLineApplication
     {
         if (output.IsMachineReadable)
         {
-            output.SetData(JsonHelpRenderer.Document(request));
-            return;
+            try
+            {
+                output.SetData(JsonHelpRenderer.Document(request));
+                return true;
+            }
+            catch (Exception exception) when (IsSerializationFailure(exception))
+            {
+                output.SetData(null);
+                output.WriteDiagnostic(Diagnostic.Error(
+                    DiagnosticCodes.HandlerFailed,
+                    $"The help model could not be serialized as JSON: " +
+                    $"{exception.GetType().Name}: {exception.Message}",
+                    request.Syntax.Command.Name));
+                return false;
+            }
         }
 
         var model = HelpModel.For(request);
@@ -1376,12 +1448,13 @@ public sealed class CommandLineApplication
 
             if (renderer(context))
             {
-                return;
+                return true;
             }
         }
 
         output.Write(TextHelpRenderer.RenderWithOptions(
             model, Options.Help.Resolve(output.Width, output.SupportsColor)));
+        return true;
     }
 
     /// <summary>
@@ -1576,6 +1649,10 @@ public sealed class CommandLineApplication
         public ConsoleOutput? Output { get; set; }
 
         public SecretRedactor Redactor { get; init; } = new();
+
+        public ImmutableArray<string> RoutePath { get; set; }
+
+        public CommandId? RouteCommandId { get; set; }
 
         public bool InitialDiagnosticsReported { get; set; }
     }

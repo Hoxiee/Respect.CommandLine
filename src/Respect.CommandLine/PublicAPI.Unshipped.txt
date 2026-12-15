@@ -1,9 +1,1 @@
 #nullable enable
-Respect.CommandLine.ApplicationOptions.Redaction.get -> Respect.CommandLine.SecretRedactor?
-Respect.CommandLine.ApplicationOptions.Redaction.init -> void
-Respect.CommandLine.ConsoleOutput.ConsoleOutput(Respect.CommandLine.TerminalCapabilities? capabilities, bool machineReadable, System.IO.TextWriter? standardOutput, System.IO.TextWriter? standardError, Respect.CommandLine.SecretRedactor! redactor) -> void
-Respect.CommandLine.ConsoleOutput.NextCommands.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.NextCommand!>
-Respect.CommandLine.ConsoleOutput.Redaction.get -> Respect.CommandLine.SecretRedactor!
-Respect.CommandLine.OutputEnvelope.NextCommands.get -> System.Collections.Immutable.ImmutableArray<Respect.CommandLine.NextCommand!>
-Respect.CommandLine.OutputEnvelope.NextCommands.init -> void
-const Respect.CommandLine.OutputEnvelope.CurrentVersion = 2 -> int

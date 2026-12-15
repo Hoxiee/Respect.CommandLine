@@ -115,6 +115,16 @@ internal sealed class CatalogBuilder
 
             foreach (var contribution in pending)
             {
+                if (contribution.ParentPath.Length >= MaxDepth)
+                {
+                    _diagnostics.Add(Diagnostic.Error(
+                        DiagnosticCodes.InvalidDescriptor,
+                        $"'{contribution.Descriptor.Name}' from '{contribution.SourceId}' mounts under a path " +
+                        $"more than {MaxDepth} deep. The command was dropped.",
+                        contribution.Descriptor.Name));
+                    continue;
+                }
+
                 if (TryResolveParent(contribution.ParentPath, out var scope))
                 {
                     Place(

@@ -142,7 +142,10 @@ the script never turns a malformed answer into candidates. Only the last non-emp
 trailer, so a candidate value beginning with `:` remains a candidate. Control characters and
 Unicode line/paragraph separators (U+2028/U+2029) in candidate values, summaries, file patterns,
 and insertion prefixes are folded to spaces so a descriptor or provider cannot inject extra
-protocol lines.
+protocol lines. File completion patterns are restricted to shell-safe glob text: descriptor
+validation, snapshot parsing and the protocol reject or omit patterns containing control characters
+or parentheses, and the zsh script falls back to plain `_files` completion if it ever receives one,
+because zsh glob qualifiers such as `(e:...)` can execute commands.
 
 The completion command passes the user line after `--` so tokens such as `--json` remain input to
 the completion request. A line longer than 65,536 UTF-16 code units returns the error trailer

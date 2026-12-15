@@ -75,8 +75,12 @@ internal static class ProcessValueCodec
         uint number => new ProcessScalar { Kind = "uint", Text = number.ToString(CultureInfo.InvariantCulture) },
         long number => new ProcessScalar { Kind = "long", Text = number.ToString(CultureInfo.InvariantCulture) },
         ulong number => new ProcessScalar { Kind = "ulong", Text = number.ToString(CultureInfo.InvariantCulture) },
-        float number => new ProcessScalar { Kind = "float", Text = number.ToString("R", CultureInfo.InvariantCulture) },
-        double number => new ProcessScalar { Kind = "double", Text = number.ToString("R", CultureInfo.InvariantCulture) },
+        float number when float.IsFinite(number) => new ProcessScalar { Kind = "float", Text = number.ToString("R", CultureInfo.InvariantCulture) },
+        float number => throw new NotSupportedException(
+            $"non-finite float value '{number.ToString(CultureInfo.InvariantCulture)}' cannot cross the process boundary."),
+        double number when double.IsFinite(number) => new ProcessScalar { Kind = "double", Text = number.ToString("R", CultureInfo.InvariantCulture) },
+        double number => throw new NotSupportedException(
+            $"non-finite double value '{number.ToString(CultureInfo.InvariantCulture)}' cannot cross the process boundary."),
         decimal number => new ProcessScalar { Kind = "decimal", Text = number.ToString(CultureInfo.InvariantCulture) },
         Guid guid => new ProcessScalar { Kind = "guid", Text = guid.ToString("D", CultureInfo.InvariantCulture) },
         Uri uri => new ProcessScalar { Kind = "uri", Text = uri.OriginalString },

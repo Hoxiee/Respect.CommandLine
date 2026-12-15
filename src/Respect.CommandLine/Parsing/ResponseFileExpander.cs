@@ -1,6 +1,10 @@
 using System.Buffers;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
+
+#pragma warning disable SYSLIB1054, CA5392 // Static DllImport is the AOT-safe, BCL-only option for these POSIX calls.
 
 namespace Respect.CommandLine;
 
@@ -439,16 +443,12 @@ public static class ResponseFileExpander
 
             try
             {
-                using var stream = new FileStream(
-                    fullPath,
-                    new FileStreamOptions
-                    {
-                        Mode = FileMode.Open,
-                        Access = FileAccess.Read,
-                        Share = FileShare.Read | FileShare.Delete,
-                        Options = FileOptions.SequentialScan,
-                        BufferSize = BufferSize,
-                    });
+                using var stream = OpenVerifiedFile(fullPath, options.MaxFileBytes, sourceIndex);
+
+                if (stream is null)
+                {
+                    return false;
+                }
 
                 while (true)
                 {
@@ -546,6 +546,238 @@ public static class ResponseFileExpander
                 ArrayPool<byte>.Shared.Return(buffer);
             }
         }
+
+        private FileStream? OpenVerifiedFile(string fullPath, long maxBytes, int sourceIndex)
+        {
+            if (OperatingSystem.IsWindows() && fullPath.StartsWith(@"\\.\", StringComparison.Ordinal))
+            {
+                AddDiagnostic(
+                    DiagnosticCodes.ResponseFileFailed,
+                    $"Response file '{Shorten(fullPath)}' uses a device path, not a regular file.",
+                    sourceIndex);
+                return null;
+            }
+
+            if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
+            {
+                return OpenVerifiedUnix(fullPath, maxBytes, sourceIndex);
+            }
+
+            try
+            {
+                var stream = new FileStream(
+                    fullPath,
+                    new FileStreamOptions
+                    {
+                        Mode = FileMode.Open,
+                        Access = FileAccess.Read,
+                        Share = FileShare.Read | FileShare.Delete,
+                        Options = FileOptions.SequentialScan,
+                        BufferSize = BufferSize,
+                    });
+
+                if (stream.Length < 0 || stream.Length > maxBytes)
+                {
+                    stream.Dispose();
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' exceeds the limit of {maxBytes} bytes.",
+                        sourceIndex);
+                    return null;
+                }
+
+                return stream;
+            }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                AddDiagnostic(
+                    DiagnosticCodes.ResponseFileNotFound,
+                    $"Response file '{Shorten(fullPath)}' was not found.",
+                    sourceIndex);
+                return null;
+            }
+            catch (Exception exception) when (IsReadFailure(exception))
+            {
+                AddDiagnostic(
+                    DiagnosticCodes.ResponseFileFailed,
+                    $"Response file '{Shorten(fullPath)}' could not be read: {Describe(exception)}",
+                    sourceIndex);
+                return null;
+            }
+        }
+
+        private FileStream? OpenVerifiedUnix(string fullPath, long maxBytes, int sourceIndex)
+        {
+            const int eNoEntry = 2;
+            const int eNoDirectory = 20;
+            int fd = UnixOpen(fullPath, UnixReadOnly | UnixOpenNonBlocking | UnixOpenCloseOnExec | UnixOpenNoControllingTerminal, 0);
+
+            if (fd < 0)
+            {
+                int error = Marshal.GetLastPInvokeError();
+
+                if (error is eNoEntry or eNoDirectory)
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileNotFound,
+                        $"Response file '{Shorten(fullPath)}' was not found.",
+                        sourceIndex);
+                }
+                else
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' could not be opened (errno {error}).",
+                        sourceIndex);
+                }
+
+                return null;
+            }
+
+            bool transferred = false;
+
+            try
+            {
+                if (!TryStatUnix(fd, out int mode, out long size))
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' could not be inspected.",
+                        sourceIndex);
+                    return null;
+                }
+
+                if ((mode & UnixFileTypeMask) != UnixRegularFile || size < 0)
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' is not a regular file.",
+                        sourceIndex);
+                    return null;
+                }
+
+                if (size > maxBytes)
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' exceeds the limit of {maxBytes} bytes.",
+                        sourceIndex);
+                    return null;
+                }
+
+                SafeFileHandle handle;
+                try
+                {
+                    handle = new SafeFileHandle((IntPtr)fd, ownsHandle: true);
+                }
+                catch (Exception exception) when (IsReadFailure(exception))
+                {
+                    AddDiagnostic(
+                        DiagnosticCodes.ResponseFileFailed,
+                        $"Response file '{Shorten(fullPath)}' could not be read: {Describe(exception)}",
+                        sourceIndex);
+                    return null;
+                }
+
+                transferred = true;
+                var stream = new FileStream(handle, FileAccess.Read, BufferSize, isAsync: false);
+                return stream;
+            }
+            finally
+            {
+                if (!transferred)
+                {
+                    _ = UnixClose(fd);
+                }
+            }
+        }
+
+        private static bool TryStatUnix(int fd, out int mode, out long size)
+        {
+            mode = 0;
+            size = 0;
+
+            if (OperatingSystem.IsLinux())
+            {
+                if (Statx(fd, string.Empty, AtEmptyPath, StatxType | StatxMode | StatxSize, out LinuxStatx stat) != 0
+                    || (stat.Mask & StatxType) == 0
+                    || stat.Size > long.MaxValue)
+                {
+                    return false;
+                }
+
+                mode = stat.Mode;
+                size = (long)stat.Size;
+                return true;
+            }
+
+            if (FStat(fd, out MacStat nativeStat) != 0)
+            {
+                return false;
+            }
+
+            mode = nativeStat.Mode;
+            size = nativeStat.Size;
+            return true;
+        }
+
+        private const int UnixReadOnly = 0;
+        private const int UnixNonBlocking = 0x800;
+        private const int UnixCloseOnExec = 0x80000;
+        private const int UnixNoControllingTerminal = 0x100;
+        private const int AtEmptyPath = 0x1000;
+        private const uint StatxType = 0x1;
+        private const uint StatxMode = 0x2;
+        private const uint StatxSize = 0x200;
+        private const int UnixFileTypeMask = 0xF000;
+        private const int UnixRegularFile = 0x8000;
+
+        private static readonly int UnixOpenNonBlocking = OperatingSystem.IsMacOS() ? 0x4 : UnixNonBlocking;
+        private static readonly int UnixOpenCloseOnExec = OperatingSystem.IsMacOS() ? 0x1000000 : UnixCloseOnExec;
+        private static readonly int UnixOpenNoControllingTerminal = OperatingSystem.IsMacOS() ? 0x20000 : UnixNoControllingTerminal;
+
+        [StructLayout(LayoutKind.Explicit, Size = 256)]
+        private struct LinuxStatx
+        {
+            [FieldOffset(0)]
+            public uint Mask;
+
+            [FieldOffset(28)]
+            public ushort Mode;
+
+            [FieldOffset(40)]
+            public ulong Size;
+        }
+
+        [StructLayout(LayoutKind.Explicit, Size = 144)]
+        private struct MacStat
+        {
+            [FieldOffset(4)]
+            public ushort Mode;
+
+            [FieldOffset(96)]
+            public long Size;
+        }
+
+        [DllImport("libc", EntryPoint = "open", SetLastError = true)]
+        private static extern int UnixOpen(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string pathname,
+            int flags,
+            uint mode);
+
+        [DllImport("libc", EntryPoint = "close", SetLastError = true)]
+        private static extern int UnixClose(int fd);
+
+        [DllImport("libc", EntryPoint = "statx", SetLastError = true)]
+        private static extern int Statx(
+            int dirfd,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string pathname,
+            int flags,
+            uint mask,
+            out LinuxStatx buffer);
+
+        [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+        private static extern int FStat(int fd, out MacStat buffer);
 
         private bool TryResolvePath(string fileText, out string fullPath, out string error)
         {

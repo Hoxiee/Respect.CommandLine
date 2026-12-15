@@ -6,7 +6,7 @@ using Respect.CommandLine;
 using Respect.CommandLine.Typed;
 using Sample.Typed;
 
-var application = StaticCommandLineApplication.Create("typed", "0.2.0", "Proof that typed commands run under native AOT.")
+var application = StaticCommandLineApplication.Create("typed", "1.0.0", "Proof that typed commands run under native AOT.")
     .Configure(options => options with { Converters = options.Converters.With(GreetArgs.Converters) })
     .Command(GreetArgs.Descriptor, new TypedCommandHandler<GreetArgs>(new GreetHandler()))
     .Build();

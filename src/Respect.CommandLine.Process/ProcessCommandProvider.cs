@@ -67,9 +67,7 @@ public sealed class ProcessCommandProvider : ICommandProvider
     /// </exception>
     public async ValueTask<IReadOnlyList<CommandContribution>> GetCommandsAsync(CancellationToken cancellationToken)
     {
-        using var timeoutSource = Timeout is { } declaredTimeout && declaredTimeout > TimeSpan.Zero
-            ? new CancellationTokenSource(declaredTimeout)
-            : null;
+        using var timeoutSource = ProcessInvoker.CreateTimeoutSource(Timeout);
         using var linkedSource = timeoutSource is null
             ? null
             : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);

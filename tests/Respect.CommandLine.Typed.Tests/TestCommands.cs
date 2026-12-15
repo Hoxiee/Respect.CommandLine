@@ -334,3 +334,63 @@ internal sealed class FakeParsedValues : IParsedValues
         return Array.Empty<object?>();
     }
 }
+
+[Command("tests.nullability", "nullability")]
+public sealed partial class NullabilityArgs
+{
+    [Option("required-text")]
+    public string RequiredText { get; set; } = string.Empty;
+
+    [Option("nullable-text")]
+    public string? NullableText { get; set; }
+
+    [Option("required-array")]
+    public string[] RequiredArray { get; set; } = Array.Empty<string>();
+
+    [Option("nullable-array")]
+    public string?[] NullableArray { get; set; } = Array.Empty<string?>();
+
+    [Option("required-list")]
+    public List<string> RequiredList { get; set; } = new();
+
+    [Option("nullable-list")]
+    public List<string?> NullableList { get; set; } = new();
+
+    [Option("required-immutable")]
+    public ImmutableArray<string> RequiredImmutable { get; set; } = ImmutableArray<string>.Empty;
+
+    [Option("nullable-immutable")]
+    public ImmutableArray<string?> NullableImmutable { get; set; } = ImmutableArray<string?>.Empty;
+
+    [Option("required-custom")]
+    [ValueConverter(typeof(NullReturningConverter))]
+    public Duration RequiredCustom { get; set; } = new(0);
+
+    [Option("nullable-custom")]
+    [ValueConverter(typeof(NullReturningConverter))]
+    public Duration? NullableCustom { get; set; }
+
+    [Argument("required-arg", Required = true)]
+    public string RequiredArg { get; set; } = string.Empty;
+
+    [Argument("nullable-arg", Required = false)]
+    public string? NullableArg { get; set; }
+}
+
+public sealed class NullReturningConverter : IValueConverter
+{
+    public string TypeName => "tests.null";
+
+    public bool TryConvert(
+        string raw,
+        ValueConversionContext context,
+        out object? value,
+        out string? error)
+    {
+        _ = raw;
+        _ = context;
+        value = null;
+        error = null;
+        return true;
+    }
+}

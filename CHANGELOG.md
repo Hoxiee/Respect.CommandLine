@@ -3,7 +3,11 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## Unreleased
+## 1.0.0 - 2026-12-15
+
+The first stable release. The public API, plugin ABI, JSON envelope (contract 2) and diagnostic
+codes are now covered by the semantic versioning policy in [docs/versioning.md](docs/versioning.md).
+The five packages ship from the same 1.0.0 tag and lockstep version line.
 
 ### Added
 
@@ -34,8 +38,33 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 - **Confined completion file I/O.** `ConfinedFile` anchors Linux/macOS directory descriptors and
   Windows directory handles, refuses symlinks/reparse points/FIFOs/devices and lexical path
   escapes, stages atomic writes and deletes without path-based truncation; snapshot read/write/
-  invalidate and completion script installation use it. Supported-platform P/Invoke failures fail
-  closed; unsupported platforms keep a documented best-effort fallback.
+  invalidation and completion script installation use it. Supported-platform P/Invoke failures and
+  unsupported platforms fail closed (reads miss, writes and deletes return false).
+
+### Security hardening
+
+- **Redaction invariants.** The replacement marker is chosen so that inserting it between
+  surrounding text cannot recreate another registered secret, streaming redaction refreshes secrets
+  added between chunks, JSON object keys are redacted alongside values, diagnostics re-redact on
+  read, oversized secrets fail closed with `RCL1019` before a handler runs, and batch seeding avoids
+  quadratic snapshot rebuilds.
+- **Secret help output.** `--help --json` masks secret option and argument defaults throughout the
+  projected command tree, including descendants and shadowed commands.
+- **Deep catalog trees.** Mounted contributions that exceed the 32-level depth bound are dropped
+  with `RCL2001`, and help serialization failures are caught and emitted as a valid envelope.
+- **Completion execution boundaries.** Bash escapes command-kind candidates; zsh refuses file
+  patterns containing control characters or parentheses before passing them to `_path_files`;
+  descriptor validation, snapshot parsing and protocol output enforce the same shell-safe pattern
+  rule. Snapshot headers reject UNC/device paths and invalid environment names.
+- **Process boundary validation.** Worker descriptor trees reject nested nulls before catalog
+  build; worker diagnostics reject unknown severities, null suggestions and malformed nested next
+  commands; non-finite floats are rejected at encode time; oversized timeouts are clamped instead
+  of throwing.
+- **Response files.** Unix response files open with non-blocking flags and verify the opened
+  descriptor is a regular file of bounded size, closing the FIFO-swap race.
+- **Typed generator.** Generated hint names are injective; invalid descriptor combinations are
+  rejected at compile time; generated binders enforce reference-type nullability.
+- **Cancellation envelopes** preserve the resolved command path and identifier.
 
 ### Changed
 
