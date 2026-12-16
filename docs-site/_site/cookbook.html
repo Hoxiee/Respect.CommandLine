@@ -1,0 +1,819 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cookbook · Respect.CommandLine</title>
+<meta name="description" content="Runnable recipes for the patterns a Respect.CommandLine application usually needs. Every snippet uses the public API in this repository; the complete, compil...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html" aria-current="page">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#static-cli">Static CLI</a></li>
+<li><a class="toc-depth-2" href="#dynamic-cli-and-runtime-registration">Dynamic CLI and runtime registration</a></li>
+<li><a class="toc-depth-2" href="#options-environment-and-validation">Options, environment, and validation</a></li>
+<li><a class="toc-depth-2" href="#typed-commands-and-output-schemas">Typed commands and output schemas</a></li>
+<li><a class="toc-depth-2" href="#json-output-and-captured-execution">JSON output and captured execution</a></li>
+<li><a class="toc-depth-2" href="#shell-completion">Shell completion</a></li>
+<li><a class="toc-depth-2" href="#mcp-server-client-config-and-security">MCP server, client config, and security</a></li>
+<li><a class="toc-depth-2" href="#testing-host">Testing host</a></li>
+<li><a class="toc-depth-2" href="#observability">Observability</a></li>
+<li><a class="toc-depth-2" href="#plugins-and-out-of-process-commands">Plugins and out-of-process commands</a></li>
+<li><a class="toc-depth-2" href="#migration-scan">Migration scan</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="cookbook">Cookbook</h1>
+<p>Runnable recipes for the patterns a Respect.CommandLine application usually needs. Every snippet
+uses the public API in this repository; the complete, compiling version of the main patterns lives
+in <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Cookbook/Program.cs"><code>samples/Sample.Cookbook</code></a>.</p>
+<p>The sample has a <code>build</code> command (descriptor options, validation, schema, structured output), a
+typed <code>greet</code> command, a <code>repo sync</code> group with completion, MCP commands, and a hidden
+<code>self-check</code> command that exercises dynamic registration, plugins, testing, captured execution,
+and observability in process.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet build samples/Sample.Cookbook/Sample.Cookbook.csproj
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook --help
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook build -j 4 src/App.csproj --json
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook mcp describe
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook self-check</code></pre>
+<h2 id="static-cli">Static CLI</h2>
+<p>Commands are immutable descriptors; handlers are plain objects or delegates. For a closed
+application, <code>StaticCommandLineApplication</code> validates the tree, builds one immutable catalog, and
+returns a <code>StaticCommandLineApplication</code> with no registration methods.</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var build = CommandBuilder.Create(&quot;acme.build&quot;, &quot;build&quot;)
+    .Summary(&quot;Compile a project.&quot;)
+    .Option(&quot;configuration&quot;, option =&gt; option
+        .Short(&#39;c&#39;)
+        .Takes(ValueTypeRef.String)
+        .AllowedValues(&quot;debug&quot;, &quot;release&quot;)
+        .Default(&quot;debug&quot;)
+        .ValueName(&quot;NAME&quot;))
+    .Option(&quot;jobs&quot;, option =&gt; option
+        .Short(&#39;j&#39;)
+        .Takes(ValueTypeRef.Int32)
+        .Default(1)
+        .ValueName(&quot;N&quot;))
+    .Argument(&quot;project&quot;, argument =&gt; argument
+        .Required()
+        .OfType(ValueTypeRef.Path)
+        .CompletesFiles(&quot;*.csproj&quot;))
+    .Build();
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;, &quot;Acme developer tools.&quot;)
+    .Command(build, context =&gt;
+    {
+        var project = context.Values.GetValueOrDefault&lt;string&gt;(&quot;project&quot;) ?? string.Empty;
+        var configuration = context.Values.GetValueOrDefault&lt;string&gt;(&quot;configuration&quot;) ?? &quot;debug&quot;;
+        var jobs = context.Values.GetValueOrDefault&lt;int&gt;(&quot;jobs&quot;);
+
+        context.Output.WriteLine($&quot;Building {project} ({configuration}, {jobs} jobs).&quot;);
+        context.Output.AddData(&quot;project&quot;, project);
+        context.Output.AddData(&quot;configuration&quot;, configuration);
+        context.Output.AddData(&quot;jobs&quot;, jobs);
+        return ExitCodes.Success;
+    })
+    .Build();
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>Inline subcommands are part of the same descriptor tree. Register a handler for each inline
+subcommand&#39;s stable identifier:</p>
+<pre data-lang="csharp"><code class="language-csharp">var repo = CommandBuilder.Create(&quot;acme.repo&quot;, &quot;repo&quot;)
+    .Summary(&quot;Manage repositories.&quot;)
+    .Subcommand(&quot;acme.repo.sync&quot;, &quot;sync&quot;, sync =&gt; sync
+        .Summary(&quot;Synchronize with the remote.&quot;)
+        .Argument(&quot;remote&quot;, argument =&gt; argument.Optional()))
+    .Build();
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(repo)
+    .Handler(&quot;acme.repo.sync&quot;, context =&gt;
+    {
+        var remote = context.Values.GetValueOrDefault&lt;string&gt;(&quot;remote&quot;) ?? &quot;origin&quot;;
+        context.Output.WriteLine($&quot;Synchronizing {remote}.&quot;);
+        return ExitCodes.Success;
+    })
+    .Build();</code></pre>
+<p><code>Build()</code> throws <code>CommandRegistrationException</code> with every declaration error (for example a
+duplicate option or a required option with a default). Let the exception reach the host so a broken
+application fails loudly instead of silently dropping a command.</p>
+<h2 id="dynamic-cli-and-runtime-registration">Dynamic CLI and runtime registration</h2>
+<p>Use <code>CommandLineApplication</code> over a mutable <code>CommandRegistry</code> when commands are composed at runtime,
+including plugins and out-of-process transports. Handlers live in <code>CommandHandlerRegistry</code> (also
+available as <code>application.Handlers</code>).</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var registry = new CommandRegistry();
+var build = CommandBuilder.Create(&quot;acme.build&quot;, &quot;build&quot;)
+    .Summary(&quot;Compile a project.&quot;)
+    .Argument(&quot;project&quot;, argument =&gt; argument.Required())
+    .Build();
+
+using var registration = registry.Register(new CommandContribution
+{
+    Descriptor = build,
+    SourceId = &quot;acme&quot;,
+    Priority = CommandContribution.BuiltInPriority,
+});
+
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = &quot;acme&quot;,
+    Version = &quot;1.0.0&quot;,
+    Summary = &quot;Acme developer tools.&quot;,
+});
+
+application.Handlers.Add(build.Id, context =&gt;
+{
+    var project = context.Values.GetValueOrDefault&lt;string&gt;(&quot;project&quot;) ?? string.Empty;
+    context.Output.WriteLine($&quot;Building {project}.&quot;);
+    context.Output.AddData(&quot;project&quot;, project);
+    return ExitCodes.Success;
+});
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>Dispose a registration token to remove its contributions. <code>CommandRegistry.CatalogChanged</code> fires
+when the catalog changes, which is what the MCP server uses to emit
+<code>notifications/tools/list_changed</code>. Use <code>StaticCommandLineApplication</code> when the tree is fixed: it
+has no registry, no provider registration surface, and no invoker chain to mutate.</p>
+<h2 id="options-environment-and-validation">Options, environment, and validation</h2>
+<p>Declare value constraints on the descriptor where the parser can enforce them, then add a host
+validator for rules that depend on several bound values.</p>
+<pre data-lang="csharp"><code class="language-csharp">var build = CommandBuilder.Create(&quot;acme.build&quot;, &quot;build&quot;)
+    .Summary(&quot;Compile a project.&quot;)
+    .Option(&quot;configuration&quot;, option =&gt; option
+        .Short(&#39;c&#39;)
+        .Takes(ValueTypeRef.String)
+        .AllowedValues(&quot;debug&quot;, &quot;release&quot;)
+        .Default(&quot;debug&quot;))
+    .Option(&quot;jobs&quot;, option =&gt; option
+        .Short(&#39;j&#39;)
+        .Takes(ValueTypeRef.Int32)
+        .FromEnvironment(&quot;ACME_JOBS&quot;)
+        .Default(1))
+    .Option(&quot;cache&quot;, option =&gt; option
+        .Negatable()
+        .Summary(&quot;Use the build cache; --no-cache disables it.&quot;))
+    .Option(&quot;verbose&quot;, option =&gt; option
+        .Short(&#39;v&#39;)
+        .Repeatable()
+        .Summary(&quot;Increase verbosity.&quot;))
+    .Option(&quot;token&quot;, option =&gt; option
+        .Takes(ValueTypeRef.String)
+        .Secret()
+        .Summary(&quot;Secret value; redacted from output, diagnostics, and data.&quot;))
+    .Option(&quot;output&quot;, option =&gt; option
+        .Takes(ValueTypeRef.Path)
+        .CompletesDirectories())
+    .Argument(&quot;project&quot;, argument =&gt; argument
+        .Required()
+        .OfType(ValueTypeRef.Path)
+        .CompletesFiles(&quot;*.csproj&quot;))
+    .Build();
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(build, context =&gt;
+    {
+        var jobs = context.Values.GetValueOrDefault&lt;int&gt;(&quot;jobs&quot;);
+        context.Output.WriteLine($&quot;Building with {jobs} jobs.&quot;);
+        context.Output.AddData(&quot;jobs&quot;, jobs);
+        context.Output.AddData(&quot;cache&quot;, context.Values.HasFlag(&quot;cache&quot;));
+        context.Output.AddData(&quot;verbosity&quot;, context.Values.GetOccurrenceCount(&quot;verbose&quot;));
+        return ExitCodes.Success;
+    })
+    .Validator(&quot;acme.build&quot;, validation =&gt;
+    {
+        if (validation.Values.GetValueOrDefault&lt;int&gt;(&quot;jobs&quot;) &gt; 64)
+        {
+            validation.AddError(&quot;--jobs cannot exceed 64.&quot;, &quot;jobs&quot;);
+        }
+
+        if (validation.Values.HasFlag(&quot;cache&quot;)
+            &amp;&amp; validation.Values.GetOccurrenceCount(&quot;verbose&quot;) &gt; 0)
+        {
+            validation.AddWarning(&quot;Verbose output can make cache diagnostics noisy.&quot;, &quot;verbose&quot;);
+        }
+    })
+    .Build();</code></pre>
+<p>Binding precedence is command line, then the option&#39;s environment variable, then host
+configuration sources, then the declared default. <code>context.Values.GetSource(&quot;jobs&quot;)</code> reports which
+source won. <code>AddError</code> emits <code>RCL1017</code>, prevents the handler from running, and exits with
+<code>ExitCodes.UsageError</code> (<code>2</code>); <code>AddWarning</code> reports the warning and lets the handler run.</p>
+<p>Useful descriptor constraints:</p>
+<ul>
+<li><p><code>Required()</code> for a value that must come from some source;</p></li>
+<li><p><code>AllowedValues(...)</code> for a case-insensitive closed set, binding the declared spelling;</p></li>
+<li><p><code>ConflictsWith(...)</code> and <code>DependsOn(...)</code> for option relationships;</p></li>
+<li><p><code>Recursive()</code> to make an option available on every descendant command;</p></li>
+<li><p><code>Repeatable()</code> / <code>TakesMany(...)</code> for repeated values;</p></li>
+<li><p><code>Negatable()</code> for a flag that also accepts <code>--no-name</code>;</p></li>
+<li><p><code>Secret()</code> for values redacted everywhere the framework writes;</p></li>
+<li><p><code>CompletesFiles(...)</code>, <code>CompletesDirectories()</code>, and <code>CompletesWith(...)</code> for completion hints.</p></li>
+</ul>
+<p>Custom configuration sources implement <code>IConfigurationSource</code> and are registered in
+<code>ApplicationOptions.ConfigurationSources</code>. Register custom types through
+<code>ApplicationOptions.Converters</code> (for example with a <code>ValueConverterRegistry</code> built by
+<code>options.Converters.With(new MyConverter())</code>), and use <code>DescriptorValidator.Validate(descriptor)</code> to
+inspect a declaration before registering it.</p>
+<h2 id="typed-commands-and-output-schemas">Typed commands and output schemas</h2>
+<p>Declare a command with attributes instead of builder calls. The source generator emits a plain
+<code>CommandDescriptor</code>, a reflection-free binder, enum mappings, and completion hooks; register the
+generated <code>Converters</code> when the command declares custom converters or enum mappings.</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Collections.Immutable;
+using Respect.CommandLine;
+using Respect.CommandLine.Typed;
+
+public enum GreetingStyle
+{
+    Plain,
+
+    [Value(&quot;jsonl&quot;)]
+    JsonLines,
+}
+
+public sealed record GreetResult
+{
+    public required string Message { get; init; }
+    public int Times { get; init; }
+    public required string Style { get; init; }
+}
+
+[Command(&quot;acme.greet&quot;, &quot;greet&quot;, Summary = &quot;Greet someone.&quot;, OutputType = typeof(GreetResult))]
+public sealed partial class GreetArgs
+{
+    [Argument(Required = true, Summary = &quot;Who to greet.&quot;)]
+    public string Name { get; set; } = string.Empty;
+
+    [Option(&quot;times&quot;, Short = &#39;n&#39;, Default = &quot;1&quot;, Summary = &quot;How many times.&quot;)]
+    public int Times { get; set; }
+
+    [Flag(&quot;loud&quot;, Short = &#39;l&#39;, Negatable = true, Summary = &quot;Shout the greeting.&quot;)]
+    public bool Loud { get; set; }
+
+    [Option(&quot;style&quot;, Default = &quot;plain&quot;, Summary = &quot;Output style.&quot;)]
+    public GreetingStyle Style { get; set; }
+
+    [Passthrough]
+    public ImmutableArray&lt;string&gt; Extra { get; set; } = ImmutableArray&lt;string&gt;.Empty;
+}
+
+internal sealed class GreetHandler : ITypedCommandHandler&lt;GreetArgs&gt;
+{
+    public ValueTask&lt;CommandResult&gt; ExecuteAsync(
+        GreetArgs arguments,
+        CommandContext context,
+        CancellationToken cancellationToken)
+    {
+        var message = (arguments.Loud ? &quot;HELLO&quot; : &quot;Hello&quot;) + &quot;, &quot; + arguments.Name + &quot;!&quot;;
+        context.Output.WriteLine(message);
+        context.Output.AddData(&quot;message&quot;, message);
+        context.Output.AddData(&quot;times&quot;, arguments.Times);
+        context.Output.AddData(&quot;style&quot;, arguments.Style == GreetingStyle.JsonLines ? &quot;jsonl&quot; : &quot;plain&quot;);
+        return ValueTask.FromResult(CommandResult.Success);
+    }
+}</code></pre>
+<p>Register the generated descriptor and pass the generated converters through the host:</p>
+<pre data-lang="csharp"><code class="language-csharp">var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Configure(options =&gt; options with { Converters = options.Converters.With(GreetArgs.Converters) })
+    .Command(GreetArgs.Descriptor, new TypedCommandHandler&lt;GreetArgs&gt;(new GreetHandler()))
+    .Build();</code></pre>
+<p><code>OutputType</code> on <code>[Command]</code> emits a JSON Schema for the public properties of <code>GreetResult</code>
+(camelCase names, honoring <code>[JsonPropertyName]</code> and <code>[JsonIgnore]</code>). A non-typed command uses the
+same idea with <code>CommandBuilder.OutputSchema(...)</code>. For an AOT-safe typed payload, build the schema
+from source-generated metadata and write the same metadata at runtime:</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Text.Json.Serialization;
+
+public sealed record BuildResult
+{
+    public required string Project { get; init; }
+    public int Jobs { get; init; }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(BuildResult))]
+internal sealed partial class AcmeJsonContext : JsonSerializerContext;</code></pre>
+<pre data-lang="csharp"><code class="language-csharp">var build = CommandBuilder.Create(&quot;acme.build&quot;, &quot;build&quot;)
+    .Summary(&quot;Compile a project.&quot;)
+    .Argument(&quot;project&quot;, argument =&gt; argument.Required())
+    .OutputSchema(AcmeJsonContext.Default.BuildResult)
+    .Build();
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(build, context =&gt;
+    {
+        var result = new BuildResult
+        {
+            Project = context.Values.GetValueOrDefault&lt;string&gt;(&quot;project&quot;) ?? string.Empty,
+            Jobs = 4,
+        };
+
+        context.Output.SetData(result, AcmeJsonContext.Default.BuildResult);
+        return ExitCodes.Success;
+    })
+    .Build();</code></pre>
+<p>A raw schema is also accepted: <code>.OutputSchema(&quot;&quot;&quot;{&quot;type&quot;:&quot;object&quot;,&quot;properties&quot;:{&quot;project&quot;:{&quot;type&quot;:&quot;string&quot;}},&quot;required&quot;:[&quot;project&quot;]}&quot;&quot;&quot;)</code>.
+The schema is metadata only; the engine never reshapes <code>data</code> to fit it. MCP exposes it as a
+conditional <code>outputSchema</code> constraint applied to <code>data</code> when <code>status</code> is <code>Success</code> (error results
+may carry null or partial data), and <code>respect://schema/output</code> carries the generic envelope
+schema.
+The full descriptor schema is in <a href="schema/index.html"><code>docs/schema/README.md</code></a>.</p>
+<h2 id="json-output-and-captured-execution">JSON output and captured execution</h2>
+<p>Every command accepts <code>--json</code>. Standard output then contains one envelope and nothing else;
+prose, progress, and logs go to standard error. The envelope always has the same eight keys:
+<code>contractVersion</code>, <code>command</code>, <code>commandId</code>, <code>status</code>, <code>exitCode</code>, <code>data</code>, <code>nextCommands</code>, and
+<code>diagnostics</code>.</p>
+<pre data-lang="sh"><code class="language-sh">acme build -j 8 src/App.csproj --json | jq -e &#39;.status == &quot;Success&quot; and .data.jobs == 8&#39;</code></pre>
+<p>Handlers should write through <code>context.Output</code>, never <code>Console</code>. <code>WriteLine</code> is the prose lane;
+<code>AddData</code> contributes to <code>data</code>; <code>SetData</code> replaces the payload; <code>IOutput.IsMachineReadable</code> is set
+when <code>--json</code> is active. A failure still produces a valid envelope with diagnostics:</p>
+<pre data-lang="csharp"><code class="language-csharp">internal sealed class BuildHandler : ICommandHandler
+{
+    public ValueTask&lt;CommandResult&gt; ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
+    {
+        var project = context.Values.GetValueOrDefault&lt;string&gt;(&quot;project&quot;) ?? string.Empty;
+
+        if (project.EndsWith(&quot;.sln&quot;, StringComparison.OrdinalIgnoreCase))
+        {
+            return ValueTask.FromResult(CommandResult.Failure(
+                Diagnostic.Error(&quot;ACME0001&quot;, &quot;Build a project, not a solution.&quot;),
+                ExitCodes.Failure));
+        }
+
+        context.Output.WriteLine($&quot;Building {project}.&quot;);
+        context.Output.AddData(&quot;project&quot;, project);
+        context.Output.AddData(&quot;values&quot;, context.DescribeValues());
+
+        return ValueTask.FromResult(CommandResult.Success.WithNext(new NextCommand
+        {
+            Command = &quot;acme test&quot;,
+            Arguments = [project],
+            Title = &quot;Run tests&quot;,
+        }));
+    }
+}</code></pre>
+<p>For an embedded host, library, or test that needs the outcome without configuring writers, use
+the captured <code>ExecuteAsync</code> pair on <code>StaticCommandLineApplication</code> / <code>CommandLineApplication</code>.
+Arguments are literal tokens: no response-file expansion and no shell splitting.</p>
+<pre data-lang="csharp"><code class="language-csharp">var result = await application.ExecuteAsync(
+    [&quot;build&quot;, &quot;--jobs&quot;, &quot;4&quot;, &quot;src/App.csproj&quot;],
+    cancellationToken).ConfigureAwait(false);
+
+if (result.ExitCode != ExitCodes.Success)
+{
+    Console.Error.WriteLine(result.Text);
+    foreach (var diagnostic in result.Envelope.Diagnostics)
+    {
+        Console.Error.WriteLine($&quot;{diagnostic.Code}: {diagnostic.Message}&quot;);
+    }
+
+    return result.ExitCode;
+}
+
+var jobs = result.Envelope.Data?[&quot;jobs&quot;]?.GetValue&lt;int&gt;();
+var json = result.Envelope.ToJsonString(indented: true);</code></pre>
+<p><code>CommandExecutionResult</code> carries <code>ExitCode</code>, the redacted <code>Envelope</code>, and the human <code>Text</code>.
+<code>CommandExecutionOptions</code> can supply host services such as a progress reporter:</p>
+<pre data-lang="csharp"><code class="language-csharp">var result = await application.ExecuteAsync(
+    [&quot;build&quot;, &quot;src/App.csproj&quot;],
+    new CommandExecutionOptions { Progress = myReporter },
+    cancellationToken).ConfigureAwait(false);</code></pre>
+<p>Inside a handler, report optional progress with <code>context.Progress?.Report(done, total, message)</code>.
+Ordinary CLI runs leave <code>Progress</code> null; MCP turns updates into <code>notifications/progress</code> when a
+<code>tools/call</code> request carries a <code>progressToken</code>.</p>
+<h2 id="shell-completion">Shell completion</h2>
+<p>Reference <code>Respect.CommandLine.Completion</code> and call <code>AddCompletion()</code>. The static builder accepts
+providers before <code>Build()</code>; a dynamic application calls <code>application.AddCompletion(providers)</code> after
+registration. The application then has <code>completion bash|zsh|fish|powershell [--install]</code> and
+<code>completion complete -- &quot;&lt;line&gt;&quot;</code>.</p>
+<pre data-lang="csharp"><code class="language-csharp">var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(build, context =&gt; ExitCodes.Success)
+    .AddCompletion([new BranchProvider()])
+    .Build();</code></pre>
+<p>Runtime values are supplied by an <code>ICompletionProvider</code> and referenced by name:</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Collections.Immutable;
+using Respect.CommandLine;
+
+internal sealed class BranchProvider : ICompletionProvider
+{
+    public string Name =&gt; &quot;branches&quot;;
+
+    public ValueTask&lt;ImmutableArray&lt;CompletionItem&gt;&gt; GetItemsAsync(
+        CompletionContext context,
+        CancellationToken cancellationToken)
+    {
+        var candidates = context.GetArgument(&quot;remote&quot;)?.Value is &quot;upstream&quot;
+            ? new[] { &quot;main&quot;, &quot;next&quot; }
+            : new[] { &quot;main&quot;, &quot;develop&quot; };
+
+        return ValueTask.FromResult(
+            candidates
+                .Where(branch =&gt; branch.StartsWith(context.Word, StringComparison.Ordinal))
+                .Select(branch =&gt; CompletionItem.For(branch, &quot;Branch.&quot;))
+                .ToImmutableArray());
+    }
+}</code></pre>
+<p>Point the descriptor at the provider with <code>.CompletesWith(&quot;branches&quot;)</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">.Option(&quot;branch&quot;, option =&gt; option
+    .Short(&#39;b&#39;)
+    .Takes(ValueTypeRef.String)
+    .CompletesWith(&quot;branches&quot;))</code></pre>
+<p>Named providers that are not registered complete to nothing; they cannot launch a program named
+by a descriptor. Install the script with <code>acme completion bash --install</code> (or <code>zsh</code>, <code>fish</code>,
+<code>powershell</code>). See <a href="completion.html">Shell completion</a> and
+<a href="completion-cache.html">Cached completion</a> for the full protocol, cache snapshot, and shell support
+details.</p>
+<h2 id="mcp-server-client-config-and-security">MCP server, client config, and security</h2>
+<p>Reference <code>Respect.CommandLine.Mcp</code> and call <code>AddMcp()</code> on either kind of application. The package
+adds <code>mcp serve</code>, <code>mcp describe</code> (alias <code>manifest</code>), and <code>mcp config</code>. The same command descriptors
+become MCP tools, input and output schemas, annotations, and <code>respect://</code> resources.</p>
+<pre data-lang="csharp"><code class="language-csharp">var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;, &quot;Acme developer tools.&quot;)
+    .Command(&quot;acme.build&quot;, build =&gt; build
+        .Summary(&quot;Compile a project.&quot;)
+        .Option(&quot;jobs&quot;, option =&gt; option
+            .Short(&#39;j&#39;)
+            .Takes(ValueTypeRef.Int32)
+            .Default(1))
+        .Argument(&quot;project&quot;, argument =&gt; argument.Required().OfType(ValueTypeRef.Path)),
+        context =&gt; ExitCodes.Success)
+    .AddMcp()
+    .Build();
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>For a dynamic <code>CommandLineApplication</code>, call <code>application.AddMcp()</code> after creation. Serve over
+stdio by configuring a client to run the executable with <code>mcp serve</code>:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;acme&quot;: {
+      &quot;command&quot;: &quot;acme&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;, &quot;serve&quot;]
+    }
+  }
+}</code></pre>
+<p>Generate that snippet for a specific client with:</p>
+<pre data-lang="sh"><code class="language-sh">acme mcp config --client claude
+acme mcp config --client vscode --command /usr/local/bin/acme --name acme
+acme mcp describe | jq &#39;.tools[].name&#39;</code></pre>
+<p>Security is configured on <code>McpOptions.Security</code> (<code>McpSecurityOptions</code>). Denied tools are omitted
+from discovery and rejected with <code>RCL4001</code>; <code>ReadOnlyMode</code> allows only commands declared
+<code>ReadOnly()</code> with no <code>FileWrite</code>/<code>FileDelete</code> effects; destructive confirmation is fail-closed; and
+an <code>IMcpAuditSink</code> receives structured events. <code>McpJsonLinesAuditSink.OpenFile</code> provides the
+built-in append-only JSON Lines sink.</p>
+<pre data-lang="csharp"><code class="language-csharp">using var audit = McpJsonLinesAuditSink.OpenFile(&quot;/var/log/acme-mcp.jsonl&quot;);
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(
+        &quot;acme.build&quot;,
+        build =&gt; build.Summary(&quot;Compile a project.&quot;),
+        context =&gt; ExitCodes.Success)
+    .AddMcp(new McpOptions
+    {
+        ServerTitle = &quot;Acme developer tools&quot;,
+        Security = new McpSecurityOptions
+        {
+            AllowedTools = [&quot;acme.read*&quot;, &quot;acme.build&quot;],
+            DeniedTools = [&quot;acme.delete.production&quot;],
+            ReadOnlyMode = false,
+            Confirmation = McpConfirmationPolicy.Destructive,
+            ConfirmationTimeout = TimeSpan.FromSeconds(30),
+            ConfirmationHandler = static (request, cancellationToken) =&gt;
+                ValueTask.FromResult(McpConfirmationDecision.Allow),
+            AuditSink = audit,
+        },
+    })
+    .Build();
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>The confirmation handler is the host&#39;s authorization point: replace the unconditional <code>Allow</code>
+with a real prompt or policy check of <code>McpConfirmationRequest</code> (including its redacted
+<code>Arguments</code>, <code>CommandId</code>, <code>Effects</code>, and <code>Destructive</code> flag). When no handler is configured,
+destructive calls require MCP client elicitation and otherwise fail with <code>RCL4002</code>. Runtime
+operators can tighten a server without rebuilding it:</p>
+<pre data-lang="sh"><code class="language-sh">acme mcp serve --read-only
+acme mcp serve --allow &#39;acme.read*&#39; --allow &#39;acme.build&#39; --deny &#39;acme.delete*&#39;
+acme mcp serve --confirm all --audit /var/log/acme-mcp.jsonl</code></pre>
+<p>For tests or embedding, construct the server directly and use the same manifest or stdio methods:</p>
+<pre data-lang="csharp"><code class="language-csharp">var server = McpServer.Create(application);
+var manifest = await server.DescribeAsync(cancellationToken).ConfigureAwait(false);</code></pre>
+<p><code>McpServer.RunAsync(Stream input, Stream output, CancellationToken)</code> serves newline-delimited
+JSON-RPC 2.0 over any pair of streams. See <a href="mcp.html">MCP server</a> for protocol revisions, resources,
+input/output schema mapping, annotations, dynamic catalogs, and the full security/diagnostic
+contract.</p>
+<h2 id="testing-host">Testing host</h2>
+<p><code>Respect.CommandLine.Testing</code> runs an application in process through the same captured execution
+path as <code>ExecuteAsync</code>, without touching configured writers. Assertions throw
+<code>CommandAssertionException</code> (with the captured <code>Result</code>) and are framework-agnostic.</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+using Respect.CommandLine.Testing;
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(
+        &quot;acme.build&quot;,
+        command =&gt; command.Option(&quot;jobs&quot;, option =&gt; option.Takes(ValueTypeRef.Int32).Required()),
+        context =&gt;
+        {
+            context.Output.WriteLine(&quot;building&quot;);
+            context.Output.AddData(&quot;jobs&quot;, context.Values.GetValue&lt;int&gt;(&quot;jobs&quot;));
+            return ExitCodes.Success;
+        })
+    .Build();
+
+var host = new CommandTestHost(application);
+
+var success = await host.RunAsync(&quot;build&quot;, &quot;--jobs&quot;, &quot;4&quot;);
+success
+    .AssertSuccess()
+    .AssertNoErrors();
+
+var missing = await host.RunAsync(&quot;build&quot;);
+missing
+    .AssertFailure()
+    .AssertExitCode(ExitCodes.UsageError)
+    .AssertDiagnostic(DiagnosticCodes.MissingRequiredOption);
+
+// The result is also available for direct inspection.
+var json = success.Envelope.ToJsonString();</code></pre>
+<p><code>CommandTestHost</code> has constructors for both <code>StaticCommandLineApplication</code> and mutable
+<code>CommandLineApplication</code>; the mutable host reads a fresh catalog snapshot for each run. Arguments
+are literal tokens (no response-file expansion, no shell splitting). Pass <code>CommandExecutionOptions</code>
+and a <code>CancellationToken</code> through the explicit overload:</p>
+<pre data-lang="csharp"><code class="language-csharp">var result = await host.RunAsync(
+    [&quot;build&quot;, &quot;src/App.csproj&quot;],
+    new CommandExecutionOptions { Progress = reporter },
+    cancellationToken);</code></pre>
+<p>See <a href="testing.html">Testing commands</a> for the complete assertion table and captured execution
+details.</p>
+<h2 id="observability">Observability</h2>
+<p>The engine emits standard .NET <code>Activity</code> spans and <code>System.Diagnostics.Metrics</code> instruments under
+<code>RespectDiagnostics.SourceName</code> (<code>&quot;Respect.CommandLine&quot;</code>). With no listener attached there is no
+recording cost beyond the listener check. Spans are named <code>respect.command</code> and carry
+<code>respect.command.id</code>, <code>respect.command.name</code>, <code>respect.exit_code</code>, and <code>respect.status</code>. Metrics
+are <code>respect.command.executions</code> (counter) and <code>respect.command.duration</code> (histogram, seconds),
+tagged with the stable command id and status.</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using Respect.CommandLine;
+
+using var activityListener = new ActivityListener
+{
+    ShouldListenTo = source =&gt; source.Name == RespectDiagnostics.SourceName,
+    Sample = (ref ActivityCreationOptions&lt;ActivityContext&gt; _) =&gt; ActivitySamplingResult.AllData,
+    ActivityStopped = activity =&gt;
+    {
+        if (activity.DisplayName == &quot;respect.command&quot;)
+        {
+            Console.WriteLine(
+                $&quot;{activity.GetTagItem(&quot;respect.command.id&quot;)} &quot; +
+                $&quot;{activity.GetTagItem(&quot;respect.status&quot;)} &quot; +
+                $&quot;{activity.GetTagItem(&quot;respect.exit_code&quot;)}&quot;);
+        }
+    },
+};
+ActivitySource.AddActivityListener(activityListener);
+
+using var meterListener = new MeterListener
+{
+    InstrumentPublished = (instrument, listener) =&gt;
+    {
+        if (instrument.Meter.Name == RespectDiagnostics.SourceName)
+        {
+            listener.EnableMeasurementEvents(instrument);
+        }
+    },
+};
+meterListener.Start();
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>For OpenTelemetry, add the same names to the SDK:</p>
+<pre data-lang="csharp"><code class="language-csharp">builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =&gt; tracing.AddSource(RespectDiagnostics.SourceName))
+    .WithMetrics(metrics =&gt; metrics.AddMeter(RespectDiagnostics.SourceName));</code></pre>
+<p>Only handler execution is measured: parsing, help, and completion are not counted. MCP tool calls
+wrap the same invocation, so the same spans and metrics cover CLI and MCP runs. See
+<a href="observability.html">Observability</a> for the complete tag and instrument reference.</p>
+<h2 id="plugins-and-out-of-process-commands">Plugins and out-of-process commands</h2>
+<p>Plugin support is optional and explicit. A plugin references only
+<code>Respect.CommandLine.Abstractions</code>, declares commands as data through <code>ICommandProvider</code>, and
+supplies handlers through <code>ICommandHandlerResolver</code>. The host decides how assemblies are trusted
+and loaded; <code>StaticCommandLineApplication</code> has no plugin registration surface.</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+[assembly: PluginContract(ContractVersion.Current)]
+
+public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
+{
+    public string SourceId =&gt; &quot;sample-plugin&quot;;
+
+    public ValueTask&lt;IReadOnlyList&lt;CommandContribution&gt;&gt; GetCommandsAsync(CancellationToken cancellationToken)
+        =&gt; ValueTask.FromResult&lt;IReadOnlyList&lt;CommandContribution&gt;&gt;(
+        [
+            new CommandContribution
+            {
+                SourceId = SourceId,
+                Descriptor = CommandBuilder.Create(&quot;sample.greet&quot;, &quot;greet&quot;)
+                    .Summary(&quot;Greet someone.&quot;)
+                    .Argument(&quot;name&quot;, argument =&gt; argument.Optional())
+                    .Build(),
+            },
+        ]);
+
+    public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
+    {
+        handler = commandId.Value == &quot;sample.greet&quot; ? new GreetHandler() : null;
+        return handler is not null;
+    }
+
+    private sealed class GreetHandler : ICommandHandler
+    {
+        public ValueTask&lt;CommandResult&gt; ExecuteAsync(CommandContext context, CancellationToken cancellationToken)
+        {
+            var name = context.Values.GetValueOrDefault&lt;string&gt;(&quot;name&quot;) ?? &quot;world&quot;;
+            context.Output.WriteLine($&quot;Hello, {name}.&quot;);
+            context.Output.AddData(&quot;message&quot;, $&quot;Hello, {name}.&quot;);
+            return ValueTask.FromResult(CommandResult.Success);
+        }
+    }
+}</code></pre>
+<p>Register one instance as both command source and handler resolver on a dynamic host:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var registry = new CommandRegistry();
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = &quot;acme&quot;,
+    Version = &quot;1.0.0&quot;,
+});
+
+var plugin = new SamplePlugin();
+using var commandRegistration = registry.RegisterSource(plugin);
+using var handlerRegistration = application.Handlers.AddResolver(plugin);
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>A plugin can mount under an existing command with <code>CommandContribution.ParentPath = [&quot;build&quot;]</code>.
+When loading assemblies with <code>AssemblyLoadContext</code>, check
+<code>PluginContractAttribute.Version</code> with <code>ContractVersion.IsSupported(...)</code> before touching plugin
+types, give each plugin a collectible context, and share the host&#39;s
+<code>Respect.CommandLine.Abstractions</code> assembly. Send loader failures through
+<code>ApplicationOptions.InitialDiagnostics</code> so they obey <code>--json</code>. See <a href="plugins.html">Plugins</a> and
+<a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Cli/PluginLoader.cs"><code>samples/Sample.Cli/PluginLoader.cs</code></a> for a complete
+loader and trust discussion.</p>
+<p>Out-of-process commands keep the host&#39;s parser, help, and envelope while handlers run in a worker
+speaking newline-delimited JSON on stdio. Reference <code>Respect.CommandLine.Process</code>; use the mutable
+host because it owns the invoker chain. Host side:</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Diagnostics;
+using Respect.CommandLine;
+
+var workerStart = new ProcessStartInfo { FileName = &quot;acme-worker&quot; };
+
+var registry = new CommandRegistry();
+registry.RegisterSource(new ProcessCommandProvider(&quot;acme-worker&quot;, &quot;acme-worker&quot;, workerStart));
+
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = &quot;acme&quot;,
+    Version = &quot;1.0.0&quot;,
+});
+
+application.AddInvoker(new ProcessInvoker(&quot;acme-worker&quot;, workerStart));
+
+return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
+<p>Worker side:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var greet = CommandBuilder.Create(&quot;worker.greet&quot;, &quot;greet&quot;)
+    .Summary(&quot;Greet someone from a worker process.&quot;)
+    .Argument(&quot;name&quot;, argument =&gt; argument.Required())
+    .Build();
+
+var handlers = new CommandHandlerRegistry();
+handlers.Add(greet.Id, context =&gt;
+{
+    var name = context.Values.GetValueOrDefault&lt;string&gt;(&quot;name&quot;) ?? string.Empty;
+    context.Output.WriteLine($&quot;Hello {name}.&quot;);
+    context.Output.AddData(&quot;message&quot;, $&quot;Hello {name}.&quot;);
+    return ExitCodes.Success;
+});
+
+return await new CommandWorker([greet], handlers).RunAsync().ConfigureAwait(false);</code></pre>
+<p><code>ProcessCommandProvider.GetCommandsAsync</code> asks the worker for descriptors and tags each with the
+<code>process:NAME</code> invocation target; <code>ProcessInvoker</code> runs one worker per invocation and streams
+output/data/diagnostics back into the host&#39;s <code>IOutput</code>. Worker handlers can call the host through
+<code>ProcessHost.CallAsync(method, payload, cancellationToken)</code> when <code>ProcessHost.IsAvailable</code>; set
+<code>ProcessInvoker.HostCallHandler</code> on the host and <code>ProcessInvoker.Timeout</code> /
+<code>ProcessCommandProvider.Timeout</code> for bounds. Workers are trusted code with the host&#39;s permissions
+and are not a sandbox. The runnable pair is
+<a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Worker/Program.cs"><code>samples/Sample.Worker</code></a>; see
+<a href="out-of-process.html">Out-of-process commands</a> for the protocol and limits.</p>
+<h2 id="migration-scan">Migration scan</h2>
+<p><code>Respect.CommandLine.Migration</code> is a <code>dotnet tool</code> guidance scanner for System.CommandLine code.
+It reads C# files syntactically, never modifies source, and reports the Respect equivalent for each
+construct it recognizes.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan src --format markdown --output migration-report.md
+respect-migrate scan . --format json --fail-on blockers
+respect-migrate scan . --json | jq &#39;.data.counts&#39;</code></pre>
+<p>From this repository, run the tool project directly:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet run --project tools/Respect.CommandLine.Migration -- scan src --format text</code></pre>
+<p><code>PATH</code> defaults to <code>.</code>; <code>--format</code> accepts <code>text</code>, <code>json</code>, or <code>markdown</code>; <code>--fail-on</code> accepts
+<code>never</code>, <code>blockers</code>, or <code>warnings</code>; and <code>--output FILE</code> writes the report atomically (refusing
+symlinks and existing files unless <code>--force</code> is supplied). Exit <code>0</code> means the threshold was not
+reached, <code>1</code> means a scan/output error or a threshold hit, <code>2</code> is a usage error, and <code>130</code> is
+cancellation. The rule map covers <code>RootCommand</code>, <code>Command</code>, <code>Option</code>/<code>Argument</code>, <code>SetAction</code>,
+<code>AddCommand</code>, validators, completion, <code>Parse</code>/<code>Invoke</code>, response files, directives, and more.
+Review findings before rewriting: handler signatures, root/command layout, directives, and
+validation behavior still need a person. See
+<a href="migration.html">System.CommandLine migration tool</a> for the full rule map and report shape.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="getting-started.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Getting started</span></a>
+<a class="page-nav-link page-nav-next" href="mcp.html"><span class="page-nav-label">Next</span><span class="page-nav-title">MCP server</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

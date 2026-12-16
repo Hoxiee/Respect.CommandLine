@@ -38,6 +38,34 @@ internal readonly record struct McpProtocolContext(bool Modern, string Version)
 }
 
 /// <summary>
+/// Mutable protocol state owned by one transport session: the negotiated legacy revision and
+/// whether the legacy client declared elicitation support.
+/// </summary>
+internal sealed class McpSessionState
+{
+    internal string LegacyVersion { get; set; } = McpVersions.LatestLegacy;
+
+    internal bool LegacyElicitationSupported { get; set; }
+}
+
+/// <summary>
+/// The transport seam a request dispatcher uses for server-to-client messages.
+/// </summary>
+/// <remarks>
+/// Stdio writes one newline-delimited frame per message; HTTP writes SSE events and completes
+/// server-initiated requests from responses POSTed back to the session.
+/// </remarks>
+internal interface IMcpOutbound
+{
+    ValueTask<bool> WriteAsync(JsonNode message, CancellationToken cancellationToken);
+
+    ValueTask<JsonObject?> RequestAsync(
+        string method,
+        JsonObject parameters,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// Standard JSON-RPC and MCP error codes used by the server.
 /// </summary>
 internal static class McpErrorCodes
@@ -301,5 +329,53 @@ internal static class McpProtocolJson
 
         var kind = id.GetValueKind();
         return kind is JsonValueKind.String or JsonValueKind.Number;
+    }
+
+    internal static void CompleteClientResponse(
+        JsonObject message,
+        TaskCompletionSource<JsonObject?> completion)
+    {
+        if (message.TryGetPropertyValue("error", out var errorNode))
+        {
+            completion.TrySetException(ReadClientError(errorNode));
+            return;
+        }
+
+        if (!message.TryGetPropertyValue("result", out var resultNode))
+        {
+            return;
+        }
+
+        if (resultNode is JsonObject result)
+        {
+            completion.TrySetResult(result);
+        }
+        else if (resultNode is null)
+        {
+            completion.TrySetResult(new JsonObject());
+        }
+        else
+        {
+            completion.TrySetException(new McpRpcException(
+                "The client returned a non-object result.",
+                McpErrorCodes.InternalError));
+        }
+    }
+
+    private static McpRpcException ReadClientError(JsonNode? errorNode)
+    {
+        if (errorNode is JsonObject error)
+        {
+            var code = McpJson.TryGetInt32(error["code"], out var parsedCode)
+                ? parsedCode
+                : McpErrorCodes.InternalError;
+            var message = McpJson.TryGetString(error["message"], out var parsedMessage)
+                && !string.IsNullOrEmpty(parsedMessage)
+                ? parsedMessage!
+                : "The client returned an error.";
+            return new McpRpcException(message, code, error["data"]?.DeepClone());
+        }
+
+        return new McpRpcException("The client returned an invalid error object.", McpErrorCodes.InternalError);
     }
 }

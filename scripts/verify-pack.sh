@@ -39,6 +39,8 @@ for project in \
     src/Respect.CommandLine.Process/Respect.CommandLine.Process.csproj \
     src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj \
     src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj \
+    src/Respect.CommandLine.Mcp.AspNetCore/Respect.CommandLine.Mcp.AspNetCore.csproj \
+    src/Respect.CommandLine.Analyzers/Respect.CommandLine.Analyzers.csproj \
     src/Respect.CommandLine.Testing/Respect.CommandLine.Testing.csproj \
     src/Respect.CommandLine.Templates/Respect.CommandLine.Templates.csproj \
     tools/Respect.CommandLine.Migration/Respect.CommandLine.Migration.csproj; do
@@ -47,7 +49,7 @@ done
 
 dotnet pack Respect.CommandLine.slnx --configuration Release --no-restore --output "$output" --nologo "$@"
 
-packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Testing Respect.CommandLine.Templates Respect.CommandLine.Migration)
+packages=(Respect.CommandLine.Abstractions Respect.CommandLine Respect.CommandLine.Completion Respect.CommandLine.Process Respect.CommandLine.Typed Respect.CommandLine.Mcp Respect.CommandLine.Mcp.AspNetCore Respect.CommandLine.Analyzers Respect.CommandLine.Testing Respect.CommandLine.Templates Respect.CommandLine.Migration)
 declare -A nupkg=()
 declare -A deps=()
 failures=0
@@ -65,7 +67,7 @@ for id in "${packages[@]}"; do
 
     nupkg[$id]="${found[0]}"
 
-    if [[ "$id" != "Respect.CommandLine.Templates" ]]; then
+    if [[ "$id" != "Respect.CommandLine.Templates" && "$id" != "Respect.CommandLine.Analyzers" ]]; then
         mapfile -t symbols < <(find "$output" -maxdepth 1 -type f -name "${id}.[0-9]*.snupkg" | sort)
 
         if ((${#symbols[@]} != 1)); then
@@ -87,7 +89,7 @@ for id in "${packages[@]}"; do
         failures=1
     fi
 
-    if [[ "$id" != "Respect.CommandLine.Templates" && "$id" != "Respect.CommandLine.Migration" ]]; then
+    if [[ "$id" != "Respect.CommandLine.Templates" && "$id" != "Respect.CommandLine.Migration" && "$id" != "Respect.CommandLine.Analyzers" ]]; then
         for target in net8.0 net10.0; do
             if ! unzip -l "$package" "lib/$target/$id.dll" >/dev/null 2>&1; then
                 echo "verify-pack: $id has no lib/$target/$id.dll." >&2
@@ -138,6 +140,9 @@ require_dependency Respect.CommandLine.Process Respect.CommandLine
 require_dependency Respect.CommandLine.Typed Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Mcp Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Mcp Respect.CommandLine
+require_dependency Respect.CommandLine.Mcp.AspNetCore Respect.CommandLine.Abstractions
+require_dependency Respect.CommandLine.Mcp.AspNetCore Respect.CommandLine
+require_dependency Respect.CommandLine.Mcp.AspNetCore Respect.CommandLine.Mcp
 require_dependency Respect.CommandLine.Testing Respect.CommandLine.Abstractions
 require_dependency Respect.CommandLine.Testing Respect.CommandLine
 
@@ -148,6 +153,20 @@ if [[ -n "$typed_package" ]]; then
         echo "verify-pack: Respect.CommandLine.Typed has no analyzers/dotnet/cs/Respect.CommandLine.Typed.Generators.dll." >&2
         failures=1
     fi
+fi
+
+# The Analyzers package is a Roslyn analyzer/code-fix package: its payloads are analyzer DLLs.
+analyzer_package="${nupkg[Respect.CommandLine.Analyzers]:-}"
+if [[ -n "$analyzer_package" ]]; then
+    for payload in \
+        'analyzers/dotnet/cs/Respect.CommandLine.Analyzers.dll' \
+        'analyzers/dotnet/cs/Respect.CommandLine.Analyzers.CodeFixes.dll' \
+        'analyzers.md'; do
+        if ! unzip -l "$analyzer_package" "$payload" >/dev/null 2>&1; then
+            echo "verify-pack: Respect.CommandLine.Analyzers has no $payload." >&2
+            failures=1
+        fi
+    done
 fi
 
 # The Templates package is a dotnet new template package, not a library: its payload is content.
@@ -180,4 +199,4 @@ if ((failures)); then
     exit 1
 fi
 
-echo "verify-pack: ${#packages[@]} packages and $(( ${#packages[@]} - 1 )) symbol packages verified."
+echo "verify-pack: ${#packages[@]} packages and $(( ${#packages[@]} - 2 )) symbol packages verified."

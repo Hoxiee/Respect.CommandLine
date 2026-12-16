@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Diagnostics · Respect.CommandLine</title>
+<meta name="description" content="A code printed in an error message is a promise that there is somewhere to look it up. This is that place. Codes are stable strings and part of the semver co...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html" aria-current="page">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#the-three-families">The three families</a></li>
+<li><a class="toc-depth-2" href="#the-codes">The codes</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="diagnostics">Diagnostics</h1>
+<p>A code printed in an error message is a promise that there is somewhere to look it up. This is that
+place. Codes are stable strings and part of the semver contract; messages are for people and are
+reworded freely, so a script matches on the code and never on the text.</p>
+<p>Control characters and Unicode line/paragraph separators in rendered code, message, target, and
+suggestion text (including U+2028 and U+2029) are escaped as <code>\uXXXX</code>, so descriptor prose or a
+typed token cannot drive the terminal or forge an extra diagnostic line. JSON diagnostics keep the
+original string content.</p>
+<p>On standard error a diagnostic reads <code>severity CODE: message</code>, with near misses on a following
+indented line:</p>
+<pre><code>error RCL1001: Unknown command &#39;buld&#39;.
+  did you mean: build?</code></pre>
+<p>When a diagnostic carries a <code>Remedy</code> or <code>NextCommand</code>, text mode appends an indented
+<code>remedy: …</code> / <code>next: …</code> line; under <code>--json</code> those fields are <code>remedy</code> and <code>nextCommand</code> in the
+same diagnostic object. Registered secret values and values of options/arguments marked <code>Secret</code>
+are redacted from diagnostic text before escaping, including binding errors for malformed secret
+values.</p>
+<h2 id="the-three-families">The three families</h2>
+<p>The first digit says which of three things went wrong, and each family fails in its own way.</p>
+<p><strong><code>RCL1xxx</code> — the command line was not understood.</strong> Routing, parsing, or binding rejected what was
+typed. Nothing ran, and the exit code is <code>2</code>, the GNU convention for a usage error. Every code in
+this family is an <code>Error</code>: there is no half-accepted command line, and the alternative to stopping
+is running a command with a value the framework already knows is wrong.</p>
+<p><strong><code>RCL2xxx</code> — the command set could not be assembled.</strong> Two application modules or plugins claimed
+one name, a descriptor failed validation, or a contribution mounted under a parent nobody
+contributed. These are registration-time problems: they do not change the exit code by themselves,
+because a broken optional contribution should not take down an otherwise usable CLI. What a user
+notices is the consequence one step later — a command that was dropped comes back as <code>RCL1001</code> when
+somebody types it.</p>
+<p>A host that would rather not start on a command set it has called invalid sets <code>ApplicationOptions.FailOnCatalogErrors</code>, and an error in this family then ends the run with
+<code>ExitCodes.ConfigurationError</code> (<code>78</code>, the <code>sysexits.h</code> value for a bad configuration) before anything
+is routed — <code>--help</code> and <code>--version</code> included, since a catalog the host rejected is not one to
+print help from. Under <code>--json</code> the envelope is still well formed and carries the diagnostics.</p>
+<p><strong><code>RCL3xxx</code> — something failed while running.</strong> The command resolved, and then did not finish: no
+handler or a handler that threw is <code>1</code>, an interrupt is <code>130</code>. Two of the five are warnings about
+<em>how</em> a command ran rather than <em>whether</em> it did, and leave the exit code alone.</p>
+<p><strong><code>RCL4xxx</code> — the MCP security layer refused a call.</strong> These codes are emitted by the optional
+<code>Respect.CommandLine.Mcp</code> package before a handler runs: <code>RCL4001</code> policy denied, <code>RCL4002</code>
+confirmation unavailable, <code>RCL4003</code> confirmation declined/invalid, <code>RCL4004</code> confirmation
+expired/timed out, and <code>RCL4005</code> audit write failed. See <a href="mcp.html#security">MCP server</a>.</p>
+<p>Severity belongs to the emission, not to the code: several codes are emitted at more than one
+severity, and the table says which. <code>Hidden</code> is real and means recorded but never printed — it
+reaches the envelope and a host inspecting the run, and goes nowhere else.</p>
+<h2 id="the-codes">The codes</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Code</th><th>Severity</th><th>Means</th><th>Do</th></tr></thead>
+<tbody>
+<tr><td><code>RCL1001</code></td><td>Error</td><td>No command answers to that word at that point in the tree.</td><td>Check the spelling; the message lists near misses, and <code>--help</code> lists what is there. If the command comes from a plugin, look for an <code>RCL2xxx</code> line above — it may have been dropped.</td></tr>
+<tr><td><code>RCL1002</code></td><td>Error</td><td>The resolved command declares no such option. Commands with <code>AllowUnmatchedTokens</code> instead carry the token in <code>UnparsedTokens</code>.</td><td>Check the spelling against the suggestions. Options are per command, so one that works on a sibling command is not necessarily declared here.</td></tr>
+<tr><td><code>RCL1003</code></td><td>Error</td><td>A long-option abbreviation matched more than one option.</td><td>Type more of the option name; the message lists the candidates.</td></tr>
+<tr><td><code>RCL1004</code></td><td>Error</td><td>A required option got no value from any source.</td><td>Supply it — on the line, or through its environment variable or configuration source if it declares one. Required means it must have a value, not that it must be typed.</td></tr>
+<tr><td><code>RCL1005</code></td><td>Error</td><td>An option that requires a value ended the line with nothing after it.</td><td>Write the value: <code>--out FILE</code>, <code>--out=FILE</code>, or <code>-oFILE</code>. An option whose value is <em>optional</em> never reports this, because it only ever takes an attached value.</td></tr>
+<tr><td><code>RCL1006</code></td><td>Error</td><td>A value would not convert to the declared type, or is not in the allowed set.</td><td>Fix the value; when the set is fixed the message lists it. When the value did not come from the line the message says where it did come from — an environment variable or a config file can be the thing at fault.</td></tr>
+<tr><td><code>RCL1007</code></td><td>Error</td><td>More operands than the command declares. Commands with <code>AllowUnmatchedTokens</code> instead carry excess operands in <code>UnparsedTokens</code>.</td><td>Check quoting first: an unquoted glob or a path with a space arrives as several operands. Otherwise the extra word belongs to an option that was not given.</td></tr>
+<tr><td><code>RCL1008</code></td><td>Error</td><td>A required operand was not supplied.</td><td>Read the <code>USAGE</code> section in <code>--help</code>; it gives position and count — <code>&lt;FILE&gt;...</code> versus <code>[&lt;FILE&gt;]</code>.</td></tr>
+<tr><td><code>RCL1009</code></td><td>Error</td><td>Two options that declare a conflict were both supplied.</td><td>Drop one. Reported once per pair, not once per option, so one line means one decision.</td></tr>
+<tr><td><code>RCL1010</code></td><td>Error</td><td>An option was supplied without a companion it depends on.</td><td>Supply the option the message names. Any source satisfies it, so a value already in configuration counts.</td></tr>
+<tr><td><code>RCL1011</code></td><td>Error</td><td>A non-repeatable option was supplied more than once.</td><td>Give it once. Only hosts that set <code>StrictRepeats</code> see this; the default is last-wins and silent.</td></tr>
+<tr><td><code>RCL1012</code></td><td>Error</td><td>A value was attached to an option that takes none, as in <code>--verbose=1</code>.</td><td>Drop the <code>=1</code>. If turning it off was the intent and the option is negatable, write <code>--no-verbose</code>.</td></tr>
+<tr><td><code>RCL1013</code></td><td>Error</td><td>A command that only groups subcommands was invoked without one.</td><td>Name a subcommand. The usage reminder beside this shows where it goes; <code>--help</code> on the same path lists them.</td></tr>
+<tr><td><code>RCL1014</code></td><td>Error</td><td>A value source failed while binding an option: the environment reader or configuration source threw, or a converter threw instead of returning a failure.</td><td>Fix the host callback or its input; the message names the source and exception. Other options and later fallback sources still bind; a failing option with no fallback remains unbound.</td></tr>
+<tr><td><code>RCL1015</code></td><td>Error</td><td>A response file named by <code>@file</code> was not found.</td><td>Check the path and the configured <code>ResponseFileOptions.BaseDirectory</code> (the process working directory by default). Use <code>-- @literal</code> when <code>@literal</code> was meant as an argument.</td></tr>
+<tr><td><code>RCL1016</code></td><td>Error</td><td>A response file could not be read: it is a directory, not valid UTF-8, contains NUL, exceeds a byte/depth/token limit, includes itself, or has an unterminated quote.</td><td>Fix the file or raise the relevant <code>ResponseFileOptions</code> limit. The message names the failing rule and line where applicable.</td></tr>
+<tr><td><code>RCL1017</code></td><td>Error, Warning</td><td>A host-registered <code>ICommandValidator</code> reported a problem with the bound values. An error prevents the handler from running; a warning is reported and allows it to run.</td><td>Fix the input or the validator&#39;s rule. The optional <code>target</code> names the option or argument concerned. The message is the validator&#39;s own text.</td></tr>
+<tr><td><code>RCL1018</code></td><td>Error</td><td>A command-line string passed to <code>CommandLineTokenizer</code> or <code>RunAsync(string)</code> could not be split: an unterminated quote, an oversized line, or too many arguments.</td><td>Fix the quoting or split the invocation into process arguments. <code>CommandLineTokenizer.Tokenize</code> returns the same failure as a diagnostic instead of throwing.</td></tr>
+<tr><td><code>RCL1019</code></td><td>Error</td><td>A secret value could not be registered for redaction because it exceeds the 64 KiB per-value limit or redactor capacity.</td><td>Shorten the secret, or pass it through a channel that does not render it. The run fails before the handler executes so an unredactable value never reaches output.</td></tr>
+<tr><td><code>RCL2001</code></td><td>Error, Warning</td><td>A contributed descriptor is malformed — two subcommands answering to one name, an option and argument sharing a name, negation on an option that takes a value, subcommands nested past the depth limit — or legal but questionable.</td><td>Fix the declaration. An error from <code>CommandRegistry.Register</code> throws <code>CommandRegistrationException</code> and registers nothing from that call; provider contributions are dropped with the diagnostic. A warning is advice and registration continues.</td></tr>
+<tr><td><code>RCL2002</code></td><td>Error, or Info when <code>Replace</code> did it deliberately</td><td>Two contributions claim one <code>CommandId</code>. The second is dropped. When the second sets <code>Replace</code>, nothing is dropped — the replacement takes the original&#39;s place in help ordering, and an Info diagnostic names both sources.</td><td>Namespace IDs (<code>mytool.build</code>). Set <code>Replace</code> only when the host intentionally permits an override.</td></tr>
+<tr><td><code>RCL2003</code></td><td>Error, Warning, Hidden</td><td>Two sources claim one user-facing name at one path, or an alias somebody else already answers to.</td><td>Under the default policy the higher priority keeps the plain name and the loser stays invocable as <code>source:name</code>. <code>ConflictPolicy.Fail</code> makes it an error; <code>FirstWins</code> drops the newcomer and records it as <code>Hidden</code>. An alias is never taken from its existing holder.</td></tr>
+<tr><td><code>RCL2004</code></td><td>Error</td><td>A descriptor names a value type no converter is registered for.</td><td>Register a converter in <code>ApplicationOptions.Converters</code>, or use a type the host supports. The invocation reports the problem instead of throwing.</td></tr>
+<tr><td><code>RCL2005</code></td><td>Error</td><td>A contribution mounts under a <code>ParentPath</code> no command occupies. It is dropped.</td><td>Check the path and whether the module or plugin that owns the parent is registered. Parents may be contributed in any order.</td></tr>
+<tr><td><code>RCL2006</code></td><td>Warning</td><td>A command declares an option that a global option also declares. The command&#39;s own wins and the global one is unavailable there.</td><td>Rename the local option unless the shadowing is deliberate.</td></tr>
+<tr><td><code>RCL2007</code></td><td>Error</td><td>An <code>ICommandProvider</code> threw when the catalog asked it for its commands. None of that source&#39;s commands are available; every other source&#39;s are.</td><td>Fix or remove the provider. It is asked again on the next catalog build, so transient failures can recover.</td></tr>
+<tr><td><code>RCL2008</code></td><td>Error</td><td>A command tree declares more commands than the engine will walk: 10,000. Descriptors are values, so a graph that shares one subtree between branches describes a command for every path through it, and a few dozen objects can describe millions. Whatever exceeds the bound is dropped; the rest of the catalog is placed and usable.</td><td>Flatten the tree. No real CLI is near this, so reaching it means a descriptor was built in a loop, or one subtree was reused where a copy was meant. Validation reports it per tree, the catalog reports it once for the total across every source.</td></tr>
+<tr><td><code>RCL3001</code></td><td>Error</td><td>A command resolved but no handler or invoker will take it. Exit <code>1</code>.</td><td><code>app.Handlers.Add(id, handler)</code>, with the id the descriptor declares — a one-character mismatch looks exactly like this. For a plugin, check that its <code>ICommandHandlerResolver</code> answers for that id and that its <code>InvocationTarget</code> is one an installed invoker accepts.</td></tr>
+<tr><td><code>RCL3002</code></td><td>Error</td><td>A handler threw, or reported a failure of its own. Exit <code>1</code>.</td><td>The message carries the exception type and message; no stack trace, because printing one is not that layer&#39;s decision. Set <code>ApplicationOptions.RethrowHandlerExceptions</code> to let the exception escape and get a trace under a debugger.</td></tr>
+<tr><td><code>RCL3003</code></td><td>Error</td><td>The run was interrupted before it finished. Exit <code>130</code>.</td><td>Nothing to fix. Worth telling apart from failure in a script: <code>130</code> means somebody pressed Ctrl-C, not that the command is broken.</td></tr>
+<tr><td><code>RCL3004</code></td><td>Warning</td><td>A deprecated command was invoked — one whose <code>Visibility</code> says so, or one carrying a <code>DeprecationMessage</code>. Exit code unchanged.</td><td>Move to whatever the message names. If it names nothing, the author was told about that by <code>RCL2001</code>. Deprecation is a fact about a command; an option cannot carry one, and no code reports one.</td></tr>
+<tr><td><code>RCL3005</code></td><td>Warning</td><td>A preview feature was used, and its behaviour may change before it is stable. Exit code unchanged.</td><td>Nothing breaks now. No shipped feature is currently a preview: all four completion scripts are tested against their real shells. The code remains reserved for a future preview.</td></tr>
+<tr><td><code>RCL3006</code></td><td>Error</td><td>An out-of-process transport failed: the worker could not be started, exited before answering, timed out, sent a malformed or incompatible frame, reported a protocol error, or could not carry a bound value. Exit <code>1</code>.</td><td>Check that the worker executable exists and implements the stdio protocol in <a href="out-of-process.html">out-of-process.md</a>; a crash message includes up to 4,096 characters of the worker&#39;s standard error. A custom converter value type cannot cross the process boundary.</td></tr>
+</tbody>
+</table></div>
+<p>Codes are never reused for a different meaning, and removing one or redefining one is a breaking
+change — see <a href="versioning.html">versioning.md</a>. They are declared in one place,
+<code>DiagnosticCodes</code>, and every one of them is asserted by at least one test, so none is aspirational.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="json-output.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">JSON output</span></a>
+<a class="page-nav-link page-nav-next" href="help-output.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Help output</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

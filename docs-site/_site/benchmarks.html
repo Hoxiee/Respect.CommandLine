@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Benchmarks · Respect.CommandLine</title>
+<meta name="description" content="Three reproducible benchmark suites live in the repository:">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html" aria-current="page">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#in-process">In-process</a></li>
+<li><a class="toc-depth-2" href="#real-process-startup">Real process startup</a></li>
+<li><a class="toc-depth-2" href="#mcp-server">MCP server</a></li>
+<li><a class="toc-depth-3" href="#in-process-1">In-process</a></li>
+<li><a class="toc-depth-3" href="#cold-process-startup">Cold process startup</a></li>
+<li><a class="toc-depth-2" href="#readytorun-and-native-aot">ReadyToRun and Native AOT</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="benchmarks">Benchmarks</h1>
+<p>Three reproducible benchmark suites live in the repository:</p>
+<ul>
+<li><p><a href="https://github.com/Hoxiee/Respect.CommandLine/tree/master/benchmarks/Respect.CommandLine.Benchmarks"><code>benchmarks/Respect.CommandLine.Benchmarks</code></a> measures
+in-process framework work;</p></li>
+<li><p><a href="https://github.com/Hoxiee/Respect.CommandLine/tree/master/benchmarks/Respect.CommandLine.ProcessBenchmarks"><code>benchmarks/Respect.CommandLine.ProcessBenchmarks</code></a>
+measures real OS process startup;</p></li>
+<li><p><a href="https://github.com/Hoxiee/Respect.CommandLine/tree/master/benchmarks/Respect.CommandLine.McpBenchmarks"><code>benchmarks/Respect.CommandLine.McpBenchmarks</code></a>
+measures MCP manifest generation, in-memory MCP sessions, and MCP cold process startup.</p></li>
+</ul>
+<p>All three libraries in each comparison build the same command shape. The 1000-command cases declare
+<code>cmd-0</code> … <code>cmd-999</code>; the single-command case declares only <code>cmd-0</code>. Each command has <code>--kind</code>
+(<code>fast</code>/<code>safe</code>), <code>--verbose</code>, and an optional <code>target</code> argument. Handlers read the bound values and
+discard their output. <code>cold</code> constructs the command model and invokes one leaf; <code>warm</code> reuses an
+already constructed application; <code>--help</code> renders root help for 1000 commands.</p>
+<p>The measurements below are a snapshot from .NET 10.0.13 on a 12-logical-core machine, using
+System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2. They measure framework work, not a
+particular application&#39;s I/O.</p>
+<h2 id="in-process">In-process</h2>
+<p>Median of three runs pinned to one core (<code>taskset -c 11</code>):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Scenario</th><th class="align-right">Respect.CommandLine</th><th class="align-right">System.CommandLine</th><th class="align-right">Spectre.Console.Cli</th></tr></thead>
+<tbody>
+<tr><td>Cold, 1 command + invoke</td><td class="align-right">0.012 ms / 6.9 KB</td><td class="align-right">0.008 ms / 8.7 KB</td><td class="align-right">0.130 ms / 110.0 KB</td></tr>
+<tr><td>Cold, 1000 commands + invoke</td><td class="align-right">1.65 ms / 1.35 MB</td><td class="align-right">1.23 ms / 2.42 MB</td><td class="align-right">20.0 ms / 10.47 MB</td></tr>
+<tr><td>Warm invoke, 1000 commands</td><td class="align-right">0.005 ms / 1.88 KB</td><td class="align-right">0.059 ms / 146 KB</td><td class="align-right">19.5 ms / 9.98 MB</td></tr>
+<tr><td>Root <code>--help</code>, 1000 commands</td><td class="align-right">0.174 ms / 518 KB</td><td class="align-right">2.19 ms / 2.51 MB</td><td class="align-right">47.8 ms / 21.19 MB</td></tr>
+</tbody>
+</table></div>
+<p>On the 1000-command cold path Respect is 1.34x System.CommandLine (1.65 ms vs 1.23 ms) while
+allocating less (1.35 MB vs 2.42 MB). Single-command cold is 12 µs vs 8 µs (1.5x), again with
+fewer allocations; that fixed startup overhead is the remaining gap. Warm invocation and help are
+faster, with far fewer allocations. Spectre.Console.Cli is substantially slower on both cold and
+warm paths in this harness.</p>
+<p>The cold gap is the price of validating every descriptor and building an immutable, versioned
+catalog. In exchange, the same catalog lets <code>CommandRegistry</code> add and remove commands at runtime,
+resolve handler IDs separately from names, and expose one model to help, completion, and <code>--json</code>.
+For a static CLI, System.CommandLine has less upfront work; for repeated invocations or a host
+that extends its command tree, Respect does not redo that work per run.</p>
+<p>Reproduce from the repository root:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet run --project benchmarks/Respect.CommandLine.Benchmarks -c Release</code></pre>
+<p>On Linux, pinning the process to a core (<code>taskset -c &lt;n&gt; ...</code>) reduces scheduler noise.</p>
+<h2 id="real-process-startup">Real process startup</h2>
+<p>The process benchmark builds three standalone Release apphosts and spawns a fresh OS process for
+every sample. Each sample includes the .NET host/runtime, model construction, JIT, one invocation
+or root help, and process exit. Stdout and stderr are drained, and the three frameworks are
+interleaved between rounds.</p>
+<p>Medians of 11 processes after 2 warmups:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Scenario</th><th class="align-right">Respect.CommandLine</th><th class="align-right">System.CommandLine</th><th class="align-right">Spectre.Console.Cli</th></tr></thead>
+<tbody>
+<tr><td>Startup + 1 command + invoke</td><td class="align-right">54.4 ms</td><td class="align-right">33.1 ms</td><td class="align-right">75.3 ms</td></tr>
+<tr><td>Startup + 1000 commands + invoke</td><td class="align-right">58.2 ms</td><td class="align-right">36.0 ms</td><td class="align-right">99.8 ms</td></tr>
+<tr><td>Startup + 1000 commands + <code>--help</code></td><td class="align-right">60.3 ms</td><td class="align-right">61.8 ms</td><td class="align-right">180.5 ms</td></tr>
+</tbody>
+</table></div>
+<p>Process startup is dominated by the .NET host and runtime/JIT rather than command parsing. Going
+from 1 to 1000 commands adds about 4 ms for Respect and 3 ms for System.CommandLine. Respect&#39;s
+plain invocation is about 22 ms slower than System.CommandLine in this framework-dependent
+deployment, but root help is at parity or slightly faster because System.CommandLine spends more
+on that path.</p>
+<p>These numbers are ordinary framework-dependent Release apphosts, so the JIT compiles the
+framework&#39;s startup path in every process.</p>
+<p>Reproduce from the repository root:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet run --project benchmarks/Respect.CommandLine.ProcessBenchmarks/Runner -c Release</code></pre>
+<p>The runner accepts <code>--iterations N</code> and <code>--warmup N</code> when a narrower sample is useful.</p>
+<h2 id="mcp-server">MCP server</h2>
+<p>The MCP benchmark builds a 1000-command application (plus a one-command application for the cold
+manifest case), adds the MCP surface with <code>AddMcp()</code>, and measures the projection, newline-delimited
+JSON-RPC sessions over in-memory streams, and fresh MCP processes. Its <code>Cli.Mcp</code> child constructs
+the same registry as <code>Cli.Respect</code> and then calls <code>AddMcp()</code>, so plain-invoke comparisons isolate
+the MCP package&#39;s startup cost. The runner needs no benchmark packages beyond the BCL and the
+existing process benchmark projects.</p>
+<p>These numbers are a fresh snapshot from a 12-logical-core Arch Linux machine on .NET 10.0.13,
+using Release builds at commit <code>939b813</code> plus these benchmark projects. Process times vary with
+machine load and runtime/JIT behavior; the values in the earlier sections are separate snapshots
+and are not compared as if measured in this run.</p>
+<h3 id="in-process-1">In-process</h3>
+<p>Median of three runs pinned to one core (<code>taskset -c 0</code>). Times and allocations are per MCP
+operation (per request for the stream cases):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Scenario</th><th class="align-right">Time / op</th><th class="align-right">Allocations / op</th></tr></thead>
+<tbody>
+<tr><td>Manifest/describe, 1 tool (cold projection)</td><td class="align-right">0.036 ms</td><td class="align-right">37.1 KB</td></tr>
+<tr><td>Manifest/describe, 1000 tools (cold projection)</td><td class="align-right">32.4 ms</td><td class="align-right">24.97 MB</td></tr>
+<tr><td>Manifest/describe, 1000 tools (warm projection)</td><td class="align-right">28.7 ms</td><td class="align-right">20.93 MB</td></tr>
+<tr><td>In-memory stream, 16 × <code>tools/list</code> per run (1000 tools)</td><td class="align-right">20.6 ms</td><td class="align-right">25.91 MB</td></tr>
+<tr><td>In-memory stream, 16 × <code>tools/call</code> per run (1000 tools)</td><td class="align-right">0.046 ms</td><td class="align-right">26.4 KB</td></tr>
+<tr><td>Fresh in-memory session, 1 × <code>tools/list</code> (1000 tools)</td><td class="align-right">18.1 ms</td><td class="align-right">25.91 MB</td></tr>
+<tr><td>Fresh in-memory session, 1 × <code>tools/call</code> (1000 tools)</td><td class="align-right">0.054 ms</td><td class="align-right">31.7 KB</td></tr>
+</tbody>
+</table></div>
+<p>The 1000-tool projection is the dominant in-process cost. A cold manifest/describe takes about
+32.4 ms and 25 MB; the cached warm path still takes about 28.7 ms and 21 MB because every call
+builds and serializes a fresh JSON object (4.3 MB for 1000 tools). Building the projection itself
+accounts for roughly 3.7 ms and 4 MB of the cold/warm difference.</p>
+<p><code>tools/list</code> returns 1.66 MB of tool schemas for 1000 commands and regenerates them on every
+request, so it costs about 20.6 ms / 25.9 MB per request. <code>tools/call</code> touches one command and its
+result envelope, costing about 0.046 ms / 26.4 KB; the per-session overhead is only a few
+microseconds and a few kilobytes. The roughly 450× gap between list and call is the main remaining
+MCP hot-path cost and resides in <code>Respect.CommandLine.Mcp</code>&#39;s projection and JSON shaping.</p>
+<h3 id="cold-process-startup">Cold process startup</h3>
+<p>Medians of 11 fresh processes after 2 warmups, interleaved between subjects. The first table is the
+same 1000-command/1-command shape measured by the process benchmark above, with the MCP child
+included:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Scenario</th><th class="align-right">Respect.CommandLine</th><th class="align-right">System.CommandLine</th><th class="align-right">Respect.CommandLine.Mcp</th></tr></thead>
+<tbody>
+<tr><td>Startup + 1 command + invoke</td><td class="align-right">70.4 ms</td><td class="align-right">34.0 ms</td><td class="align-right">71.8 ms</td></tr>
+<tr><td>Startup + 1000 commands + invoke</td><td class="align-right">75.6 ms</td><td class="align-right">35.6 ms</td><td class="align-right">76.7 ms</td></tr>
+<tr><td>Startup + 1000 commands + <code>--help</code></td><td class="align-right">76.5 ms</td><td class="align-right">61.7 ms</td><td class="align-right">78.1 ms</td></tr>
+</tbody>
+</table></div>
+<p>Adding the MCP surface costs about 1.1–1.4 ms (2%) to an ordinary cold invocation and about
+1.6 ms to root <code>--help</code>. The remaining cold-start gap with System.CommandLine on plain invocation is
+about 36–40 ms (about 2.1× slower in this run); root help is about 15 ms slower. These are ordinary
+framework-dependent apphosts, so first-call JIT and runtime startup dominate the gap.</p>
+<p>MCP-specific cold processes (one request followed by end of input, stdout drained):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>MCP cold scenario</th><th class="align-right">Median</th></tr></thead>
+<tbody>
+<tr><td>Startup + 1000 commands + <code>mcp describe</code></td><td class="align-right">198.4 ms</td></tr>
+<tr><td>Startup + 1000 commands + <code>mcp serve</code> + <code>tools/list</code></td><td class="align-right">161.8 ms</td></tr>
+<tr><td>Startup + 1000 commands + <code>mcp serve</code> + <code>tools/call</code></td><td class="align-right">166.3 ms</td></tr>
+</tbody>
+</table></div>
+<p><code>mcp describe</code> is about 122 ms slower than a plain Respect+MCP invocation; <code>mcp serve</code> plus one
+request is about 85–90 ms slower. The in-process work explains only about 32 ms of <code>mcp describe</code>
+and about 18–21 ms of <code>tools/list</code>; the rest is first-call JIT and loading the MCP/protocol path in
+a fresh process. <code>tools/call</code> has almost no warm work yet costs nearly the same cold process time
+as <code>tools/list</code>, confirming that cold MCP server startup—not the request itself—is the driver.</p>
+<p>No core change was made for these benchmarks. The measured MCP hot spots are inside
+<code>Respect.CommandLine.Mcp</code>, and the remaining cold gap is spread across first-call JIT/type loading
+rather than one low-risk allocation hotspot; a probe of first-invocation telemetry static
+initialization accounted for only about 6 ms and changing it would alter listener initialization
+semantics.</p>
+<p>Reproduce from the repository root:</p>
+<pre data-lang="sh"><code class="language-sh"># both suites; default 11 process iterations, 2 warmups, 16 stream requests per run
+dotnet run --project benchmarks/Respect.CommandLine.McpBenchmarks/Runner -c Release
+
+# suites separately; pin in-process runs to a core on Linux
+taskset -c 0 dotnet run --project benchmarks/Respect.CommandLine.McpBenchmarks/Runner -c Release -- --suite inprocess
+dotnet run --project benchmarks/Respect.CommandLine.McpBenchmarks/Runner -c Release -- --suite process
+
+# machine-readable summary (use with either suite)
+dotnet run --project benchmarks/Respect.CommandLine.McpBenchmarks/Runner -c Release -- --suite inprocess --json</code></pre>
+<p>The runner accepts <code>--suite all|inprocess|process</code>, <code>--iterations N</code>, <code>--warmup N</code>,
+<code>--requests N</code> (repeated stream requests per in-process run), and <code>--json</code>.</p>
+<h2 id="readytorun-and-native-aot">ReadyToRun and Native AOT</h2>
+<p>ReadyToRun precompiles the IL at publish time and keeps the ordinary framework-dependent
+deployment model; it removes most of the per-process JIT cost. A paired run on the same machine as
+the single-command scenario above, interleaved between deployments, 15 processes after 3 warmups,
+pinned to one core:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Deployment</th><th class="align-right">Respect.CommandLine</th><th class="align-right">System.CommandLine</th><th class="align-right">Spectre.Console.Cli</th></tr></thead>
+<tbody>
+<tr><td>Framework-dependent Release</td><td class="align-right">55.5 ms</td><td class="align-right">34.4 ms</td><td class="align-right">78.3 ms</td></tr>
+<tr><td>ReadyToRun</td><td class="align-right">32.8 ms</td><td class="align-right">22.6 ms</td><td class="align-right">45.7 ms</td></tr>
+</tbody>
+</table></div>
+<p>ReadyToRun saves Respect about 23 ms (41%) on this path, and narrows the gap with System.CommandLine
+from about 21 ms to about 10 ms. The saving is fixed startup work, so it carries over to the
+1000-command scenarios; the relative ordering of the frameworks does not change.</p>
+<p>Native AOT removes host and JIT startup almost entirely. The <a href="https://github.com/Hoxiee/Respect.CommandLine/tree/master/samples/Sample.Aot"><code>Sample.Aot</code></a>
+binary, which has a smaller command shape (<code>echo hello</code>, not the benchmark CLI), starts in about
+2–3 ms median on the same machine. Native AOT supports static command registration only: runtime
+assembly loading and plugins require a JIT runtime.</p>
+<p>Publish a framework-dependent app with ReadyToRun for a concrete runtime:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet publish -c Release -r linux-x64 --self-contained false -p:PublishReadyToRun=true</code></pre>
+<p>Use the RID of the deployment target (<code>win-x64</code>, <code>osx-arm64</code>, and so on). For the AOT sample:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet publish samples/Sample.Aot -c Release -o aot</code></pre>
+<p>To repeat the paired table, publish each <code>Cli.*</code> benchmark project with the ReadyToRun options
+above and time the published executable with the same <code>cmd-0 --kind=fast target</code> invocation as its
+<code>bin/Release/net10.0</code> executable, interleaving the two.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="schema/index.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">JSON Schema</span></a>
+<a class="page-nav-link page-nav-next" href="system-command-line-compatibility.html"><span class="page-nav-label">Next</span><span class="page-nav-title">System.CommandLine compatibility</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

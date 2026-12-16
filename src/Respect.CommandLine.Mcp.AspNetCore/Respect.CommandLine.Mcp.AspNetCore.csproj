@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine</RootNamespace>
+    <PackageId>Respect.CommandLine.Mcp.AspNetCore</PackageId>
+    <Description>Streamable HTTP transport for Respect.CommandLine MCP servers on ASP.NET Core minimal APIs. Serves the same command catalog, security policy, confirmation, audit, progress, and schemas over JSON-RPC POST, SSE, and legacy session endpoints.</Description>
+    <PackageTags>cli;command-line;mcp;model-context-protocol;ai;agents;json-rpc;http;sse;aspnetcore</PackageTags>
+    <!-- SDK installations built without ASP.NET Core prune package data still resolve the
+         FrameworkReference; the property is a no-op when that data is present. -->
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <ProjectReference Include="../Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>System.CommandLine migration tool · Respect.CommandLine</title>
+<meta name="description" content="For in-IDE diagnostics and safe code fixes alongside this scanner, see Roslyn analyzers (Respect.CommandLine.Analyzers).">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html" aria-current="page">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#commands-and-options">Commands and options</a></li>
+<li><a class="toc-depth-3" href="#exit-codes">Exit codes</a></li>
+<li><a class="toc-depth-2" href="#what-is-scanned">What is scanned</a></li>
+<li><a class="toc-depth-2" href="#rule-map">Rule map</a></li>
+<li><a class="toc-depth-2" href="#report-shape">Report shape</a></li>
+<li><a class="toc-depth-2" href="#limitations">Limitations</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="systemcommandline-migration-tool">System.CommandLine migration tool</h1>
+<p>For in-IDE diagnostics and safe code fixes alongside this scanner, see
+<a href="analyzers.html">Roslyn analyzers</a> (<code>Respect.CommandLine.Analyzers</code>).</p>
+<p><code>Respect.CommandLine.Migration</code> is an optional <code>dotnet tool</code> that scans C# source files for
+System.CommandLine constructs and reports a concrete Respect.CommandLine equivalent for each one.
+It is a <strong>guidance scanner</strong>, not a source-rewriting codemod: it never changes files and never needs
+the project to restore or build.</p>
+<p>Install it globally:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan .</code></pre>
+<p>Or run it from a local tool manifest (<code>dotnet new tool-manifest</code> then
+<code>dotnet tool install Respect.CommandLine.Migration</code>).</p>
+<h2 id="commands-and-options">Commands and options</h2>
+<pre data-lang="sh"><code class="language-sh">respect-migrate scan [PATH] [--format text|json|markdown]
+                          [--output FILE]
+                          [--fail-on never|blockers|warnings]</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Argument / option</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>PATH</code></td><td><code>.</code></td><td>A directory or a single <code>.cs</code> file to scan.</td></tr>
+<tr><td><code>--format FORMAT</code></td><td><code>text</code></td><td>Report format: <code>text</code>, <code>json</code>, or <code>markdown</code>.</td></tr>
+<tr><td><code>--output FILE</code></td><td>—</td><td>Write the report to <code>FILE</code> instead of standard output. Parent directories are not created; an existing regular file is refused unless <code>--force</code> is also supplied, and symlink/reparse-point destinations are always refused.</td></tr>
+<tr><td><code>--force</code></td><td>off</td><td>Overwrite an existing regular output file. Writes use a temporary file in the destination directory and an atomic rename; symlinks and directories are still refused.</td></tr>
+<tr><td><code>--fail-on LEVEL</code></td><td><code>never</code></td><td>Exit <code>1</code> when findings at or above this severity exist: <code>never</code>, <code>blockers</code>, or <code>warnings</code>.</td></tr>
+<tr><td><code>--json</code></td><td>off</td><td>Standard Respect envelope. Its <code>data</code> is the same report object emitted by <code>--format json</code>.</td></tr>
+</tbody>
+</table></div>
+<p>Examples:</p>
+<pre data-lang="sh"><code class="language-sh"># Human-readable report
+respect-migrate scan src
+
+# Markdown for a migration issue
+respect-migrate scan . --format markdown --output migration-report.md
+
+# CI gate that fails on constructs requiring a design change
+respect-migrate scan . --format json --fail-on blockers
+
+# Machine envelope with diagnostics and status, via Respect&#39;s standard flag
+respect-migrate scan . --json</code></pre>
+<p><code>--format json</code> writes the raw report JSON to standard output. With <code>--json</code> (Respect&#39;s global
+flag), standard output carries the standard Respect output envelope and the same report is in
+<code>data</code>; prose is written to standard error. When <code>--output FILE</code> is used, the file is written in the
+selected format and the structured report is still available in the envelope on captured/<code>--json</code>
+runs.</p>
+<p><code>--output</code> never follows a symbolic link or reparse point and never overwrites an existing file
+without <code>--force</code>. Scanning never writes to source files; the only write the tool can perform is the
+explicit report file.</p>
+<h3 id="exit-codes">Exit codes</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td>Scan completed and the <code>--fail-on</code> threshold was not reached.</td></tr>
+<tr><td><code>1</code></td><td>The path could not be scanned/written (<code>RCL1006</code> for an invalid/missing path or output refusal, <code>RCL3002</code> for an output I/O failure), or the <code>--fail-on</code> threshold was reached.</td></tr>
+<tr><td><code>2</code></td><td>Standard Respect usage error (unknown option, invalid <code>--format</code>, etc.).</td></tr>
+<tr><td><code>130</code></td><td>Cancelled (<code>RCL3003</code> diagnostics through the standard Respect cancellation path).</td></tr>
+</tbody>
+</table></div>
+<h2 id="what-is-scanned">What is scanned</h2>
+<p>For a directory, the scanner walks <code>.cs</code> files recursively, skips <code>bin</code>, <code>obj</code>, <code>.git</code>, <code>.vs</code>,
+<code>node_modules</code>, <code>artifacts</code>, and <code>TestResults</code>, and does not follow reparse-point directories.
+Symbolic-link <code>.cs</code> files are skipped and listed with a reason in <code>skippedFiles</code>. A single file
+target must be a <code>.cs</code> file; a non-<code>.cs</code> or symlink target is rejected with an <code>RCL1006</code> diagnostic.
+Results are sorted by relative path, line, column, rule id, and construct, so reports are
+deterministic across runs and machines. Paths in the report use <code>/</code> separators and are relative to
+the scanned directory.</p>
+<p>Each file is read with a 16 MiB limit; oversized or unreadable files in a directory scan are
+skipped and listed in <code>skippedFiles</code> rather than aborting the whole scan. Snippets are
+whitespace-collapsed and capped at 140 characters. Text and Markdown output sanitize control
+characters and line separators from source fragments and paths; Markdown code spans use a fence
+longer than any backtick run in the content.</p>
+<p>Syntax is parsed with Roslyn&#39;s C# parser but no compilation or semantic model is loaded. A file is
+scanned only when it has System.CommandLine evidence: a top-level or namespace-scoped
+<code>using System.CommandLine...</code> directive or a qualified <code>System.CommandLine...</code> name. A file with
+no such evidence produces no findings, even if it contains similarly named local types such as
+<code>Option</code> or <code>Command</code>. Detection recognises explicit and target-typed creations (<code>new Option&lt;T&gt;(...)</code>,
+<code>Option&lt;T&gt; option = new(...)</code>, collection expressions/initializers, expression-bodied returns),
+common member invocations and collection <code>Add</code> APIs from System.CommandLine 3.x,
+property assignments/object initializers on known System.CommandLine objects, inferred
+<code>ParseResult</code> variables and <code>SetAction</code> lambda parameters, declarations used by handlers, fully
+qualified names, and standalone directive-token literals such as <code>[parse]</code> or <code>[env:KEY=VALUE]</code>.
+Prose strings that merely mention a directive are not reported.</p>
+<p>Known syntactic limits: global usings declared in another file are not visible, aliases and custom
+subclasses are resolved only by their written type names, and target-typed <code>new(...)</code> passed as a
+generic method argument is inferred only for the known <code>AddOption</code>/<code>AddArgument</code>/<code>AddCommand</code>
+shapes. Directives must be standalone string-literal token sequences; interpolated directive values
+are reported only when the static text forms a complete directive token.</p>
+<h2 id="rule-map">Rule map</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>Construct</th><th>Severity</th><th>Respect direction</th></tr></thead>
+<tbody>
+<tr><td><code>SCL001</code></td><td><code>RootCommand</code></td><td>Info</td><td><code>StaticCommandLineApplication.Create(name, version)</code> or <code>new CommandLineApplication(registry, options)</code>; the root is a dispatcher.</td></tr>
+<tr><td><code>SCL002</code></td><td><code>Command</code></td><td>Info</td><td><code>CommandBuilder.Create(id, name)</code> / <code>.Subcommand(...)</code>; stable ids and <code>.Subcommand</code> or contribution parent paths.</td></tr>
+<tr><td><code>SCL003</code></td><td><code>Option&lt;T&gt;</code> / <code>Option</code>, <code>Required</code></td><td>Info</td><td><code>OptionBuilder</code> / <code>OptionDescriptor</code>; <code>ValueTypeRef</code>, <code>Short</code>, <code>Alias</code>, <code>Repeatable</code>, <code>Recursive</code>, <code>Negatable</code>, <code>Default</code>, <code>AllowedValues</code>, <code>.Required()</code>.</td></tr>
+<tr><td><code>SCL004</code></td><td><code>Argument&lt;T&gt;</code> / <code>Argument</code>, <code>Required</code></td><td>Info</td><td><code>ArgumentBuilder</code> / <code>ArgumentDescriptor</code>; <code>OfType</code>, <code>Required</code>/<code>Optional</code>/<code>Many</code>.</td></tr>
+<tr><td><code>SCL005</code></td><td><code>SetAction</code> / <code>SetHandler</code></td><td>Warning</td><td><code>StaticCommandLineApplicationBuilder.Handler(...)</code>/<code>.Command(descriptor, handler)</code> or <code>CommandLineApplication.Handlers.Add(...)</code>; handlers receive <code>CommandContext</code>.</td></tr>
+<tr><td><code>SCL005</code></td><td><code>RootCommand.SetAction</code> / <code>RootCommand.SetHandler</code></td><td>Blocker</td><td>Respect&#39;s root has no action; move the handler to a named command.</td></tr>
+<tr><td><code>SCL006</code></td><td><code>AddCommand</code>, <code>Command.Add</code>, <code>Subcommands.Add</code> / <code>Subcommands = { ... }</code></td><td>Info</td><td><code>.Subcommand(...)</code> or <code>CommandContribution.ParentPath</code>.</td></tr>
+<tr><td><code>SCL007</code></td><td><code>AddOption</code>, <code>AddArgument</code>, <code>Command.Add</code>, <code>Options.Add</code>, <code>Arguments.Add</code>, collection initializers</td><td>Info</td><td><code>.Option(...)</code> / <code>.Argument(...)</code> or <code>.Options(...)</code> / <code>.Arguments(...)</code>.</td></tr>
+<tr><td><code>SCL008</code></td><td><code>AddValidator</code> / <code>Validators</code></td><td>Warning</td><td>Host <code>ICommandValidator</code> / <code>.Validator(id, ...)</code> plus declarative checks; descriptors do not store delegates.</td></tr>
+<tr><td><code>SCL009</code></td><td><code>AcceptOnlyFromAmong</code> / <code>FromAmong</code></td><td>Info</td><td><code>.AllowedValues(...)</code>.</td></tr>
+<tr><td><code>SCL010</code></td><td><code>AddCompletions</code>, <code>CompletionSources</code>, <code>Completions.Add</code>, <code>CompletionSources.Add</code></td><td>Info</td><td><code>CompletionHint</code>, <code>.CompletesFiles()</code>, <code>.CompletesDirectories()</code>, <code>.CompletesWith(provider)</code> and <code>AddCompletion(provider)</code>.</td></tr>
+<tr><td><code>SCL011</code></td><td><code>GetValue</code>, <code>GetRequiredValue</code>, <code>GetValueForOption</code>, <code>GetValueForArgument</code> on a <code>ParseResult</code></td><td>Warning</td><td><code>context.Values.GetValue&lt;T&gt;(&quot;name&quot;)</code>, <code>TryGetValue</code>, <code>GetValueOrDefault</code>, <code>GetValues&lt;T&gt;</code>.</td></tr>
+<tr><td><code>SCL012</code></td><td><code>Parse</code>, <code>Invoke</code>, <code>InvokeAsync</code>, <code>ParseResult</code> declarations, inferred <code>ParseResult</code> variables and <code>SetAction</code> lambda parameters</td><td>Warning</td><td><code>application.RunAsync(args)</code> or captured <code>ExecuteAsync(args)</code>; low-level parser/router APIs remain available for introspection.</td></tr>
+<tr><td><code>SCL013</code></td><td><code>SplitCommandLine</code></td><td>Info</td><td><code>CommandLineTokenizer.Tokenize</code>, <code>Split</code>, or <code>RunAsync(string)</code>.</td></tr>
+<tr><td><code>SCL014</code></td><td><code>ResponseFileTokenReplacer</code> creation/assignment</td><td>Warning</td><td><code>ResponseFileExpander</code> / <code>ApplicationOptions.ResponseFiles</code>; arbitrary token replacers must be preprocessed by the host.</td></tr>
+<tr><td><code>SCL015</code></td><td><code>InvocationConfiguration</code> / <code>InvocationContext</code></td><td>Info/Warning</td><td><code>CommandContext</code>, <code>ApplicationOptions</code>, captured <code>CommandExecutionResult</code>; no middleware pipeline.</td></tr>
+<tr><td><code>SCL016</code></td><td><code>CommandLineBuilder</code> and <code>Use*</code> builder methods including <code>UseDefaults</code></td><td>Warning</td><td><code>StaticCommandLineApplication.Create(...)</code>, <code>ApplicationOptions</code>, <code>AddCompletion(...)</code>; help/version/JSON/diagnostics are built in.</td></tr>
+<tr><td><code>SCL017</code></td><td>Directive literals (<code>[parse]</code>, <code>[suggest]</code>, <code>[diagram]</code>, <code>[env:KEY=VALUE]</code>), programmatic directive types, <code>Directives</code> collections</td><td>Blocker</td><td>Respect never executes command-line tokens as directives; use <code>--help --json</code>, the completion package, or host configuration.</td></tr>
+<tr><td><code>SCL018</code></td><td><code>Recursive</code></td><td>Info</td><td><code>OptionBuilder.Recursive()</code>.</td></tr>
+<tr><td><code>SCL019</code></td><td><code>Arity</code> / <code>ArgumentArity</code></td><td>Info</td><td><code>Arity</code>, <code>WithArity</code>, <code>Optional</code>/<code>Many</code>, <code>TakesMany</code>/<code>Repeatable</code>; respect POSIX/GNU grammar.</td></tr>
+<tr><td><code>SCL020</code></td><td><code>Aliases</code> / <code>AddAlias</code></td><td>Info</td><td><code>.Alias(...)</code> / <code>.Short(&#39;x&#39;)</code>.</td></tr>
+<tr><td><code>SCL021</code></td><td><code>DefaultValue</code> / <code>DefaultValueFactory</code></td><td>Info</td><td><code>.Default(value)</code> / <code>.Default&lt;T&gt;(value)</code>; dynamic defaults belong in host preprocessing.</td></tr>
+<tr><td><code>SCL022</code></td><td><code>TreatUnmatchedTokensAsErrors</code> / <code>CaptureRemainingTokens</code></td><td>Info</td><td><code>.AllowUnmatchedTokens()</code>; unmatched tokens go to <code>context.Values.UnparsedTokens</code>.</td></tr>
+<tr><td><code>SCL023</code></td><td><code>AllowMultipleArgumentsPerToken</code></td><td>Info</td><td><code>.TakesMany(...)</code> / <code>.Repeatable()</code>.</td></tr>
+<tr><td><code>SCL024</code></td><td><code>ParserConfiguration</code> / <code>EnablePosixBundling</code></td><td>Info</td><td><code>ApplicationOptions.Parser</code> (<code>ParserOptions</code>) / <code>ApplicationOptions.ResponseFiles</code>; POSIX/GNU short-option bundling is always accepted.</td></tr>
+<tr><td><code>SCL025</code></td><td><code>CustomParser</code></td><td>Warning</td><td><code>IValueConverter</code> / <code>ApplicationOptions.Converters</code> / host preprocessing; descriptors do not store parser delegates.</td></tr>
+</tbody>
+</table></div>
+<h2 id="report-shape">Report shape</h2>
+<p>Text reports include a summary and one block per finding; markdown reports use headings and bullets;
+JSON reports have this stable shape:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;version&quot;: 1,
+  &quot;target&quot;: &quot;src&quot;,
+  &quot;filesScanned&quot;: 12,
+  &quot;filesWithFindings&quot;: 2,
+  &quot;counts&quot;: { &quot;blockers&quot;: 1, &quot;warnings&quot;: 2, &quot;infos&quot;: 4 },
+  &quot;findings&quot;: [
+    {
+      &quot;rule&quot;: &quot;SCL005&quot;,
+      &quot;construct&quot;: &quot;SetAction&quot;,
+      &quot;severity&quot;: &quot;warning&quot;,
+      &quot;file&quot;: &quot;Program.cs&quot;,
+      &quot;line&quot;: 12,
+      &quot;column&quot;: 5,
+      &quot;sclApi&quot;: &quot;command.SetAction(parseResult =&gt; ...)&quot;,
+      &quot;respectEquivalent&quot;: &quot;StaticCommandLineApplicationBuilder.Handler(...)&quot;,
+      &quot;note&quot;: &quot;...&quot;
+    }
+  ],
+  &quot;skippedFiles&quot;: [
+    { &quot;file&quot;: &quot;generated/Large.cs&quot;, &quot;reason&quot;: &quot;file exceeds 16 MiB limit&quot; }
+  ]
+}</code></pre>
+<p>Source snippets are whitespace-collapsed and capped at 140 characters. Reports can contain source
+fragments; treat generated report files as source code. The scanner never transmits or modifies
+source.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li><p>Detection is syntactic and name-based; it does not resolve aliases, extension methods,
+generics from other libraries, global usings from another file, or semantic types. Review
+findings rather than applying a blind rewrite, and use the
+<a href="system-command-line-compatibility.html">compatibility guide</a> for rules with deliberate
+differences.</p></li>
+<li><p>The tool reports mappings; it does not rewrite files. Migration remains an explicit code change
+so handler signatures, root/command layout, directives, and validation behavior are reviewed by
+a person.</p></li>
+<li><p>A file with no System.CommandLine evidence (top-level/namespace-scoped using or qualified
+<code>System.CommandLine...</code> name) has no findings; directive literals are scanned only in files with
+evidence and only when the literal is a standalone directive-token sequence.</p></li>
+<li><p>Per-file read errors and oversized/symlink files in a directory scan are listed under
+<code>skippedFiles</code>; the CLI still exits <code>0</code> unless <code>--fail-on</code> finds matching severities. Explicit
+non-<code>.cs</code> or symlink targets fail with <code>RCL1006</code>.</p></li>
+<li><p>The tool targets <code>net8.0</code> with roll-forward enabled, so it runs on .NET 8, .NET 9, and .NET 10.</p></li>
+</ul>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="out-of-process.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Out-of-process</span></a>
+<a class="page-nav-link page-nav-next" href="analyzers.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Analyzers</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

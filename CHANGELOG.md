@@ -7,6 +7,38 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
 ### Added
 
+- **Streamable HTTP MCP transport (`Respect.CommandLine.Mcp.AspNetCore`).** An optional ASP.NET
+  Core minimal-API package that serves the same MCP catalog, resources, security policy,
+  confirmation, audit, progress, and schemas over Streamable HTTP (`POST`/`GET`/`DELETE`):
+  JSON or SSE responses, batches, notification `202` handling, modern stateless requests,
+  legacy `Mcp-Session-Id` sessions, elicitation over SSE, `notifications/tools/list_changed`
+  streams, Host/Origin allowlists, request body limits, authorization hook, and disconnect
+  cancellation. The MCP core gained a transport-neutral dispatcher/message parser seam; stdio
+  behavior and public API are unchanged. See `docs/mcp-http.md`.
+- **Roslyn migration analyzers and code fixes (`Respect.CommandLine.Analyzers`).** An optional
+  netstandard2.0 analyzer package with stable `RCLM001`–`RCLM024` diagnostics over semantic
+  System.CommandLine symbols (aliases, qualified names, 2.x and 3.x APIs) and compile-safe code
+  fixes for `CommandLineParser.SplitCommandLine` and a narrow top-level `RootCommand` program
+  shape. Packs analyzer and code-fix assemblies under `analyzers/dotnet/cs` with no runtime
+  dependency. See `docs/analyzers.md`.
+- **External MCP conformance harness.** `scripts/mcp-conformance/` drives the real sample server
+  over stdio with the pinned official TypeScript MCP SDK plus raw modern/legacy JSON-RPC frames,
+  covering tools, schemas, resources, security/confirmation, audit, and client config;
+  `scripts/mcp-conformance/run.sh --strict` and `.github/workflows/mcp-conformance.yml` run it.
+  See `docs/mcp-conformance.md`. The official SDK's error-result schema validation path is now
+  covered end to end.
+- **MCP benchmarks.** `benchmarks/Respect.CommandLine.McpBenchmarks` measures manifest
+  projection, in-process `tools/list`/`tools/call` streams, and cold process startup with and
+  without MCP; results and reproduction commands are in `docs/benchmarks.md`.
+- **Release and supply-chain automation.** `.github/workflows/release.yml` runs tests, format,
+  package verification, mandatory NuGet signing (`scripts/release-sign.sh`), tag/version and
+  payload preflight (`scripts/release-preflight.sh`), SBOM generation, build provenance
+  attestations, NuGet Trusted Publishing, and GitHub release upload. `ci.yml` is branch/PR
+  verification only, so tags have one release path. See `docs/releasing.md`.
+- **Documentation site and cookbook.** A dependency-free static site generator
+  (`scripts/build-docs-site.mjs`) renders the Markdown guides into `docs-site/_site`, and
+  `docs/cookbook.md` plus `samples/Sample.Cookbook` provide compiled, runnable recipes across
+  CLI, typed commands, MCP, testing, observability, plugins, and migration.
 - **System.CommandLine migration scanner (`Respect.CommandLine.Migration`).** A `dotnet tool`
   (`respect-migrate scan PATH`) with a syntax-only Roslyn scan of C# projects, 25 stable `SCL`
   rules mapping `RootCommand`, `Command`, `Option<T>`, `Argument<T>`, 3.x collection/`Add` APIs,
@@ -76,6 +108,14 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 - **`ConsoleOutput` envelope suppression.** An internal seam used by protocol-owning commands such
   as `mcp serve` so the global `--json` cannot append an envelope after a raw standard-output
   stream.
+
+### Fixed
+
+- **MCP failure results validate against the advertised output schema.** When a command declares
+  a payload schema, the tool's `outputSchema` now applies it to `data` only when `status` is
+  `Success` via an `if/then` conditional while leaving `properties.data` open for error results
+  (`null` or partial diagnostic data). Strict official MCP SDK clients accept both success and
+  failure results without rejecting error diagnostics client-side.
 
 ## 1.0.0 - 2026-12-15
 

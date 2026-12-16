@@ -30,8 +30,11 @@ cover unit tests per component, `Conformance.Tests` for the POSIX and GNU rules 
 `Completion.Tests` (including live bash, zsh, fish, and PowerShell script tests),
 `Process.Tests` for the stdio transport, `Typed.Tests` for generated declarations and binders,
 `Mcp.Tests` for the MCP projection, JSON-RPC protocol, resources, and tool invocation,
-`Testing.Tests` for the test host and assertions, `Migration.Tests` for the System.CommandLine
-migration scanner and CLI, and `Integration.Tests`, which drives the actual sample host end to end.
+`Mcp.AspNetCore.Tests` for the Streamable HTTP transport, `Analyzers.Tests` for the Roslyn
+analyzer and code fixes, `Testing.Tests` for the test host and assertions, `Migration.Tests` for
+the System.CommandLine migration scanner and CLI, and `Integration.Tests`, which drives the actual
+sample host end to end. `scripts/mcp-conformance/run.sh` separately drives a real sample over
+stdio with the pinned official MCP SDK.
 
 If you are changing the parser, add the case to the conformance table rather than writing a new
 test class — that table is what makes the framework's POSIX claim checkable.
@@ -56,19 +59,24 @@ ABI, the `--json` envelope and the diagnostic codes as well as the .NET API.
 
 ## Release checks
 
-Every package carries the root README and a `.snupkg` symbol package. Before tagging a release:
+Every package carries the root README; library, tool, and migration packages also ship a `.snupkg`
+symbol package (Templates and the build-time-only Analyzers package do not). Before tagging a
+release:
 
 ```sh
 scripts/verify-pack.sh
+dotnet restore Respect.CommandLine.slnx
+dotnet pack Respect.CommandLine.slnx -c Release -p:ContinuousIntegrationBuild=true --output artifacts
+scripts/release-preflight.sh --packages-dir artifacts
 dotnet publish samples/Sample.Aot -c Release
 ```
 
 `scripts/verify-pack.sh` packs into a temporary directory and fails if a package is missing, lacks
-its README, or depends on a project that was not packed. CI repeats these checks, verifies that the
-tag matches the packed version, and publishes the packages for `v*` tags with NuGet Trusted
-Publishing. Configure a nuget.org Trusted Publishing policy for this repository, workflow file
-`ci.yml`, and store the NuGet profile name (not an email) as the repository secret `NUGET_USER`; no
-long-lived API key is stored in GitHub.
+its README, or depends on a project that was not packed. Tag releases run through
+`.github/workflows/release.yml`: tests, format, package verification, mandatory NuGet signing,
+preflight, SBOM, provenance attestations, NuGet Trusted Publishing, and the GitHub release. See
+[docs/releasing.md](docs/releasing.md) for the required secrets/policies and maintainer checklist;
+`ci.yml` handles branch/PR verification only.
 
 ## Reporting a bug
 

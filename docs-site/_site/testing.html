@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Testing commands · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine.Testing runs commands in-process through the same captured execution path and returns a CommandExecutionResult — exit code, redacted enve...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html" aria-current="page">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#test-host">Test host</a></li>
+<li><a class="toc-depth-2" href="#assertions">Assertions</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="testing-commands">Testing commands</h1>
+<p><code>Respect.CommandLine.Testing</code> runs commands in-process through the same captured execution path
+and returns a <code>CommandExecutionResult</code> — exit code, redacted envelope, and human text — without
+writing to the configured standard writers. It depends only on <code>Respect.CommandLine</code> and the BCL.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet add package Respect.CommandLine.Testing</code></pre>
+<h2 id="test-host">Test host</h2>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+using Respect.CommandLine.Testing;
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(
+        &quot;acme.build&quot;,
+        command =&gt; command
+            .Option(&quot;jobs&quot;, option =&gt; option.Takes(ValueTypeRef.Int32).Required()),
+        context =&gt;
+        {
+            context.Output.WriteLine(&quot;building&quot;);
+            context.Output.AddData(&quot;jobs&quot;, context.Values.GetValue&lt;int&gt;(&quot;jobs&quot;));
+            return 0;
+        })
+    .Build();
+
+var host = new CommandTestHost(application);
+
+var result = await host.RunAsync(&quot;build&quot;, &quot;--jobs&quot;, &quot;4&quot;);
+result.AssertSuccess();
+
+var missing = await host.RunAsync(&quot;build&quot;);
+missing.AssertFailure()
+    .AssertExitCode(ExitCodes.UsageError)
+    .AssertDiagnostic(DiagnosticCodes.MissingRequiredOption);</code></pre>
+<p><code>CommandTestHost</code> has constructors for both <code>StaticCommandLineApplication</code> and the mutable
+<code>CommandLineApplication</code> (reads the current registry snapshot per run). Arguments are literal
+tokens: no response-file expansion and no shell splitting. For cancellation or host services use
+the explicit overloads:</p>
+<pre data-lang="csharp"><code class="language-csharp">var result = await host.RunAsync(
+    [&quot;work&quot;],
+    new CommandExecutionOptions { Progress = reporter },
+    cancellationToken);</code></pre>
+<p>The host exposes the application <code>Options</code> and never touches <code>Console</code>.</p>
+<h2 id="assertions">Assertions</h2>
+<p><code>CommandResultAssertions</code> are framework-agnostic extension methods that throw
+<code>CommandAssertionException</code> with the captured result and a readable summary:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Method</th><th>Checks</th></tr></thead>
+<tbody>
+<tr><td><code>AssertSuccess()</code></td><td>Exit code is <code>0</code>.</td></tr>
+<tr><td><code>AssertFailure()</code></td><td>Exit code is not <code>0</code>.</td></tr>
+<tr><td><code>AssertExitCode(int)</code></td><td>Exact exit code.</td></tr>
+<tr><td><code>AssertDiagnostic(string code)</code></td><td>An envelope diagnostic has the stable <code>RCL</code> code.</td></tr>
+<tr><td><code>AssertNoErrors()</code></td><td>No error-severity diagnostics are present.</td></tr>
+</tbody>
+</table></div>
+<p>The thrown exception carries <code>Result</code> for callers that want to inspect it further. They compose
+with xUnit/NUnit/MSTest; no test framework is referenced by the package.</p>
+<p>For protocol and MCP server tests, drive <code>McpServer.RunAsync(Stream, Stream, CancellationToken)</code> or
+<code>McpServer.DescribeAsync</code> directly; see <a href="mcp.html">MCP server</a>.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="help-output.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Help output</span></a>
+<a class="page-nav-link page-nav-next" href="observability.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Observability</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

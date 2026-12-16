@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Out-of-process commands · Respect.CommandLine</title>
+<meta name="description" content="Out-of-process execution is optional. Reference Respect.CommandLine.Process and install its invoker; an application that runs every handler in process does n...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html" aria-current="page">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#invocation-targets">Invocation targets</a></li>
+<li><a class="toc-depth-2" href="#execution-semantics">Execution semantics</a></li>
+<li><a class="toc-depth-2" href="#discovery">Discovery</a></li>
+<li><a class="toc-depth-2" href="#protocol-version-1">Protocol version 1</a></li>
+<li><a class="toc-depth-3" href="#requests">Requests</a></li>
+<li><a class="toc-depth-3" href="#responses-and-events">Responses and events</a></li>
+<li><a class="toc-depth-2" href="#trust-and-limits">Trust and limits</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="out-of-process-commands">Out-of-process commands</h1>
+<p>Out-of-process execution is optional. Reference <code>Respect.CommandLine.Process</code> and install its
+invoker; an application that runs every handler in process does not need the package.</p>
+<p>The split is the same one the engine already uses: the <strong>host</strong> owns routing, parsing, binding,
+help, and the output envelope, while a <strong>worker process</strong> owns handlers and the descriptors they
+implement. A process target is declared on the contribution, so the parser, registry, and help
+renderer do not change.</p>
+<p>Out-of-process commands need the open host: <code>StaticCommandLineApplication</code> has no invoker chain or
+provider registration surface by design. Use <code>CommandLineApplication</code> and <code>CommandRegistry</code> for a
+host that composes dynamic or worker-backed commands.</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Diagnostics;
+using Respect.CommandLine;
+
+var workerStart = new ProcessStartInfo { FileName = &quot;acme-worker&quot; };
+
+var registry = new CommandRegistry();
+registry.RegisterSource(new ProcessCommandProvider(&quot;acme-worker&quot;, &quot;acme-worker&quot;, workerStart));
+
+var application = new CommandLineApplication(registry, new ApplicationOptions
+{
+    Name = &quot;acme&quot;,
+    Version = &quot;1.0.0&quot;,
+});
+
+application.AddInvoker(new ProcessInvoker(&quot;acme-worker&quot;, workerStart));</code></pre>
+<p>The worker declares the same descriptors and registers its handlers by <code>CommandId</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var greet = CommandBuilder.Create(&quot;worker.greet&quot;, &quot;greet&quot;)
+    .Summary(&quot;Greet someone from a worker process.&quot;)
+    .Argument(&quot;name&quot;, argument =&gt; argument.Required())
+    .Build();
+
+var handlers = new CommandHandlerRegistry();
+handlers.Add(greet.Id, context =&gt;
+{
+    var name = context.Values.GetValueOrDefault&lt;string&gt;(&quot;name&quot;);
+    context.Output.WriteLine($&quot;Hello {name}.&quot;);
+    context.Output.AddData(&quot;message&quot;, $&quot;Hello {name}.&quot;);
+    return 0;
+});
+
+return await new CommandWorker([greet], handlers).RunAsync();</code></pre>
+<p>The full runnable pair is <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Worker/Program.cs"><code>samples/Sample.Worker</code></a> invoked from
+the process transport tests.</p>
+<h2 id="invocation-targets">Invocation targets</h2>
+<p>A contribution reaches a worker through <code>CommandContribution.InvocationTarget</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">new CommandContribution
+{
+    Descriptor = greetDescriptor,
+    SourceId = &quot;acme-worker&quot;,
+    InvocationTarget = ProcessInvocationTargets.For(&quot;acme-worker&quot;), // &quot;process:acme-worker&quot;
+}</code></pre>
+<p><code>ProcessCommandProvider</code> does this for every descriptor it discovers from the worker. A host that
+owns its descriptors can contribute them itself and install only <code>ProcessInvoker</code>.</p>
+<p><code>ProcessInvoker</code> answers exactly one target string. The in-process invoker stays first in the chain,
+so commands with <code>InvocationTargets.InProcess</code> are unaffected and a command with an unregistered
+process target fails with <a href="diagnostics.html"><code>RCL3001</code></a>.</p>
+<h2 id="execution-semantics">Execution semantics</h2>
+<ul>
+<li><p><strong>One worker process per invocation.</strong> The host starts the worker, writes one <code>invoke</code> frame, and
+reads frames until the result while keeping the worker&#39;s input open for host call answers. It
+closes that input after the result or on failure; a worker serves requests sequentially until its
+input closes, so it exits after the one request. Pooling and multiplexing are not implemented
+yet; the <code>id</code> field is already carried on requests and results.</p></li>
+<li><p><strong>The host parses and binds.</strong> The worker receives the command id, the resolved command path, the
+raw arguments, the bound values with their sources and occurrence counts, and the host&#39;s output
+settings. It does not re-parse the command line.</p></li>
+<li><p><strong>Handlers can call back into the host.</strong> While a handler runs, <code>ProcessHost.CallAsync(method,
+payload, cancellationToken)</code> sends a request to the host&#39;s <code>ProcessHostCallHandler</code> and waits for
+its JSON answer. The handler runs in the host process and can use host-only services or
+interaction surfaces, such as the host&#39;s prompts. The callback is scoped to the current handler:
+<code>ProcessHost.IsAvailable</code> is false outside it, and a late call fails with
+<code>InvalidOperationException</code> even if a background task retained the channel. A host call failure
+is an ordinary handler failure, not a transport failure. Cancelling the invocation interrupts a
+callback that ignores its token. Cancelling a per-call token after the request is on the wire
+surfaces after the host&#39;s reply has been drained, so a late answer cannot become the next
+request&#39;s response. The host call is answered on the same stdio session, so the host must keep
+the worker&#39;s input open until the result arrives.</p></li>
+<li><p><strong>Output streams into the host&#39;s <code>IOutput</code>.</strong> <code>Write</code>, <code>WriteLine</code>, <code>WriteError</code>,
+<code>WriteErrorLine</code>, <code>WriteDiagnostic</code>, and structured data become protocol events. Large text writes
+are split into bounded frames without cutting a surrogate pair, and a frame that cannot be encoded
+within 1 MiB becomes a handler failure instead of corrupting the stream. The host applies events
+to the same <code>ConsoleOutput</code> it uses in process, so <code>--json</code> keeps prose on standard error and puts
+data in the envelope, and diagnostics keep their normal rendering and envelope positions. A worker
+whose output stream fails exits with code <code>1</code>.</p></li>
+<li><p><strong>Structured results and diagnostics return unchanged.</strong> A worker result frame carries the
+exit code, diagnostics (including <code>remedy</code> and <code>nextCommand</code>), <code>data</code>, and <code>nextCommands</code>; the
+host applies <code>data</code>/<code>nextCommands</code> and renders diagnostics through its own output boundary, so
+registered secrets are redacted there even when a worker reported them raw.</p></li>
+<li><p><strong>Exit codes and diagnostics return unchanged.</strong> A handler that throws becomes <code>RCL3002</code>, a
+handler that reports failure keeps its exit code, and cancellation becomes exit <code>130</code> with
+<code>RCL3003</code>. The worker catches handler exceptions; a worker that crashes or violates the protocol
+is a transport failure.</p></li>
+<li><p><strong>Cancellation and timeouts kill the worker&#39;s process tree.</strong> <code>ProcessInvoker.Timeout</code> bounds one
+invocation; a non-positive or <code>null</code> value means no limit. Expiry kills the worker and reports
+<code>RCL3006</code> (<code>did not finish within ...</code>), while caller cancellation still returns <code>130</code> with
+<code>RCL3003</code>. <code>ProcessCommandProvider.Timeout</code> bounds a describe session and turns expiry into
+<code>RCL2007</code>. The host does not wait for a cooperative handler when either limit fires.</p></li>
+<li><p><strong>The worker template is cloned per invocation.</strong> Arguments, working directory, environment, and
+Windows user credentials configured on <code>ProcessStartInfo</code> are preserved; standard input, output,
+and error are redirected to the protocol.</p></li>
+<li><p><strong>The worker supplies its own services.</strong> <code>CommandContext.Services</code> is the worker&#39;s
+<code>IServiceProvider</code> passed to <code>CommandWorker</code>, not the host&#39;s. <code>CommandContext.Descriptor</code> is the
+worker&#39;s descriptor for the command id.</p></li>
+</ul>
+<h2 id="discovery">Discovery</h2>
+<p><code>ProcessCommandProvider.GetCommandsAsync</code> asks the worker with a <code>describe</code> frame and receives its
+top-level descriptor trees. Each descriptor becomes a root <code>CommandContribution</code> with the
+provider&#39;s <code>SourceId</code> and <code>process:NAME</code> target. Inline subcommands travel inside their tree, and
+the registry validates the descriptors as it does any provider&#39;s.</p>
+<p>The provider is asked again whenever the registry materializes it. A worker that cannot be started,
+exits before describing, times out under <code>ProcessCommandProvider.Timeout</code>, or answers with an error
+makes the provider throw; the registry reports <a href="diagnostics.html"><code>RCL2007</code></a> and keeps the host&#39;s
+other commands. A running host fails an invocation with <a href="diagnostics.html"><code>RCL3006</code></a> when a worker
+cannot be started, crashes, times out under <code>ProcessInvoker.Timeout</code>, sends an invalid frame, or
+reports a protocol error.</p>
+<h2 id="protocol-version-1">Protocol version 1</h2>
+<p>The transport is stdio: UTF-8 JSON, one object per line, terminated by <code>\n</code>. Every frame carries
+<code>&quot;protocol&quot;: 1</code> and a non-empty <code>&quot;type&quot;</code>; missing fields, a blank type, or a different protocol
+version are rejected. A frame, including its newline, may not exceed <strong>1 MiB</strong>; both the writer and
+the reader enforce the same bound. Error frames truncate peer-controlled ids and messages so a
+protocol failure still fits. Both sides ignore unknown members, so additive optional fields stay
+compatible.</p>
+<h3 id="requests">Requests</h3>
+<p>Describe the worker&#39;s commands:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;describe&quot;}</code></pre>
+<p>Invoke a command:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;protocol&quot;: 1,
+  &quot;type&quot;: &quot;invoke&quot;,
+  &quot;id&quot;: &quot;1&quot;,
+  &quot;commandId&quot;: &quot;worker.greet&quot;,
+  &quot;commandPath&quot;: [&quot;greet&quot;],
+  &quot;rawArguments&quot;: [&quot;greet&quot;, &quot;--count&quot;, &quot;2&quot;, &quot;Ada&quot;],
+  &quot;output&quot;: {&quot;isMachineReadable&quot;: false, &quot;supportsColor&quot;: false, &quot;width&quot;: 80},
+  &quot;values&quot;: {
+    &quot;entries&quot;: [
+      {
+        &quot;name&quot;: &quot;name&quot;,
+        &quot;source&quot;: &quot;CommandLine&quot;,
+        &quot;occurrences&quot;: 1,
+        &quot;values&quot;: [{&quot;kind&quot;: &quot;string&quot;, &quot;text&quot;: &quot;Ada&quot;}]
+      },
+      {
+        &quot;name&quot;: &quot;count&quot;,
+        &quot;source&quot;: &quot;Default&quot;,
+        &quot;occurrences&quot;: 0,
+        &quot;values&quot;: [{&quot;kind&quot;: &quot;int&quot;, &quot;text&quot;: &quot;2&quot;}]
+      }
+    ],
+    &quot;unparsedTokens&quot;: []
+  }
+}</code></pre>
+<p><code>commandId</code> is required. <code>commandPath</code>, <code>rawArguments</code>, <code>values</code>, and <code>output</code> may be omitted; an
+absent <code>values</code> object means no bound values and an absent <code>output</code> uses plain, non-machine output.
+<code>source</code> is the <code>ValueSource</code> name (<code>CommandLine</code>, <code>EnvironmentVariable</code>, <code>Configuration</code>, <code>Default</code>,
+or <code>None</code>).</p>
+<p>Bound values carry an explicit <code>kind</code> so typed reads on the worker side (<code>GetValueOrDefault&lt;int&gt;</code>
+and friends) return the same type the host bound:</p>
+<div class="table-wrap"><table>
+<thead><tr><th><code>kind</code></th><th>Value in <code>text</code></th></tr></thead>
+<tbody>
+<tr><td><code>null</code></td><td>absent</td></tr>
+<tr><td><code>string</code></td><td>text; the built-in <code>path</code> converter also produces strings</td></tr>
+<tr><td><code>bool</code></td><td><code>true</code> or <code>false</code></td></tr>
+<tr><td><code>int</code>, <code>long</code></td><td>invariant integer</td></tr>
+<tr><td><code>double</code>, <code>decimal</code></td><td>invariant number, round-trip spelling</td></tr>
+<tr><td><code>guid</code></td><td>hyphenated GUID</td></tr>
+<tr><td><code>uri</code></td><td>original URI text, absolute or relative</td></tr>
+<tr><td><code>timespan</code></td><td>invariant constant (<code>c</code>) format</td></tr>
+<tr><td><code>datetime</code></td><td>round-trip (<code>O</code>) format</td></tr>
+<tr><td><code>dateonly</code></td><td><code>yyyy-MM-dd</code></td></tr>
+</tbody>
+</table></div>
+<p>A custom <code>IValueConverter</code> that returns a type outside this table cannot cross the boundary. The
+host refuses the invocation with <code>RCL3006</code> rather than silently turning the value into a string.</p>
+<h3 id="responses-and-events">Responses and events</h3>
+<p>Describe succeeds with the same descriptor shape as
+<a href="schema/command-descriptor.schema.json"><code>command-descriptor.schema.json</code></a>:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;descriptors&quot;,&quot;commands&quot;:[{&quot;id&quot;:&quot;worker.greet&quot;,&quot;name&quot;:&quot;greet&quot;}]}</code></pre>
+<p>While a handler runs, the worker streams output events:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;writeLine&quot;,&quot;text&quot;:&quot;Hello Ada.&quot;}
+{&quot;protocol&quot;:1,&quot;type&quot;:&quot;diagnostic&quot;,&quot;diagnostic&quot;:{&quot;code&quot;:&quot;RCL3004&quot;,&quot;severity&quot;:&quot;Warning&quot;,&quot;message&quot;:&quot;...&quot;}}
+{&quot;protocol&quot;:1,&quot;type&quot;:&quot;setData&quot;,&quot;data&quot;:{&quot;message&quot;:&quot;Hello Ada.&quot;,&quot;count&quot;:2}}</code></pre>
+<p>The event types are <code>write</code>, <code>writeLine</code>, <code>writeError</code>, <code>writeErrorLine</code>, <code>diagnostic</code>, and
+<code>setData</code>. <code>setData</code> carries the whole structured payload, replacing any previous payload, which is
+how <code>SetData</code> and <code>AddData</code> reach the host with the same object-or-null rules as in process.</p>
+<p>While a handler runs it may send a host call and wait for the matching answer:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;hostCall&quot;,&quot;id&quot;:&quot;host-1&quot;,&quot;method&quot;:&quot;prompt.ask&quot;,&quot;payload&quot;:{&quot;label&quot;:&quot;Name&quot;}}
+{&quot;protocol&quot;:1,&quot;type&quot;:&quot;hostCallResult&quot;,&quot;id&quot;:&quot;host-1&quot;,&quot;payload&quot;:&quot;Ada&quot;}</code></pre>
+<p>The host answers a failed call with an <code>error</code> frame carrying the same <code>id</code>; the worker turns it
+into an exception inside the handler, so the invocation still ends normally with a result. Calls
+are serialized, and the <code>Error</code>/<code>hostCallResult</code> frame must match the pending <code>id</code>. Set
+<code>ProcessInvoker.HostCallHandler</code> to answer calls; without it the worker receives an error answer.
+Handlers call <code>ProcessHost.CallAsync</code> while <code>CommandWorker</code> invokes them; <code>ProcessHost.IsAvailable</code>
+reports whether a handler is active.</p>
+<p>The invocation ends with exactly one result:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;result&quot;,&quot;id&quot;:&quot;1&quot;,&quot;exitCode&quot;:0,&quot;diagnostics&quot;:[]}</code></pre>
+<p><code>diagnostics</code> is omitted when empty. A protocol or request error ends the exchange with:</p>
+<pre data-lang="json"><code class="language-json">{&quot;protocol&quot;:1,&quot;type&quot;:&quot;error&quot;,&quot;id&quot;:&quot;1&quot;,&quot;message&quot;:&quot;The worker does not declare command &#39;worker.missing&#39;.&quot;}</code></pre>
+<p>The host treats an <code>error</code> frame, an unexpected frame, a frame over the limit, or EOF before a
+result as <code>RCL3006</code>. Standard error from the worker is drained concurrently and up to 4,096
+characters are attached to a transport failure diagnosis.</p>
+<h2 id="trust-and-limits">Trust and limits</h2>
+<p>The worker is trusted code running with the host user&#39;s permissions, like an in-process plugin. The
+transport isolates process lifetime and failures; it is not a security sandbox. Use operating-system
+restrictions if a worker is not trusted.</p>
+<p>Current limits, kept deliberately small for version 1:</p>
+<ul>
+<li><p>one worker process per invocation; no pool or multiplexing;</p></li>
+<li><p>built-in converter value types only across the boundary;</p></li>
+<li><p>a worker serves requests sequentially, and host calls are serialized within one handler;</p></li>
+<li><p>host call payloads and results use the same 1 MiB frame bound and are opaque to the transport;</p></li>
+<li><p><code>ProcessInvoker.Timeout</code> and <code>ProcessCommandProvider.Timeout</code> are opt-in; <code>null</code> or a non-positive
+value means no limit, and values beyond the runtime timer ceiling are clamped to it;</p></li>
+<li><p>worker descriptor trees reject null nested declarations; worker diagnostics reject unknown
+severities, null suggestions and malformed nested next commands; non-finite floating-point values
+are rejected before the request frame is sent;</p></li>
+<li><p>worker shutdown after a kill is bounded, so a stuck process or an inherited stderr pipe cannot
+hold the host forever;</p></li>
+<li><p>descriptors are discovered at catalog materialization time, not hot-reloaded from a running
+worker.</p></li>
+</ul>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="plugins.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Plugins</span></a>
+<a class="page-nav-link page-nav-next" href="migration.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Migration</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

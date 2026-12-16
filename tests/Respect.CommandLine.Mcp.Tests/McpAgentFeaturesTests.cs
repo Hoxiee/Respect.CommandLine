@@ -47,9 +47,12 @@ public sealed class McpAgentFeaturesTests
         var countTool = FindTool(messages[0], "acme.count");
         var countSchema = countTool["outputSchema"]!.AsObject();
         var dataSchema = countSchema["properties"]!["data"]!.AsObject();
-        Assert.Equal("object", (string?)dataSchema["type"]);
-        Assert.Equal("integer", (string?)dataSchema["properties"]!["total"]!["type"]);
-        Assert.Equal(["total"], dataSchema["required"]!.AsArray().Select(node => (string?)node));
+        Assert.Empty(dataSchema);
+        Assert.Equal("Success", (string?)countSchema["if"]!["properties"]!["status"]!["const"]);
+        var payloadSchema = countSchema["then"]!["properties"]!["data"]!.AsObject();
+        Assert.Equal("object", (string?)payloadSchema["type"]);
+        Assert.Equal("integer", (string?)payloadSchema["properties"]!["total"]!["type"]);
+        Assert.Equal(["total"], payloadSchema["required"]!.AsArray().Select(node => (string?)node));
 
         var plainTool = FindTool(messages[0], "acme.plain");
         var plainData = plainTool["outputSchema"]!["properties"]!["data"]!.AsObject();

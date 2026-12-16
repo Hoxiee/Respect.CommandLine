@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MCP conformance verification · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine.Mcp is verified from the outside by a versioned harness in scripts/mcp-conformance/ that drives samples/Sample.Typed over the real stdio...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html" aria-current="page">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#run-it">Run it</a></li>
+<li><a class="toc-depth-2" href="#automated-coverage">Automated coverage</a></li>
+<li><a class="toc-depth-2" href="#output-schema-validation">Output schema validation</a></li>
+<li><a class="toc-depth-2" href="#ci-workflow">CI workflow</a></li>
+<li><a class="toc-depth-2" href="#manual-client-matrix">Manual client matrix</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="mcp-conformance-verification">MCP conformance verification</h1>
+<p><code>Respect.CommandLine.Mcp</code> is verified from the outside by a versioned harness in
+<code>scripts/mcp-conformance/</code> that drives <code>samples/Sample.Typed</code> over the real stdio transport. It uses
+the official TypeScript SDK (<code>@modelcontextprotocol/sdk</code>, pinned to <code>1.32.2</code> in
+<code>scripts/mcp-conformance/package.json</code> and <code>package-lock.json</code>) as the primary client, plus direct
+JSON-RPC 2.0 frames for the protocol revision that the pinned SDK does not yet speak.</p>
+<p>The server&#39;s stateless <code>2026-07-28</code> revision is newer than the latest revision implemented by SDK
+<code>1.32.2</code> (<code>2025-11-25</code>). The harness therefore uses the official SDK for the legacy <code>initialize</code>
+handshake, tools, resources, and security behavior, and sends hand-built newline-delimited
+JSON-RPC 2.0 frames for <code>2026-07-28</code> (<code>server/discover</code>, per-request <code>_meta</code>, <code>resultType</code>, caching,
+and <code>input_required</code> confirmation). It also drives older legacy revisions and confirmation
+requests at the wire level. No automated test claims that a desktop MCP client or a newer SDK
+supports <code>2026-07-28</code> today.</p>
+<h2 id="run-it">Run it</h2>
+<p>Prerequisites:</p>
+<ul>
+<li><p>.NET SDK satisfying <code>global.json</code> (10.0.x; this checkout uses 10.0.113) to build <code>samples/Sample.Typed</code>.</p></li>
+<li><p>Node.js 20 or newer and npm (the harness was run locally on Node 26.12.0 / npm 12.2.1; CI uses Node 22).</p></li>
+<li><p>A POSIX shell (<code>bash</code>) for <code>run.sh</code>; the Node harness itself only needs Node and the built executable.</p></li>
+</ul>
+<p>Exact command from the repository root:</p>
+<pre data-lang="sh"><code class="language-sh">bash scripts/mcp-conformance/run.sh</code></pre>
+<p><code>run.sh</code> builds <code>samples/Sample.Typed</code> in Debug (unless <code>MCP_CONFORMANCE_SKIP_BUILD=1</code>), resolves
+the built executable through MSBuild, runs <code>npm ci</code> if <code>scripts/mcp-conformance/node_modules</code> is
+missing, and launches <code>conformance.mjs</code> with <code>--server</code>. When <code>RESPECT_MCP_SERVER</code> is set, it
+uses that executable directly, skips the sample build and MSBuild resolution, and still requires
+the path to be executable. It does not commit <code>node_modules</code>.</p>
+<p>To run the Node harness directly after a build and <code>npm ci</code>:</p>
+<pre data-lang="sh"><code class="language-sh">cd scripts/mcp-conformance
+npm ci --no-audit --no-fund
+node conformance.mjs --server ../../samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed</code></pre>
+<p>Other entry points:</p>
+<ul>
+<li><p><code>RESPECT_MCP_SERVER=/path/to/Sample.Typed bash scripts/mcp-conformance/run.sh</code></p></li>
+<li><p><code>cd scripts/mcp-conformance &amp;&amp; npm test</code> (uses the default Debug <code>net10.0</code> sample output)</p></li>
+<li><p><code>bash scripts/mcp-conformance/run.sh --strict</code> is accepted for compatibility and runs the same
+hard assertions; the harness exits non-zero on any failure.</p></li>
+</ul>
+<h2 id="automated-coverage">Automated coverage</h2>
+<p>The harness exits <code>0</code> against the current server (<code>24 passed, 0 failed</code> locally). It covers:</p>
+<ul>
+<li><p><strong>Official SDK / legacy <code>2025-11-25</code></strong></p>
+<ul>
+<li><p><code>initialize</code> handshake, negotiated server info, capabilities, instructions, and <code>ping</code>.</p></li>
+<li><p><code>tools/list</code> shape: stable command id <code>sample.greet</code>, title, description, JSON input schema
+(<code>required</code>, property types, bounds, enum, defaults, <code>passthrough</code>, <code>additionalProperties:
+false</code>), <code>outputSchema</code> with open <code>properties.data</code> and a root <code>if</code>/<code>then</code> conditional that
+applies the command payload schema only to <code>status: &quot;Success&quot;</code>, and annotations.</p></li>
+<li><p><code>tools/call</code> success returning <code>structuredContent</code> with the contract-version 2 envelope, human
+text blocks, and a trailing JSON text block matching <code>structuredContent</code>.</p></li>
+<li><p>Defaults, enum values (<code>style: &quot;jsonl&quot;</code>), and <code>passthrough</code> array binding.</p></li>
+<li><p>Invalid argument shape failures (<code>RCL1002</code> unknown argument, <code>RCL1008</code> missing required
+argument, <code>RCL1006</code> wrong JSON type), each returning <code>isError: true</code> with diagnostics and
+exit code <code>2</code>.</p></li>
+<li><p>Unknown tool name as a JSON-RPC <code>-32602</code> protocol error.</p></li>
+<li><p><code>resources/list</code>, <code>resources/templates/list</code>, and <code>resources/read</code> for <code>respect://commands</code>,
+<code>respect://commands/sample.greet</code>, and <code>respect://schema/output</code>, including MIME types and
+document shapes.</p></li>
+<li><p>Unknown resource URI returning the legacy error code <code>-32002</code>.</p></li>
+</ul></li>
+<li><p><strong>Official SDK / security and runtime flags</strong></p>
+<ul>
+<li><p><code>--deny sample.greet</code> removes the tool from <code>tools/list</code> and refuses calls with <code>RCL4001</code>.</p></li>
+<li><p><code>--read-only</code> hides non-read-only tools and refuses calls with <code>RCL4001</code>.</p></li>
+<li><p><code>--allow sample.*</code> exposes and permits the matching tool.</p></li>
+<li><p><code>--confirm all</code> without client elicitation fails closed with <code>RCL4002</code> and a remedy.</p></li>
+</ul></li>
+<li><p><strong>Raw legacy wire</strong></p>
+<ul>
+<li><p>Negotiated feature gates for <code>2024-11-05</code>, <code>2025-03-26</code>, and <code>2025-06-18</code> (title,
+annotations, output schema, and structured content appear at their documented revisions).</p></li>
+<li><p>Unknown requested protocol version negotiates <code>2025-11-25</code>.</p></li>
+<li><p>Legacy client elicitation: server sends <code>elicitation/create</code> (<code>mode: &quot;form&quot;</code>, boolean
+<code>confirm</code> field); accept runs the handler, decline returns <code>RCL4003</code>, and a client without
+elicitation gets <code>RCL4002</code>.</p></li>
+<li><p><code>--audit FILE</code> writes JSON Lines records for completed calls, failed tool validation, and
+resource reads.</p></li>
+</ul></li>
+<li><p><strong>Raw modern <code>2026-07-28</code> wire</strong></p>
+<ul>
+<li><p><code>server/discover</code> returns <code>supportedVersions: [&quot;2026-07-28&quot;]</code>, capabilities, instructions,
+<code>serverInfo</code> in <code>_meta</code>, <code>ttlMs: 0</code>, <code>cacheScope: &quot;public&quot;</code>, and <code>resultType: &quot;complete&quot;</code>.</p></li>
+<li><p>Missing <code>_meta</code> or client capabilities is <code>-32602</code>; unsupported requested version is <code>-32022</code>
+with <code>{supported, requested}</code> data; <code>ping</code> is method-not-found <code>-32601</code>; non-null cursors
+are rejected with <code>-32602</code>; unknown modern resources use <code>-32602</code>.</p></li>
+<li><p><code>tools/list</code> and <code>tools/call</code> carry <code>resultType</code>, <code>serverInfo</code>, and caching fields; success
+and failure envelopes match the wire content, including failure diagnostics.</p></li>
+<li><p>Resources list/templates/read include modern caching and result metadata.</p></li>
+<li><p>Modern confirmation: without elicitation capability returns <code>RCL4002</code>; with
+<code>clientCapabilities.elicitation</code> returns <code>resultType: &quot;input_required&quot;</code> with
+<code>inputRequests.confirm</code> and a <code>requestState</code>; an accepted retry succeeds once, reuse and
+tampering return <code>RCL4003</code>, and a declined response returns <code>RCL4003</code>.</p></li>
+<li><p><code>--deny</code> hides and refuses tools on the modern path with <code>RCL4001</code>.</p></li>
+</ul></li>
+<li><p><strong>CLI surfaces</strong></p>
+<ul>
+<li><p><code>mcp describe</code> returns the manifest (server identity, modern and legacy protocol versions,
+tools, resources, templates).</p></li>
+<li><p><code>mcp config --client claude</code>, <code>cursor</code>, and <code>vscode</code> emit the expected <code>mcpServers</code> or
+<code>servers</code> JSON (<code>type: &quot;stdio&quot;</code> for VS Code), including <code>--name</code> and <code>--command</code>.</p></li>
+</ul></li>
+</ul>
+<p>This harness exercises the stdio <code>mcp serve</code> transport from <code>Respect.CommandLine.Mcp</code>. It does
+not test the optional Streamable HTTP package <code>Respect.CommandLine.Mcp.AspNetCore</code>, which has its
+own tests. Prompts, completions, logging subscriptions, pagination, and arbitrary elicitation
+schemas are not implemented by the stdio server (see <code>docs/mcp.md</code>) and are not covered here.
+Declarative annotations and policies are metadata; the harness verifies the protocol refusals,
+not OS sandboxing.</p>
+<h2 id="output-schema-validation">Output schema validation</h2>
+<p>Every typed tool advertises its envelope schema with <code>properties.data</code> left open (<code>{}</code>) and a
+root conditional that applies the command payload schema only to success envelopes:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;if&quot;: {
+    &quot;properties&quot;: { &quot;status&quot;: { &quot;const&quot;: &quot;Success&quot; } },
+    &quot;required&quot;: [&quot;status&quot;]
+  },
+  &quot;then&quot;: {
+    &quot;properties&quot;: {
+      &quot;data&quot;: { &quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: { &quot;...&quot;: {} }, &quot;required&quot;: [&quot;...&quot;] }
+    }
+  }
+}</code></pre>
+<p>Success envelopes must carry the command&#39;s declared payload shape under <code>data</code>. Failure envelopes
+(<code>isError: true</code>, status <code>UsageError</code>, <code>Failure</code>, or <code>Cancelled</code>) skip the <code>then</code> branch, so their
+<code>data</code> may be <code>null</code> or partial/arbitrary without a client-side schema validation failure.</p>
+<p>The harness asserts the schema shape from <code>tools/list</code> and compiles the advertised schema with the
+official SDK&#39;s <code>AjvJsonSchemaValidator</code> to check that a valid Success payload validates, a missing
+or wrong-typed Success payload is rejected, and failure envelopes with <code>data: null</code> or partial
+failure data validate. It also runs <code>tools/list</code> before <code>tools/call</code> so the official SDK caches and
+compiles the schema, then calls error-producing tools through high-level <code>callTool</code> and asserts
+that <code>RCL1002</code>, <code>RCL1006</code>, <code>RCL1008</code>, <code>RCL4001</code>, and <code>RCL4002</code> results are returned as
+<code>isError: true</code> envelopes with no client-side validation failure. <code>RCL4003</code> confirmation failures
+are asserted at the wire level for legacy elicitation and modern <code>input_required</code> reuse/decline.</p>
+<h2 id="ci-workflow">CI workflow</h2>
+<p><code>.github/workflows/mcp-conformance.yml</code> runs on pushes and pull requests to <code>master</code> and on
+<code>workflow_dispatch</code> on <code>ubuntu-latest</code>:</p>
+<ol>
+<li><p>checkout;</p></li>
+<li><p><code>actions/setup-dotnet</code> using <code>global.json</code>;</p></li>
+<li><p><code>actions/setup-node</code> with Node 22 and npm caching keyed by
+<code>scripts/mcp-conformance/package-lock.json</code>;</p></li>
+<li><p><code>dotnet build samples/Sample.Typed/Sample.Typed.csproj --configuration Debug --nologo</code>;</p></li>
+<li><p><code>npm ci --no-audit --no-fund</code> in <code>scripts/mcp-conformance</code>;</p></li>
+<li><p><code>bash scripts/mcp-conformance/run.sh</code> with <code>MCP_CONFORMANCE_SKIP_BUILD=1</code> so the workflow
+builds once and the script reuses the built executable.</p></li>
+</ol>
+<p>The workflow requires no secrets, desktop applications, or network services beyond the standard
+package restores; it validates the YAML workflow and runs only the external harness, not the full
+repository test suite.</p>
+<h2 id="manual-client-matrix">Manual client matrix</h2>
+<p>These interactive desktop/editor clients cannot be launched and completed headlessly in this
+repository&#39;s automation (they need app installation, login, and user approval). No manual runs in
+these clients are claimed here. The <code>mcp config</code> JSON shapes they consume are covered by the
+automated CLI tests above.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Client</th><th>Generate config</th><th>Where to add it</th><th>Manual checks</th><th>Automated status</th></tr></thead>
+<tbody>
+<tr><td>Claude Desktop</td><td><code>Sample.Typed mcp config --client claude --command /abs/path/Sample.Typed</code></td><td><code>claude_desktop_config.json</code> (<code>mcpServers.&lt;name&gt;</code>)</td><td>Restart the app; confirm the server shows <code>sample.greet</code>; call with <code>{&quot;name&quot;:&quot;Ada&quot;}</code> and inspect the structured result; call with <code>{&quot;name&quot;:&quot;Ada&quot;,&quot;bogus&quot;:1}</code> and confirm the client surfaces <code>RCL1002</code> diagnostics instead of a structuredContent schema validation error</td><td>Not run; config shape automated only</td></tr>
+<tr><td>Cursor</td><td><code>Sample.Typed mcp config --client cursor --command /abs/path/Sample.Typed</code></td><td>Cursor MCP settings (<code>mcpServers.&lt;name&gt;</code>)</td><td>Enable the server; run <code>sample.greet</code> from Agent; verify resources if exposed by the client; test a denied/confirmation setup with <code>args: [&quot;mcp&quot;,&quot;serve&quot;,&quot;--deny&quot;,&quot;sample.greet&quot;]</code> or <code>--confirm all</code></td><td>Not run; config shape automated only</td></tr>
+<tr><td>VS Code</td><td><code>Sample.Typed mcp config --client vscode --command /abs/path/Sample.Typed</code></td><td><code>.vscode/mcp.json</code> (<code>servers.&lt;name&gt;</code>, <code>&quot;type&quot;:&quot;stdio&quot;</code>)</td><td>Start the server from the MCP config; call <code>sample.greet</code>; verify <code>structuredContent</code> and JSON envelope content; restart and confirm no stale catalog assumptions</td><td>Not run; config shape automated only</td></tr>
+</tbody>
+</table></div>
+<p>Desktop clients negotiate their own legacy/current protocol revisions and may differ in resource,
+elicitation, or output-schema validation support. The <code>2026-07-28</code> revision is currently verified
+at the wire level only until an official client ships support; legacy <code>2025-11-25</code> is verified
+with the pinned official SDK. For manual confirmation checks, a client that does not declare
+elicitation is expected to fail closed with <code>RCL4002</code> under <code>--confirm all</code>, not to execute the
+tool.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="mcp-http.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">MCP over HTTP</span></a>
+<a class="page-nav-link page-nav-next" href="completion.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Shell completion</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

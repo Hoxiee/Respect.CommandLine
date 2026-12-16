@@ -156,14 +156,15 @@ with `isError: true`; the envelope carries the stable diagnostic codes, suggesti
 sees the message and can correct them. JSON-RPC protocol errors are reserved for malformed
 requests, unknown tools, and unsupported protocol versions.
 
-Every tool advertises an `outputSchema` for the Respect envelope. Its `data` member is
-command-specific: when the command descriptor declares `OutputSchema` — set with
+Every tool advertises an `outputSchema` for the Respect envelope. `properties.data` is open by
+default; when the command descriptor declares `OutputSchema` — set with
 `CommandBuilder.OutputSchema(...)`, `CommandBuilder.OutputSchema<T>(JsonTypeInfo<T>)`, or
-`[Command(OutputType = typeof(T))]` on a typed command — that payload schema is embedded at
-`properties.data`; otherwise `data` stays open (`{}`). The generic envelope schema is also exposed
-as the `respect://schema/output` resource. Read [Machine-readable output](json-output.md) for the
-envelope keys, and use `context.Output.AddData` / `CommandResult.Data` in handlers exactly as for
-`--json`.
+`[Command(OutputType = typeof(T))]` on a typed command — a conditional schema applies the payload
+schema to `data` only when `status` is `Success`. Failure results (`isError: true`) may carry
+`null` or partial diagnostic `data` without failing output validation. The generic envelope schema
+is also exposed as the `respect://schema/output` resource. Read
+[Machine-readable output](json-output.md) for the envelope keys, and use
+`context.Output.AddData` / `CommandResult.Data` in handlers exactly as for `--json`.
 
 ### Progress notifications
 
@@ -434,7 +435,9 @@ handlers already write there.
 
 ### What is not implemented
 
-- Only stdio is provided; Streamable HTTP and SSE are not.
+- This package provides stdio only; the optional `Respect.CommandLine.Mcp.AspNetCore` package
+  provides the Streamable HTTP transport with JSON/SSE responses, sessions, origin/Host checks,
+  and authorization hooks — see [MCP over Streamable HTTP](mcp-http.md).
 - Capabilities for prompts, completions, logging, resource subscriptions, and tasks are not
   advertised and their methods return method-not-found.
 - `resources/list`, `resources/templates/list`, and `tools/list` return all entries without
@@ -477,5 +480,7 @@ client-config generators. For a mutable `CommandLineApplication`, `McpServer` an
 a fresh catalog snapshot per request/list call; `McpServer.Create(application)` is reusable across
 `RunAsync` calls, each of which is a separate stdio session.
 
-See [Architecture](architecture.md), [Machine-readable output](json-output.md), and
+For remote or hosted servers, add [Respect.CommandLine.Mcp.AspNetCore](mcp-http.md). External
+protocol verification is described in [MCP conformance](mcp-conformance.md). See
+[Architecture](architecture.md), [Machine-readable output](json-output.md), and
 [Versioning](versioning.md) for the contracts this package reuses.

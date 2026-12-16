@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Respect.CommandLine.McpBenchmarks</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../../src/Respect.CommandLine.Mcp/Respect.CommandLine.Mcp.csproj" />
+    <ProjectReference Include="../Cli.Mcp/Cli.Mcp.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../Respect.CommandLine.ProcessBenchmarks/Cli.Respect/Cli.Respect.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../../Respect.CommandLine.ProcessBenchmarks/Cli.SystemCommandLine/Cli.SystemCommandLine.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="../Shared/BenchCommands.cs" Link="BenchCommands.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Respect.CommandLine.Analyzers.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" PrivateAssets="all" />
+    <PackageReference Include="System.CommandLine" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Respect.CommandLine.Analyzers/Respect.CommandLine.Analyzers.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Analyzers/CodeFixes/Respect.CommandLine.Analyzers.CodeFixes.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

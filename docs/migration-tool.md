@@ -1,5 +1,8 @@
 # System.CommandLine migration tool
 
+For in-IDE diagnostics and safe code fixes alongside this scanner, see
+[Roslyn analyzers](analyzers.md) (`Respect.CommandLine.Analyzers`).
+
 `Respect.CommandLine.Migration` is an optional `dotnet tool` that scans C# source files for
 System.CommandLine constructs and reports a concrete Respect.CommandLine equivalent for each one.
 It is a **guidance scanner**, not a source-rewriting codemod: it never changes files and never needs

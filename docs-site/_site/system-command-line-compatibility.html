@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>System.CommandLine compatibility · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine covers the ordinary-day-to-day surface of a System.CommandLine CLI, with a declarative data model and stronger bounded input handling. It...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html" aria-current="page">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#automated-migration-scanning-and-in-ide-guidance">Automated migration scanning and in-IDE guidance</a></li>
+<li><a class="toc-depth-2" href="#concept-map">Concept map</a></li>
+<li><a class="toc-depth-2" href="#covered-behavior">Covered behavior</a></li>
+<li><a class="toc-depth-2" href="#safety-and-edge-case-differences">Safety and edge-case differences</a></li>
+<li><a class="toc-depth-2" href="#deliberate-differences">Deliberate differences</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="systemcommandline-compatibility">System.CommandLine compatibility</h1>
+<p>Respect.CommandLine covers the ordinary-day-to-day surface of a System.CommandLine CLI, with a
+declarative data model and stronger bounded input handling. It is not a source-compatible shim:
+there is no <code>using System.CommandLine</code> replacement namespace, and handlers read <code>IParsedValues</code>
+instead of a generated binder. This page maps the concepts, lists what is covered, and states the
+deliberate differences so a migration has no hidden surprises.</p>
+<h2 id="automated-migration-scanning-and-in-ide-guidance">Automated migration scanning and in-IDE guidance</h2>
+<p><code>Respect.CommandLine.Analyzers</code> is an optional Roslyn analyzer and code-fix package for projects
+that still compile System.CommandLine code. It reports <code>RCLM001</code>–<code>RCLM024</code> with semantic
+detection and offers compile-safe fixes for <code>CommandLineParser.SplitCommandLine</code> and the supported
+simple top-level <code>RootCommand</code> program shape. See <a href="analyzers.html">Roslyn analyzers</a> for the exact
+rule map, supported fixes, and limitations.</p>
+<p>For an existing project, install the optional scanner tool and generate a mapping report before
+editing code:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan . --format markdown --output migration-report.md</code></pre>
+<p>The scanner reports every detected <code>RootCommand</code>, <code>Command</code>, <code>Option&lt;T&gt;</code>, <code>Argument&lt;T&gt;</code>,
+<code>SetAction</code>/<code>SetHandler</code>, validator, completion hook, parser call, directive, and builder
+middleware with its file/line and Respect equivalent. It never rewrites files. Use
+<code>--fail-on blockers</code> in CI to track constructs that need a design decision (<code>RootCommand.SetAction</code>
+and token directives). See <a href="migration.html">Migration tool</a> for the full rule map and options.</p>
+<h2 id="concept-map">Concept map</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>System.CommandLine</th><th>Respect.CommandLine</th></tr></thead>
+<tbody>
+<tr><td><code>RootCommand</code> / <code>Command</code></td><td><code>CommandDescriptor</code>, built with <code>CommandBuilder</code> or added to a registry; <code>StaticCommandLineApplication.Create(name, version)</code> carries the program identity.</td></tr>
+<tr><td><code>Option&lt;T&gt;</code> / <code>Option</code></td><td><code>OptionDescriptor</code> + <code>ValueTypeRef</code> (<code>Takes(ValueTypeRef.Int32)</code>, <code>Short</code>, <code>Alias</code>, <code>Repeatable</code>, <code>Negatable</code>, <code>Recursive</code>).</td></tr>
+<tr><td><code>Argument&lt;T&gt;</code></td><td><code>ArgumentDescriptor</code> + <code>ValueTypeRef</code> (<code>Argument(&quot;project&quot;, a =&gt; a.Required().OfType(ValueTypeRef.Path))</code>).</td></tr>
+<tr><td><code>SetAction</code> / <code>SetHandler</code></td><td><code>StaticCommandLineApplicationBuilder.Handler</code> / <code>.Command(..., handler)</code> or <code>CommandLineApplication.Handlers.Add(id, handler)</code>.</td></tr>
+<tr><td><code>Command.Validators</code> / option and argument validators</td><td><code>ICommandValidator</code> registered on the builder or <code>CommandValidatorRegistry</code>; it receives all bound values and reports <code>AddError</code>/<code>AddWarning</code>. Declarative per-value checks remain <code>AllowedValues</code>, <code>ConflictsWith</code>, <code>DependsOn</code>, and arity.</td></tr>
+<tr><td><code>Option.Recursive</code></td><td><code>OptionBuilder.Recursive()</code> / <code>OptionDescriptor.Recursive</code>; inherited by descendants and reported under <code>INHERITED OPTIONS</code> and <code>--help --json</code>.</td></tr>
+<tr><td><code>TreatUnmatchedTokensAsErrors = false</code></td><td><code>CommandBuilder.AllowUnmatchedTokens()</code>; unknown options and excess operands join <code>context.Values.UnparsedTokens</code> in source order.</td></tr>
+<tr><td><code>ResponseFileTokenReplacer</code> / <code>@file</code></td><td><code>ResponseFileExpander</code> / <code>ApplicationOptions.ResponseFiles</code>; enabled for <code>RunAsync</code> by default, bounded and strict UTF-8.</td></tr>
+<tr><td><code>ParseResult</code></td><td><code>ArgumentParser.Parse</code>, <code>CommandRouter.Route</code>, and <code>ParseResult</code> (<code>Options</code>, <code>Arguments</code>, <code>Diagnostics</code>, <code>UnparsedTokens</code>).</td></tr>
+<tr><td>Attribute-declared arguments (<code>System.CommandLine</code> 2.x style / manual adapters)</td><td>Optional <code>Respect.CommandLine.Typed</code> package: attributed partial classes generate a pure descriptor, reflection-free binder, enum/converter mapping and completion provider table.</td></tr>
+<tr><td><code>CommandLineParser.SplitCommandLine</code></td><td><code>CommandLineTokenizer.Tokenize</code> (diagnostics) or <code>Split</code> (returns arguments) and <code>RunAsync(string)</code>.</td></tr>
+<tr><td><code>VersionOption</code> / <code>HelpOption</code></td><td><code>StandardOptions</code> (<code>--help</code>, <code>--version</code>, <code>--json</code>, <code>--no-color</code>), rendered from the same catalog.</td></tr>
+<tr><td><code>CompletionSources</code> / <code>[suggest]</code></td><td>The optional <code>Respect.CommandLine.Completion</code> package (<code>AddCompletion</code>), shell scripts, custom providers, and cached static frontend.</td></tr>
+<tr><td><code>RootCommand.Parse</code> + <code>InvokeAsync</code></td><td><code>StaticCommandLineApplication.RunAsync</code> or <code>CommandLineApplication.RunAsync</code>, with <code>ExitCodes</code> (<code>0</code>, <code>1</code>, <code>2</code>, <code>130</code>, <code>78</code>).</td></tr>
+<tr><td><code>ParseError</code> / error messages</td><td><code>Diagnostic</code> with stable <code>RCL</code> codes, <code>target</code>, <code>tokenIndex</code>, and suggestions; text on stderr or inside the <code>--json</code> envelope.</td></tr>
+</tbody>
+</table></div>
+<h2 id="covered-behavior">Covered behavior</h2>
+<ul>
+<li><p><strong>Commands and subcommands</strong> with aliases, summaries, descriptions, examples, visibility, and
+deprecation warnings. Trees can be declared inline or mounted with <code>CommandContribution.ParentPath</code>.</p></li>
+<li><p><strong>Options and arguments</strong> with short/long spellings, aliases, arity, optional values, repeatable
+flags/options, negation, multi-value consumption, prefix abbreviation, bundling, required values,
+conflicts, dependencies, defaults, environment variables, configuration sources, and <code>--</code>.</p></li>
+<li><p><strong>Built-in conversions</strong> for <code>string</code>, <code>bool</code>, <code>char</code>, <code>sbyte</code>, <code>byte</code>, <code>short</code>, <code>ushort</code>, <code>int</code>,
+<code>uint</code>, <code>long</code>, <code>ulong</code>, <code>float</code>, <code>double</code>, <code>decimal</code>, <code>guid</code>, <code>path</code>, <code>uri</code>, <code>version</code>,
+<code>timespan</code>, <code>datetime</code>, <code>dateonly</code>, and <code>timeonly</code>, with invariant culture and a registry for
+custom domain types.</p></li>
+<li><p><strong>Host validation</strong> after binding and before invocation, with errors (<code>RCL1017</code>, exit <code>2</code>) and
+warnings that still allow the handler to run.</p></li>
+<li><p><strong>Response files and command-line strings</strong> with quotes, comments, nesting, UTF-8 BOM, and
+deterministic diagnostics.</p></li>
+<li><p><strong>Help, version, JSON output, and completion</strong> from one immutable catalog. Help includes inherited
+and global options; <code>--help --json</code> is the same wire model used by plugins and another process.</p></li>
+<li><p><strong>Runtime catalogs and process transport</strong> with immutable snapshots, deterministic name-conflict
+policies, plugin contracts, and an optional stdio worker package.</p></li>
+</ul>
+<h2 id="safety-and-edge-case-differences">Safety and edge-case differences</h2>
+<p>Respect.CommandLine deliberately adds bounds where a naive implementation can hang, overflow, or
+execute unintended text. These are improvements, not incompatibilities for normal input:</p>
+<ul>
+<li><p>Response files are capped at 1 MiB per file, 4 MiB total, depth 8, and 65,536 arguments; cycles,
+directories, invalid UTF-8, NUL bytes, and unterminated quotes are diagnostics (<code>RCL1015</code>/
+<code>RCL1016</code>). An empty or FIFO path is not opened and cannot block the run. Relative paths resolve
+against <code>BaseDirectory</code> (working directory by default), and expansion stops after <code>--</code>.</p></li>
+<li><p><code>CommandLineTokenizer</code> never evaluates variables, globs, backticks, or shell operators. It caps
+input at 4 MiB characters and reports <code>RCL1018</code> instead of dropping an unterminated tail.</p></li>
+<li><p>Control characters and Unicode line separators in diagnostics, help, usage, version, and
+completion protocol fields are escaped or folded. A broken output pipe marks the run failed
+instead of throwing.</p></li>
+<li><p>Cancellation and late <code>--json</code>/<code>--no-color</code>/<code>--help</code>/<code>--version</code> adoption are handled before
+diagnostics are printed; response-file input errors are not hidden by a help request.</p></li>
+<li><p>The optional process transport enforces one exact frame limit on both sides, required protocol
+fields, bounded shutdown, and timeouts; completion snapshots bind header and body with SHA-256
+and treat corruption as a miss.</p></li>
+</ul>
+<h2 id="deliberate-differences">Deliberate differences</h2>
+<p>These are model or grammar choices; plan for them when porting:</p>
+<ul>
+<li><p><strong>The program root is a dispatcher, not an action.</strong> Respect models the executable as a synthetic
+root plus named commands. There is no direct equivalent of <code>RootCommand.SetAction</code> with root
+arguments and no subcommand: a single-action CLI is declared as one command (for example
+<code>acme run ...</code>). Root-level <code>TreatUnmatchedTokensAsErrors</code> is correspondingly not applicable.</p></li>
+<li><p><strong>POSIX/GNU grammar only.</strong> Long values use <code>--name=value</code> (or the next token), short values use
+<code>-oVALUE</code> / <code>-o VALUE</code>, and short options bundle. System.CommandLine also accepts <code>--name:value</code>
+and Windows-style <code>/name</code> spellings; Respect treats those literally so Unix paths are never
+mistaken for options.</p></li>
+<li><p><strong>No directives.</strong> <code>[suggest]</code>, <code>[diagram]</code>, and <code>[env:KEY=VALUE]</code> are System.CommandLine
+directives. Respect does not execute tokens as directives; completion is provided by the
+completion package, help/JSON introspection by <code>--help --json</code>, and environment overrides by the
+host. This avoids a command line mutating process environment or short-circuiting routing.</p></li>
+<li><p><strong>Descriptors stay data.</strong> Per-option/per-argument parser and validator delegates are not stored
+in descriptors. Use <code>IValueConverter</code> for a domain type, <code>ICommandValidator</code> for cross-value or
+custom rules, and <code>OptionDescriptor</code>/<code>ArgumentDescriptor</code> declarative checks for the rest. That
+is what keeps descriptors serializable and Native AOT-safe.</p></li>
+<li><p><strong>No <code>CaptureRemainingTokens</code> argument flag.</strong> <code>AllowUnmatchedTokens</code> puts unknown option tokens
+and excess operands into <code>UnparsedTokens</code> in source order; declared arguments still bind. A
+wrapper command with no declared arguments receives the full tail this way.</p></li>
+<li><p><strong>No invocation middleware pipeline.</strong> <code>ICommandInvoker</code> and <code>ApplicationOptions</code> cover
+invocation selection, services, output writers, cancellation, and exception policy.</p></li>
+<li><p><strong>Diagnostics instead of exception-shaped parse errors.</strong> Parsing and binding return
+<code>Diagnostic</code>/<code>ParseResult</code> values; a failed run is an exit code plus diagnostics, and
+<code>RethrowHandlerExceptions</code> is opt-in for debugging.</p></li>
+<li><p><strong>No localization resource hook.</strong> Human-facing help and diagnostic prose are English; stable
+<code>RCL</code> codes, structured diagnostics, <code>HelpModel</code>, and <code>HelpOptions.Renderer</code> are the host-facing
+contract for tooling and custom presentation.</p></li>
+<li><p><strong>Response-file policy instead of an arbitrary token replacer.</strong> <code>ResponseFileOptions</code> and
+<code>ResponseFileExpander</code> cover <code>@file</code> expansion; there is no delegate that rewrites arbitrary
+tokens during parsing. Preprocess arguments in the host before calling <code>RunAsync</code> when a
+non-file token language is needed.</p></li>
+</ul>
+<p>For the execution pipeline and extension seams, see <a href="architecture.html">architecture.md</a>. For the
+full diagnostic table, see <a href="diagnostics.html">diagnostics.md</a>.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="benchmarks.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Benchmarks</span></a>
+<a class="page-nav-link page-nav-next" href="versioning.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Versioning</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

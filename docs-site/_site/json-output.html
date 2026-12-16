@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Machine-readable output · Respect.CommandLine</title>
+<meta name="description" content="Every command supports --json. Standard output then contains exactly one JSON document; prose, progress, and logs go to standard error.">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html" aria-current="page">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#the-envelope">The envelope</a></li>
+<li><a class="toc-depth-2" href="#errors-use-the-same-format">Errors use the same format</a></li>
+<li><a class="toc-depth-2" href="#write-structured-data">Write structured data</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="machine-readable-output">Machine-readable output</h1>
+<p>Every command supports <code>--json</code>. Standard output then contains exactly one JSON document; prose,
+progress, and logs go to standard error.</p>
+<pre data-lang="sh"><code class="language-sh">acme build -j 8 App.csproj --json | jq -e &#39;.status == &quot;Success&quot;&#39;</code></pre>
+<h2 id="the-envelope">The envelope</h2>
+<pre data-lang="json"><code class="language-json">{
+  &quot;contractVersion&quot;: 2,
+  &quot;command&quot;: &quot;build&quot;,
+  &quot;commandId&quot;: &quot;acme.build&quot;,
+  &quot;status&quot;: &quot;Success&quot;,
+  &quot;exitCode&quot;: 0,
+  &quot;data&quot;: { &quot;jobs&quot;: 8 },
+  &quot;nextCommands&quot;: [
+    { &quot;command&quot;: &quot;publish&quot;, &quot;arguments&quot;: [&quot;--target&quot;, &quot;linux&quot;], &quot;title&quot;: &quot;Publish&quot; }
+  ],
+  &quot;diagnostics&quot;: []
+}</code></pre>
+<p>These eight keys are always present, including <code>null</code> and empty arrays:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Key</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>contractVersion</code></td><td>Version of this envelope shape (<code>2</code> for the <code>nextCommands</code> field).</td></tr>
+<tr><td><code>command</code></td><td>The command path as typed, or <code>null</code> when routing failed.</td></tr>
+<tr><td><code>commandId</code></td><td>Stable command identifier, or <code>null</code>. Scripts should switch on this.</td></tr>
+<tr><td><code>status</code></td><td><code>Success</code>, <code>Failure</code>, <code>UsageError</code>, or <code>Cancelled</code>.</td></tr>
+<tr><td><code>exitCode</code></td><td>The process exit code.</td></tr>
+<tr><td><code>data</code></td><td>Structured data produced by the handler, or <code>null</code>.</td></tr>
+<tr><td><code>nextCommands</code></td><td>Follow-up command hints in order; empty when none.</td></tr>
+<tr><td><code>diagnostics</code></td><td>Warnings and errors in reporting order.</td></tr>
+</tbody>
+</table></div>
+<p>The usual exit codes are <code>0</code> success, <code>1</code> command failure, <code>2</code> usage error, and <code>130</code> interrupted.
+The envelope&#39;s <code>contractVersion</code> is independent of the plugin ABI version. Output writes are
+best-effort against a closed pipe: a write or flush failure is recorded instead of escaping
+<code>RunAsync</code>, stops further writes, and turns an otherwise-successful run into exit <code>1</code>. If handler
+data cannot be serialized, the engine emits one fallback envelope with <code>data: null</code> and an
+<code>RCL3002</code> diagnostic instead of a second document.</p>
+<h2 id="errors-use-the-same-format">Errors use the same format</h2>
+<p>A failed run still writes one valid document:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;contractVersion&quot;: 2,
+  &quot;command&quot;: &quot;build&quot;,
+  &quot;commandId&quot;: &quot;acme.build&quot;,
+  &quot;status&quot;: &quot;UsageError&quot;,
+  &quot;exitCode&quot;: 2,
+  &quot;data&quot;: null,
+  &quot;nextCommands&quot;: [],
+  &quot;diagnostics&quot;: [
+    {
+      &quot;code&quot;: &quot;RCL1002&quot;,
+      &quot;severity&quot;: &quot;Error&quot;,
+      &quot;message&quot;: &quot;Unknown option &#39;--jobz&#39;.&quot;,
+      &quot;target&quot;: &quot;jobz&quot;,
+      &quot;tokenIndex&quot;: 1,
+      &quot;suggestions&quot;: [&quot;--jobs&quot;]
+    }
+  ]
+}</code></pre>
+<p>Diagnostic <code>code</code> values are stable; messages are for people and may change. Optional diagnostic
+fields are omitted when they do not apply. See <a href="diagnostics.html">Diagnostics</a>.</p>
+<h2 id="write-structured-data">Write structured data</h2>
+<p>Handlers use <code>IOutput</code>, never <code>Console</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">context.Output.WriteLine(&quot;Building with 8 jobs.&quot;); // prose; stderr under --json
+context.Output.AddData(&quot;jobs&quot;, 8);                 // data in the envelope</code></pre>
+<p><code>AddData(string, JsonNode?)</code> adds one key. <code>SetData(JsonNode?)</code> replaces the object. Typed payloads
+can use <code>SetData&lt;T&gt;(T, JsonTypeInfo&lt;T&gt;)</code>, which remains trimming- and Native AOT-safe. A handler can
+also return <code>CommandResult.Data</code> and <code>CommandResult.NextCommands</code>; the application applies them
+after the handler returns, with result data winning over earlier streamed data.</p>
+<p>Declare the payload shape with <code>CommandBuilder.OutputSchema(...)</code> or <code>[Command(OutputType = ...)]</code>
+on typed commands; the JSON Schema is carried on the descriptor and MCP exposes it under each
+tool&#39;s <code>outputSchema</code>: <code>data</code> stays open, while an <code>if status == Success / then data</code> conditional
+applies the payload schema to success envelopes so error results may carry <code>null</code> or partial
+diagnostic data. It documents the contract for consumers without changing the envelope shape.</p>
+<p>Diagnostics may carry <code>remedy</code> and <code>nextCommand</code>, rendered as extra lines in text mode and carried
+in the envelope&#39;s <code>diagnostics</code> array. Secret values declared with <code>Secret()</code> or registered on
+<code>context.Redaction</code> are replaced with <code>[REDACTED]</code> (or another marker when that literal itself is a
+secret) in prose, diagnostics, <code>data</code>, <code>nextCommands</code>, and process output; worker input values stay
+raw so the handler can do its work.</p>
+<p>The engine does not automatically copy parsed arguments into <code>data</code>; a command&#39;s payload is its
+own contract. When useful, <code>context.DescribeValues()</code> returns every bound value together with its
+source (<code>CommandLine</code>, environment, configuration, or default), with secret values redacted:</p>
+<pre data-lang="csharp"><code class="language-csharp">context.Output.AddData(&quot;values&quot;, context.DescribeValues());</code></pre>
+<p>The same envelope is used for help, completion JSON, configuration failures, and plugin-loader
+diagnostics, so callers never need a second error parser. The optional <code>Respect.CommandLine.Mcp</code>
+package returns the same envelope in every MCP tool result&#39;s <code>structuredContent</code>, so agents receive
+the same <code>status</code>, <code>data</code>, <code>nextCommands</code>, and <code>diagnostics</code> contract as <code>--json</code> consumers.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="analyzers.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Analyzers</span></a>
+<a class="page-nav-link page-nav-next" href="diagnostics.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Diagnostics</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

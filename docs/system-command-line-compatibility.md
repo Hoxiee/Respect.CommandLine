@@ -6,7 +6,13 @@ there is no `using System.CommandLine` replacement namespace, and handlers read 
 instead of a generated binder. This page maps the concepts, lists what is covered, and states the
 deliberate differences so a migration has no hidden surprises.
 
-## Automated migration scan
+## Automated migration scanning and in-IDE guidance
+
+`Respect.CommandLine.Analyzers` is an optional Roslyn analyzer and code-fix package for projects
+that still compile System.CommandLine code. It reports `RCLM001`–`RCLM024` with semantic
+detection and offers compile-safe fixes for `CommandLineParser.SplitCommandLine` and the supported
+simple top-level `RootCommand` program shape. See [Roslyn analyzers](analyzers.md) for the exact
+rule map, supported fixes, and limitations.
 
 For an existing project, install the optional scanner tool and generate a mapping report before
 editing code:

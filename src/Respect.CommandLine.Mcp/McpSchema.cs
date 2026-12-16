@@ -24,7 +24,26 @@ internal static class McpSchema
         if (payloadSchema is not null
             && schema["properties"] is JsonObject properties)
         {
-            properties["data"] = payloadSchema.DeepClone();
+            // Success envelopes carry the command payload; failure envelopes may carry null or
+            // partial diagnostic data. A nullable-only union still rejects non-null partial error
+            // data, so constrain data to the payload schema only when status is Success. Strict
+            // MCP clients validate structuredContent on every result, including isError results.
+            properties["data"] = new JsonObject();
+            schema["if"] = new JsonObject
+            {
+                ["properties"] = new JsonObject
+                {
+                    ["status"] = new JsonObject { ["const"] = "Success" },
+                },
+                ["required"] = McpJson.StringArray(["status"]),
+            };
+            schema["then"] = new JsonObject
+            {
+                ["properties"] = new JsonObject
+                {
+                    ["data"] = payloadSchema.DeepClone(),
+                },
+            };
         }
 
         return schema;

@@ -24,14 +24,17 @@ Respect.CommandLine.Completion     the completion engine and the shell scripts.
 Respect.CommandLine.Process        the optional stdio transport and worker host.
 Respect.CommandLine.Typed          optional attributed contracts + build-time source generator.
 Respect.CommandLine.Mcp            optional MCP server generation over stdio (tools and resources).
+Respect.CommandLine.Mcp.AspNetCore optional Streamable HTTP MCP transport on ASP.NET Core.
+Respect.CommandLine.Analyzers      optional Roslyn analyzer/code fixes for System.CommandLine migration.
 Respect.CommandLine.Testing        optional in-process test host and assertions.
 Respect.CommandLine.Templates      dotnet new project templates (template package, no runtime code).
 tools/Respect.CommandLine.Migration dotnet tool (`respect-migrate`) for System.CommandLine scan reports.
 ```
 
-Seven library packages multi-target .NET 8 and .NET 10 (the source generator stays netstandard2.0),
+Eight library packages multi-target .NET 8 and .NET 10 (the source generator stays netstandard2.0),
 keep the optional contract surface separate from the engine, and the Templates package provides the
-`dotnet new respect-cli` scaffold. The Migration tool lives under `tools/`, targets `net8.0` with
+`dotnet new respect-cli` scaffold. The Analyzers package is a netstandard2.0 build-time analyzer
+and code-fix package, and the Migration tool lives under `tools/`, targets `net8.0` with
 roll-forward, and is packed as a `dotnet tool` rather than a library. An ordinary application
 references `Respect.CommandLine` (which brings in the model transitively); a plugin or shared
 contract project can reference only `Respect.CommandLine.Abstractions`. The Typed package ships a

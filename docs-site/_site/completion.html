@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Shell completion · Respect.CommandLine</title>
+<meta name="description" content="Completion is optional. Reference Respect.CommandLine.Completion and call AddCompletion(); an application that does not want a completion command does not re...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html" aria-current="page">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#install-it">Install it</a></li>
+<li><a class="toc-depth-2" href="#what-is-completed">What is completed</a></li>
+<li><a class="toc-depth-2" href="#custom-value-providers">Custom value providers</a></li>
+<li><a class="toc-depth-2" href="#candidate-limit">Candidate limit</a></li>
+<li><a class="toc-depth-2" href="#protocol">Protocol</a></li>
+<li><a class="toc-depth-2" href="#shell-support">Shell support</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="shell-completion">Shell completion</h1>
+<p>Completion is optional. Reference <code>Respect.CommandLine.Completion</code> and call
+<code>AddCompletion()</code>; an application that does not want a <code>completion</code> command does not reference the
+package. For <code>StaticCommandLineApplication</code>, add it to the builder before <code>Build()</code>; for a dynamic
+<code>CommandLineApplication</code>, call it after registration:</p>
+<p>The completion engine reads the same <code>CommandCatalog</code> as routing and help. It is pure: it does not
+read files, environment variables, or start processes. The shell supplies the line and the engine
+returns candidates plus instructions such as “complete files” or “complete commands from PATH”.</p>
+<h2 id="install-it">Install it</h2>
+<pre data-lang="csharp"><code class="language-csharp">var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(/* ... */)
+    .AddCompletion()
+    .Build();</code></pre>
+<p>or</p>
+<pre data-lang="csharp"><code class="language-csharp">application.AddCompletion();</code></pre>
+<p>The application then exposes:</p>
+<pre data-lang="text"><code class="language-text">acme completion bash|zsh|fish|powershell [--install]
+acme completion bash|zsh|fish|powershell [--frontend NAME [--cache PATH]] [--install]
+acme completion complete [--position N] -- &quot;&lt;line&gt;&quot;</code></pre>
+<p><code>--install</code> writes a per-user completion file. It stages a sibling temporary file, flushes it to
+disk, and atomically renames it over the destination, so an interrupted install never leaves a
+truncated script. It never writes to a system directory unless <code>XDG_DATA_HOME</code>, <code>XDG_CONFIG_HOME</code>,
+or <code>HOME</code> already points there. Bash and fish load the documented locations automatically; zsh and
+PowerShell may need the profile/fpath line printed by the command.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Shell</th><th>User path</th></tr></thead>
+<tbody>
+<tr><td>bash</td><td><code>$XDG_DATA_HOME/bash-completion/completions/acme</code></td></tr>
+<tr><td>zsh</td><td><code>$XDG_DATA_HOME/zsh/site-functions/_acme</code></td></tr>
+<tr><td>fish</td><td><code>$XDG_CONFIG_HOME/fish/completions/acme.fish</code></td></tr>
+<tr><td>PowerShell</td><td><code>$XDG_CONFIG_HOME/powershell/completions/acme.ps1</code>; on Windows <code>%USERPROFILE%\Documents\PowerShell\Completions\acme.ps1</code>, which needs a dot-source line in the profile</td></tr>
+</tbody>
+</table></div>
+<p>The generated script contains no command names. By default it asks the program for the current
+catalog on every completion request, so static and runtime commands never require regenerating the
+script. An application whose catalog is fixed by its build and declared inputs can install a
+<a href="completion-cache.html">cached completion frontend</a> for every shell; <code>--cache PATH</code> bakes the
+snapshot path into the script (absolute, without control characters or Unicode smart quotes), and
+<code>--install</code> reports a frontend that is not on <code>PATH</code>.</p>
+<h2 id="what-is-completed">What is completed</h2>
+<p>The first matching rule wins:</p>
+<ol>
+<li><p>after a bare <code>--</code>, complete the current operand;</p></li>
+<li><p>when the previous option takes a value, complete that value;</p></li>
+<li><p>for <code>--option=part</code> or <code>-opart</code>, complete the attached value and preserve the option prefix;</p></li>
+<li><p>for a word beginning with <code>--</code>, complete long options and <code>--no-option</code> forms;</p></li>
+<li><p>for <code>-</code>, complete short options and then long options;</p></li>
+<li><p>otherwise, complete subcommands and the current operand.</p></li>
+</ol>
+<p>The result follows the declaration order. Hidden commands and options are not offered to a shell.
+Deprecated commands remain available and are marked. A name-conflicted command is offered under
+its qualified spelling, such as <code>vendor:build</code>, because its bare name resolves to the winner.
+Recursive options declared on an ancestor are offered for every descendant, matching what parsing
+and help accept. A command with <code>AllowUnmatchedTokens</code> still completes its declared names;
+unrecognized tokens are the program&#39;s pass-through tail.</p>
+<p>Value candidates come from the first non-empty source:</p>
+<ol>
+<li><p><code>AllowedValues</code> on the option or argument;</p></li>
+<li><p>a <code>CompletionHint</code> (<code>Values</code>, <code>File</code>, <code>Directory</code>, <code>Command</code>, or <code>Custom</code>);</p></li>
+<li><p>the declared value type (<code>path</code> asks the shell for files, <code>bool</code> offers <code>true</code> and <code>false</code>).</p></li>
+</ol>
+<p>The engine does not perform file-system or <code>PATH</code> lookup. It sets directives and lets the shell do
+what it already understands better, including quoting and <code>~</code> expansion.</p>
+<h2 id="custom-value-providers">Custom value providers</h2>
+<p>Use a custom provider when candidates depend on host state, such as branches in a repository:</p>
+<pre data-lang="csharp"><code class="language-csharp">sealed class BranchProvider : ICompletionProvider
+{
+    public string Name =&gt; &quot;branches&quot;;
+
+    public ValueTask&lt;ImmutableArray&lt;CompletionItem&gt;&gt; GetItemsAsync(
+        CompletionContext context, CancellationToken cancellationToken)
+        =&gt; ValueTask.FromResult(ImmutableArray.Create(
+            CompletionItem.For(&quot;main&quot;, &quot;The default branch.&quot;)));
+}
+
+application.AddCompletion([new BranchProvider()]);</code></pre>
+<p>Point a declaration at it with <code>.CompletesWith(&quot;branches&quot;)</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">.Option(&quot;branch&quot;, option =&gt; option
+    .Takes(ValueTypeRef.String)
+    .CompletesWith(&quot;branches&quot;))</code></pre>
+<p>The provider receives the partial value, command path, target option or argument, and values typed
+earlier on the line. Values are text: completion must not change when a machine&#39;s environment or
+configuration changes. Options and arguments marked <code>Secret</code> are replaced with <code>[REDACTED]</code> in the
+provider&#39;s context, and the partial word of a secret value is withheld; providers run with a short
+timeout (two seconds by default); a timeout or exception yields no candidates rather than hanging
+the shell.</p>
+<p>Provider names are resolved against the host&#39;s table. A descriptor that names a provider the host
+did not register completes to nothing; it cannot spawn an arbitrary command named by a descriptor.</p>
+<h2 id="candidate-limit">Candidate limit</h2>
+<p>Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a
+shell menu. Pass <code>maxItems</code> to <code>AddCompletion</code>; <code>0</code> means no limit. A cached snapshot records the
+same limit.</p>
+<h2 id="protocol">Protocol</h2>
+<p>The shell-facing format is deliberately line-oriented:</p>
+<pre data-lang="text"><code class="language-text">build	Compile the project.
+clean	Delete build output.
+:8</code></pre>
+<p>Each candidate is <code>value&lt;TAB&gt;description</code>. The final line is <code>:&lt;directive-bits&gt;</code>, optionally with a
+file pattern after a tab and, after a second tab, the literal option head the shell must put in
+front of a directive-produced candidate (<code>-o</code>, <code>--output=</code>). Empty middle fields are significant:
+a missing pattern with a present insertion prefix is written as two consecutive tabs. A missing or
+invalid trailer means <code>Error</code>: the shell uses no partial list. PowerShell offers its own file
+fallback when a native completer returns nothing and cannot disable that fallback from inside the
+completer, so on PowerShell an error trailer can still be followed by PowerShell&#39;s file matches;
+the script never turns a malformed answer into candidates. Only the last non-empty line is a
+trailer, so a candidate value beginning with <code>:</code> remains a candidate. Control characters and
+Unicode line/paragraph separators (U+2028/U+2029) in candidate values, summaries, file patterns,
+and insertion prefixes are folded to spaces so a descriptor or provider cannot inject extra
+protocol lines. File completion patterns are restricted to shell-safe glob text: descriptor
+validation, snapshot parsing and the protocol reject or omit patterns containing control characters
+or parentheses, and the zsh script falls back to plain <code>_files</code> completion if it ever receives one,
+because zsh glob qualifiers such as <code>(e:...)</code> can execute commands.</p>
+<p>The completion command passes the user line after <code>--</code> so tokens such as <code>--json</code> remain input to
+the completion request. A line longer than 65,536 UTF-16 code units returns the error trailer
+(<code>:32</code>) immediately without loading the catalog or running providers. It exits zero when the line
+is unfinished or has no candidates; the trailer communicates completion status. <code>--json</code> is also
+supported for tests and GUI clients and uses the normal output envelope.</p>
+<h2 id="shell-support">Shell support</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Shell</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>bash</td><td>Tested by executing the generated script in real bash 4.3+. macOS system bash 3.2 is not supported; install a current bash.</td></tr>
+<tr><td>zsh</td><td>Tested by executing the generated function in zsh; interactive ZLE behavior is reviewed manually.</td></tr>
+<tr><td>fish</td><td>Tested by executing the generated function in real fish 4.9+ through <code>complete -C</code>; interactive behavior is reviewed manually.</td></tr>
+<tr><td>PowerShell</td><td>Tested by executing the generated script in PowerShell 7 with a real native completion request, covering quoting, directives, path completion, error trailers, frontend fallback, and cache paths.</td></tr>
+</tbody>
+</table></div>
+<p>See <a href="completion-internals.html">completion-internals.md</a> for shell-specific implementation notes.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="mcp-conformance.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">MCP conformance</span></a>
+<a class="page-nav-link page-nav-next" href="completion-cache.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Cached completion</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

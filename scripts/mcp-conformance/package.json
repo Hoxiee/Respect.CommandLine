@@ -1,0 +1,16 @@
+{
+  "name": "respect-commandline-mcp-conformance",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "External MCP conformance harness for Respect.CommandLine.Mcp using the official TypeScript SDK.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node conformance.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

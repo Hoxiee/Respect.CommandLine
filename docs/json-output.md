@@ -89,8 +89,9 @@ after the handler returns, with result data winning over earlier streamed data.
 
 Declare the payload shape with `CommandBuilder.OutputSchema(...)` or `[Command(OutputType = ...)]`
 on typed commands; the JSON Schema is carried on the descriptor and MCP exposes it under each
-tool's `outputSchema.properties.data`. It documents the contract for consumers without changing
-the envelope shape.
+tool's `outputSchema`: `data` stays open, while an `if status == Success / then data` conditional
+applies the payload schema to success envelopes so error results may carry `null` or partial
+diagnostic data. It documents the contract for consumers without changing the envelope shape.
 
 Diagnostics may carry `remedy` and `nextCommand`, rendered as extra lines in text mode and carried
 in the envelope's `diagnostics` array. Secret values declared with `Secret()` or registered on

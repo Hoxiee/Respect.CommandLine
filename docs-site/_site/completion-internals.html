@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Completion: shell script internals · Respect.CommandLine</title>
+<meta name="description" content="Only worth reading if you are debugging a script or porting to a new shell. The engine, the protocol and the API are in completion.md.">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html" aria-current="page">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#bash-the-word-is-not-the-word">bash: the word is not the word</a></li>
+<li><a class="toc-depth-2" href="#zsh-three-separate-traps">zsh: three separate traps</a></li>
+<li><a class="toc-depth-2" href="#fish-and-powershell">fish and PowerShell</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="completion-shell-script-internals">Completion: shell script internals</h1>
+<p>Only worth reading if you are debugging a script or porting to a new shell. The engine, the
+protocol and the API are in <a href="completion.html">completion.md</a>.</p>
+<p>Every script does the same three things: truncate the line at the cursor, call
+<code>completion complete</code>, and translate the trailer into whatever its shell calls &quot;also add files&quot;
+and &quot;do not add a space&quot;. Everything below is the part that reading the shell documentation did
+not reveal and running it did.</p>
+<h2 id="bash-the-word-is-not-the-word">bash: the word is not the word</h2>
+<p>readline replaces <strong>the text after the last <code>COMP_WORDBREAKS</code> character in the word</strong>, not
+<code>COMP_WORDS[COMP_CWORD]</code>. The default value of <code>COMP_WORDBREAKS</code> contains <code>=</code> and <code>:</code>, so for
+<code>--output=‸</code> readline is about to replace the empty string after the <code>=</code>, while <code>COMP_WORDS</code>
+reports <code>=</code> as a word of its own. Candidates arrive spelled in full, so returning them
+unmodified inserts <code>--output=--output=out</code>.</p>
+<p>The script therefore reads the word off <code>COMP_LINE</code>, walks it backwards for the last break
+character, and strips that prefix from every candidate — <code>__ltrim_colon_completions</code>
+generalized to every break character. Paths are collected in a separate array from the
+program&#39;s items precisely so each candidate is trimmed exactly once; <code>--output=/ho</code> is
+completed against <code>/ho</code>, with the <code>--output=</code> stem put back before the trim, because <code>:</code> is
+both a break character and an ordinary character in a filename. <code>compopt -o default</code> — real
+readline filename completion, better at quoting than anything reimplemented here — is used
+only when nothing was trimmed, since it completes the fragment readline split off rather than
+the word being typed. A word quoted around a space is the one case this misreads; bash
+misreads it too.</p>
+<p>Candidates are shell syntax, not raw text: bash returns each program candidate through
+<code>printf %q</code>, so <code>$()</code>, backticks, glob brackets, and quotes arrive inert, and wraps an ordinary
+candidate in the quote the user already opened. PowerShell passes every inserted value through a
+single-quoting helper that rejects smart quotes and doubles embedded single quotes before a
+candidate, path, or command name reaches <code>$COMPREPLY</code>-equivalent output.</p>
+<h2 id="zsh-three-separate-traps">zsh: three separate traps</h2>
+<ul>
+<li><p><code>compadd -d array</code> replaces what is <strong>listed</strong>, not what is inserted, so the display strings
+have to carry the value themselves: <code>value  -- description</code>, padded to a common width with
+<code>${(r:width:)value}</code>. <code>_describe</code> would do this, and is deliberately not used, because it
+splits on <code>:</code>, which is legal in a provider&#39;s values.</p></li>
+<li><p><code>compset -P &#39;*=&#39;</code> is needed before <code>_files</code> so a path completes against what follows the
+<code>=</code>, and it must come <strong>after</strong> <code>compadd</code>, whose items are full spellings.</p></li>
+<li><p>An autoloaded <code>#compdef</code> file has to <strong>run</strong> the function on that first load — the
+<code>$zsh_eval_context[-1] == loadautofunc</code> branch — or the first Tab in every new shell defines
+the function and answers nothing, and the second Tab works. Two presses looks like a slow
+program rather than a bug, which is why it survives in so many scripts.</p></li>
+</ul>
+<h2 id="fish-and-powershell">fish and PowerShell</h2>
+<p>Both split a <code>--name=value</code> token, complete against the value, and put the stem back on each
+candidate, for the same reason bash does. In PowerShell, <code>$lines[0..-1]</code> is the <strong>whole</strong>
+array rather than an empty one, so dropping the trailer needs an explicit <code>Count</code> guard —
+without it an answer that is nothing but a trailer offers the trailer as a candidate.</p>
+<p>fish rejects a frontend response whose trailer is not a numeric directive, just as bash and zsh
+do; accepting <code>:foo</code> would let an unrelated colon-prefixed line become a trailer. PowerShell
+also preserves the command text up to the cursor from the root AST (the command AST extent trims
+trailing spaces), splits an empty or trailing-separator path without <code>Split-Path</code> throwing, keeps
+directories descendable under a file pattern, accepts both Windows separators when splitting a
+path, and single-quotes <code>@</code>-splatting and <code>--%</code> stop-parsing candidates. The verification status of
+each script is in <a href="completion.html">completion.md</a>.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="completion-cache.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Cached completion</span></a>
+<a class="page-nav-link page-nav-next" href="plugins.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Plugins</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

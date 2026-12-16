@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Observability · Respect.CommandLine</title>
+<meta name="description" content="The engine emits standard .NET Activity spans and System.Diagnostics.Metrics instruments under the name Respect.CommandLine (RespectDiagnostics.SourceName)....">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html" aria-current="page">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#traces">Traces</a></li>
+<li><a class="toc-depth-2" href="#metrics">Metrics</a></li>
+<li><a class="toc-depth-2" href="#attaching-a-listener">Attaching a listener</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="observability">Observability</h1>
+<p>The engine emits standard .NET <code>Activity</code> spans and <code>System.Diagnostics.Metrics</code> instruments under
+the name <code>Respect.CommandLine</code> (<code>RespectDiagnostics.SourceName</code>). They are OpenTelemetry-compatible
+when an exporter/listener is attached; with no listener there is no tracing or metric recording
+cost beyond a listener check.</p>
+<h2 id="traces">Traces</h2>
+<p><code>RespectDiagnostics.ActivitySource</code> starts an internal activity named <code>respect.command</code> around
+each handler invocation. Tags:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Tag</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td><code>respect.command.id</code></td><td>Stable <code>CommandId</code>, such as <code>acme.build</code>.</td></tr>
+<tr><td><code>respect.command.name</code></td><td>Resolved command path as typed, such as <code>repo sync</code>.</td></tr>
+<tr><td><code>respect.exit_code</code></td><td>Exit code returned by the handler (or <code>130</code> on cancellation, <code>1</code> on an exception).</td></tr>
+<tr><td><code>respect.status</code></td><td><code>Success</code>, <code>Failure</code>, <code>UsageError</code>, or <code>Cancelled</code>.</td></tr>
+</tbody>
+</table></div>
+<p>An exception or non-zero exit code sets the activity status to <code>Error</code>.</p>
+<h2 id="metrics">Metrics</h2>
+<p><code>RespectDiagnostics.Meter</code> creates:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Instrument</th><th>Kind</th><th>Unit</th><th>Tags</th></tr></thead>
+<tbody>
+<tr><td><code>respect.command.executions</code></td><td>Counter</td><td><code>{execution}</code></td><td><code>respect.command.id</code>, <code>respect.status</code></td></tr>
+<tr><td><code>respect.command.duration</code></td><td>Histogram</td><td><code>s</code></td><td><code>respect.command.id</code>, <code>respect.status</code></td></tr>
+</tbody>
+</table></div>
+<p>Duration measures handler execution time; parsing, help rendering, and completion are not counted.</p>
+<h2 id="attaching-a-listener">Attaching a listener</h2>
+<p>With OpenTelemetry, add the source and meter names to your SDK setup:</p>
+<pre data-lang="csharp"><code class="language-csharp">builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing =&gt; tracing.AddSource(RespectDiagnostics.SourceName))
+    .WithMetrics(metrics =&gt; metrics.AddMeter(RespectDiagnostics.SourceName));</code></pre>
+<p>With the BCL directly:</p>
+<pre data-lang="csharp"><code class="language-csharp">using var listener = new ActivityListener
+{
+    ShouldListenTo = source =&gt; source.Name == RespectDiagnostics.SourceName,
+    Sample = (ref ActivityCreationOptions&lt;ActivityContext&gt; _) =&gt; ActivitySamplingResult.AllData,
+    ActivityStopped = activity =&gt; Console.WriteLine($&quot;{activity.DisplayName} {activity.GetTagItem(&quot;respect.status&quot;)}&quot;),
+};
+ActivitySource.AddActivityListener(listener);
+
+using var meter = new MeterListener
+{
+    InstrumentPublished = (instrument, l) =&gt;
+    {
+        if (instrument.Meter.Name == RespectDiagnostics.SourceName)
+        {
+            l.EnableMeasurementEvents(instrument);
+        }
+    },
+};
+meter.Start();</code></pre>
+<p>MCP tool calls wrap the same invocation, so handlers instrumented for CLI runs are traced in MCP
+mode too. MCP protocol-level progress notifications are covered in <a href="mcp.html">MCP server</a>.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="testing.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Testing</span></a>
+<a class="page-nav-link page-nav-next" href="architecture.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Architecture</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

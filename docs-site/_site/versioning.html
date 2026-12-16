@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Versioning · Respect.CommandLine</title>
+<meta name="description" content="The current release is 1.0.0. All packages are released together under the same version and follow semantic versioning: compatible additions raise the minor...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html" aria-current="page">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#preview-features">Preview features</a></li>
+<li><a class="toc-depth-2" href="#plugin-compatibility">Plugin compatibility</a></li>
+<li><a class="toc-depth-2" href="#public-api-tracking">Public API tracking</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="versioning">Versioning</h1>
+<p>The current release is <code>1.0.0</code>. All packages are released together under the same version and
+follow semantic versioning: compatible additions raise the minor version, compatible fixes raise
+the patch version, and breaking changes require a new major version. Previously released overloads
+are kept, not removed, so a compiled host keeps loading when the packages are updated.</p>
+<p>Respect has five compatibility contracts:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Contract</th><th>Version source</th><th>Breaking change</th></tr></thead>
+<tbody>
+<tr><td>.NET API</td><td><code>PublicAPI.Shipped.txt</code></td><td>Remove or change a public member.</td></tr>
+<tr><td>Plugin ABI</td><td><code>ContractVersion.Current</code></td><td>A plugin built for an unsupported contract no longer loads.</td></tr>
+<tr><td>JSON envelope</td><td><code>OutputEnvelope.CurrentVersion</code></td><td>Remove, rename, or change a documented key.</td></tr>
+<tr><td>Diagnostics</td><td><code>DiagnosticCodes</code></td><td>Remove a code or give it a different meaning.</td></tr>
+<tr><td>Migration report</td><td><code>respect-migrate</code> report <code>&quot;version&quot;</code> (currently <code>1</code>)</td><td>Remove, rename, or change the meaning of a documented report field.</td></tr>
+</tbody>
+</table></div>
+<p>These versions are independent. Changing the plugin ABI does not change the JSON envelope, and
+rewording a diagnostic message does not change its code. New optional members, envelope keys, and
+diagnostic codes are additive; consumers should ignore fields they do not use.</p>
+<p>Library packages target <code>net8.0</code> and <code>net10.0</code>; the source generator targets <code>netstandard2.0</code>.
+Dropping a target framework is a breaking change for consumers on that runtime and follows the
+same major-version rule.</p>
+<h2 id="preview-features">Preview features</h2>
+<p>A preview feature may change without a major version bump and reports <code>RCL3005</code> when used. No
+shipped feature is currently a preview: bash, zsh, fish, and PowerShell completion are all
+exercised against their real shells. The code remains reserved for a future preview.</p>
+<h2 id="plugin-compatibility">Plugin compatibility</h2>
+<p>A plugin declares the contract version it was built against:</p>
+<pre data-lang="csharp"><code class="language-csharp">[assembly: PluginContract(ContractVersion.Current)]</code></pre>
+<p>A host should read this metadata before loading plugin types and accept only versions for which
+<code>ContractVersion.IsSupported(version)</code> is <code>true</code>. A missing attribute means unknown provenance, not
+version zero.</p>
+<h2 id="public-api-tracking">Public API tracking</h2>
+<p>The repository uses <code>Microsoft.CodeAnalysis.PublicApiAnalyzers</code>:</p>
+<ul>
+<li><p><code>PublicAPI.Shipped.txt</code> records the released surface;</p></li>
+<li><p><code>PublicAPI.Unshipped.txt</code> records additions waiting for release;</p></li>
+<li><p>a new public member fails the build until it is listed.</p></li>
+</ul>
+<p>This keeps API changes visible in the diff. See <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/CONTRIBUTING.md">CONTRIBUTING.md</a> for the
+release workflow and <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md">CHANGELOG.md</a> for changes by version.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="system-command-line-compatibility.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">System.CommandLine compatibility</span></a>
+<a class="page-nav-link page-nav-next" href="releasing.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Releasing</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

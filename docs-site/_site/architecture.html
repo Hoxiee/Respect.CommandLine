@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Architecture · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine has a small core for ordinary, statically composed CLIs. Runtime registration and plugins use the same seams, but are optional. The frame...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html" aria-current="page">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#the-pipeline">The pipeline</a></li>
+<li><a class="toc-depth-2" href="#two-ways-to-nest">Two ways to nest</a></li>
+<li><a class="toc-depth-2" href="#host-hooks">Host hooks</a></li>
+<li><a class="toc-depth-2" href="#output">Output</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="architecture">Architecture</h1>
+<p>Respect.CommandLine has a small core for ordinary, statically composed CLIs. Runtime registration
+and plugins use the same seams, but are optional. The framework performs no discovery or dynamic
+loading; the catalog changes only when application code registers or removes contributions.</p>
+<p>There are two public application front doors over the same pipeline:</p>
+<ul>
+<li><p><code>StaticCommandLineApplication</code> is closed by construction. Its builder validates root descriptors
+once, compiles an immutable <code>CommandCatalog</code>, copies the handlers, and returns an object with no
+registry, provider, or invoker registration surface. It is the default choice for an ordinary
+CLI.</p></li>
+<li><p><code>CommandLineApplication</code> is the open host. It owns a mutable <code>CommandRegistry</code>, exposes handlers
+and invokers, and accepts providers for runtime modules and plugins.</p></li>
+</ul>
+<p>The central model is simple: <strong>a command is data.</strong> <code>CommandDescriptor</code> is an immutable record
+holding a name, options, arguments, help text, and metadata. It holds no delegate and no
+<code>System.Type</code>, so it can be serialized and inspected without loading executable code.</p>
+<pre><code>Respect.CommandLine.Abstractions   shared model, contracts, builders, DisplayText, redaction, and diagnostics.
+Respect.CommandLine                the engine. Registry, parser, binder, help, output, execution.
+Respect.CommandLine.Completion     the completion engine and the shell scripts.
+Respect.CommandLine.Process        the optional stdio transport and worker host.
+Respect.CommandLine.Typed          optional attributed contracts + build-time source generator.
+Respect.CommandLine.Mcp            optional MCP server generation over stdio (tools and resources).
+Respect.CommandLine.Mcp.AspNetCore optional Streamable HTTP MCP transport on ASP.NET Core.
+Respect.CommandLine.Analyzers      optional Roslyn analyzer/code fixes for System.CommandLine migration.
+Respect.CommandLine.Testing        optional in-process test host and assertions.
+Respect.CommandLine.Templates      dotnet new project templates (template package, no runtime code).
+tools/Respect.CommandLine.Migration dotnet tool (`respect-migrate`) for System.CommandLine scan reports.</code></pre>
+<p>Eight library packages multi-target .NET 8 and .NET 10 (the source generator stays netstandard2.0),
+keep the optional contract surface separate from the engine, and the Templates package provides the
+<code>dotnet new respect-cli</code> scaffold. The Analyzers package is a netstandard2.0 build-time analyzer
+and code-fix package, and the Migration tool lives under <code>tools/</code>, targets <code>net8.0</code> with
+roll-forward, and is packed as a <code>dotnet tool</code> rather than a library. An ordinary application
+references <code>Respect.CommandLine</code> (which brings in the model transitively); a plugin or shared
+contract project can reference only <code>Respect.CommandLine.Abstractions</code>. The Typed package ships a
+build-time Roslyn generator as an analyzer asset, not a runtime dependency.</p>
+<p>Each project&#39;s public surface is tracked in <code>PublicAPI.Shipped.txt</code> and
+<code>PublicAPI.Unshipped.txt</code>. An analyzer fails the build when the code and baseline differ, keeping
+API changes visible in review.</p>
+<h2 id="the-pipeline">The pipeline</h2>
+<p><code>CommandLineApplication.RunAsync</code> is the whole program, and each step is a separate, testable
+piece:</p>
+<pre><code>args ─► expand/text split ─► catalog snapshot ─► route ─► parse ─► bind ─► validate ─► invoke ─► render ─► exit code</code></pre>
+<ul>
+<li><p><strong>Expand.</strong> <code>RunAsync</code> expands bounded <code>@file</code> response files (or splits one command-line string
+with <code>CommandLineTokenizer</code>) before prescanning standard flags. Response-file diagnostics are
+input errors and fail before help, version, or a handler can hide them.</p></li>
+<li><p><strong>Snapshot.</strong> For a dynamic host, <code>CommandRegistry</code> is mutable and thread-safe and
+<code>CommandCatalog</code> is an immutable tree taken from it. Routing, parsing, help, and execution work
+only on a snapshot, so registering a plugin mid-run cannot change an invocation already in
+progress. A <code>StaticCommandLineApplication</code> has no registry: its one catalog is compiled by the
+builder and used for every run.</p></li>
+<li><p><strong>Route</strong> walks the tree consuming leading non-option tokens (<code>acme repo sync</code>), and returns the
+command plus the arguments left over.</p></li>
+<li><p><strong>Parse</strong> is a pure function: <code>(descriptor, args) → ParseResult</code>. No I/O, no environment, no
+clock. POSIX bundling, GNU long options and abbreviation, <code>--</code>, permutation. Being pure is why
+the same parser drives completion — completing a half-typed line is parsing a line that has not
+been submitted yet.</p></li>
+<li><p><strong>Bind</strong> applies the CLIG precedence chain — command line, then environment variable, then an
+<code>IConfigurationSource</code>, then the declared default — and records which one won, so a handler can
+tell an explicit <code>--jobs 1</code> from a default of <code>1</code>.</p></li>
+<li><p><strong>Validate</strong> runs registered <code>ICommandValidator</code> instances on the fully bound invocation before
+invocation. A validator error becomes <code>RCL1017</code> (exit <code>2</code>) and skips the handler; a warning is
+reported and invocation continues. Recursive options inherited from ancestors are already part of
+the resolved syntax, and a command with <code>AllowUnmatchedTokens</code> carries unrecognized tokens in
+<code>UnparsedTokens</code>.</p></li>
+<li><p><strong>Invoke</strong> goes through <code>ICommandInvoker</code>. <code>InProcessInvoker</code> looks the handler up by
+<code>CommandId</code>; the optional <code>Respect.CommandLine.Process</code> package supplies a stdio invoker that
+speaks the same interface, and nothing above it changes. A static application installs its
+in-process invoker at construction and exposes no API to append another.</p></li>
+</ul>
+<p>Handlers live in <code>CommandHandlerRegistry</code>, keyed by <code>CommandId</code>, entirely beside the descriptors.
+That separation is what lets a descriptor stay serializable — and it means a declared command with
+no handler is a diagnostic (<a href="diagnostics.html"><code>RCL3001</code></a>), not a crash.</p>
+<h2 id="two-ways-to-nest">Two ways to nest</h2>
+<p>Both exist because they answer different questions.</p>
+<ul>
+<li><p><code>Subcommands</code> <strong>inside a descriptor</strong> is a self-contained tree. It serializes whole, which is
+what an out-of-process or non-.NET command needs.</p></li>
+<li><p><code>CommandContribution.ParentPath</code> <strong>in the registry</strong> mounts a command inside a command the
+contributor has never seen. <code>ParentPath = [&quot;build&quot;]</code> gives you <code>acme build wasm</code> without holding
+<code>build</code>&#39;s descriptor, or knowing who declared it. This is a dynamic-host mechanism; a static
+application declares its trees inline and seals them.</p></li>
+</ul>
+<h2 id="host-hooks">Host hooks</h2>
+<p>Two extension seams stay outside the command model:</p>
+<ul>
+<li><p><code>HelpOptions.Renderer</code> receives a <code>HelpRenderContext</code> (request, model, output, catalog, root and
+explicit-help flags) and can replace the human-readable page without bypassing routing or the
+machine-readable <code>--help --json</code> contract.</p></li>
+<li><p><code>GlobalOptionParser.Parse</code> reads the parser&#39;s declared global options before the catalog exists,
+using the application parser&#39;s own option rules; the original arguments still go to
+<code>CommandLineApplication.RunAsync</code>.</p></li>
+</ul>
+<h2 id="output">Output</h2>
+<p>A handler never touches <code>Console</code>. It writes prose through <code>IOutput.WriteLine</code> and structured data
+through <code>AddData</code>/<code>SetData</code>, and the framework decides where each goes: under <code>--json</code>, prose is
+redirected to standard error and standard output carries exactly one envelope. A handler that obeys
+this is reusable by a GUI shell, which is the reason for the rule.</p>
+<p><code>ConsoleOutput</code> is also the single redaction boundary: a per-run <code>SecretRedactor</code> (seeded from
+<code>ApplicationOptions.Redaction</code>, descriptor <code>Secret</code> flags and <code>context.Redaction.AddSecret(...)</code>)
+streams prose writes with bounded lookahead, redacts diagnostics and JSON data/envelopes, and never
+splits a secret across chunk boundaries. <code>DisplayText</code> supplies grapheme-aware cell width,
+truncation and wrapping for help and host renderers; <code>CommandResult.Data</code>/<code>NextCommands</code> and
+<code>Diagnostic.Remedy</code>/<code>NextCommand</code> carry structured continuations and guidance through text, JSON and
+the process transport without prose scraping.</p>
+<p>Interactive prompts are deliberately outside the command model. A descriptor says what a command
+accepts; whether a missing value is asked for, how a confirmation is rendered, and where the answer
+travels are host policy. That keeps a descriptor serializable and lets a terminal and a GUI host
+share the same command surface while implementing prompting differently.</p>
+<p>See <a href="json-output.html">json-output.md</a> for the envelope, <a href="plugins.html">plugins.md</a> for the optional
+loading boundary, <a href="out-of-process.html">out-of-process.md</a> for the worker transport,
+<a href="completion.html">completion.md</a> for the completion protocol,
+<a href="system-command-line-compatibility.html">system-command-line-compatibility.md</a> for the feature map,
+and <a href="versioning.html">versioning.md</a> for compatibility promises.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="observability.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Observability</span></a>
+<a class="page-nav-link page-nav-next" href="schema/index.html"><span class="page-nav-label">Next</span><span class="page-nav-title">JSON Schema</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

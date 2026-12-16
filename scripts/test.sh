@@ -27,6 +27,8 @@ projects=(
     Respect.CommandLine.Process.Tests
     Respect.CommandLine.Typed.Tests
     Respect.CommandLine.Mcp.Tests
+    Respect.CommandLine.Mcp.AspNetCore.Tests
+    Respect.CommandLine.Analyzers.Tests
     Respect.CommandLine.Testing.Tests
     Respect.CommandLine.Migration.Tests
 )

@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MCP server · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine.Mcp turns the command catalog into a Model Context Protocol server without a second declaration. Add the package and one call; the same d...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html" aria-current="page">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#tools">Tools</a></li>
+<li><a class="toc-depth-3" href="#identity-and-description">Identity and description</a></li>
+<li><a class="toc-depth-3" href="#input-schema">Input schema</a></li>
+<li><a class="toc-depth-3" href="#tool-annotations">Tool annotations</a></li>
+<li><a class="toc-depth-3" href="#tool-results">Tool results</a></li>
+<li><a class="toc-depth-3" href="#progress-notifications">Progress notifications</a></li>
+<li><a class="toc-depth-3" href="#client-configuration">Client configuration</a></li>
+<li><a class="toc-depth-3" href="#dynamic-catalogs">Dynamic catalogs</a></li>
+<li><a class="toc-depth-2" href="#security">Security</a></li>
+<li><a class="toc-depth-3" href="#access-policy">Access policy</a></li>
+<li><a class="toc-depth-3" href="#destructive-confirmation">Destructive confirmation</a></li>
+<li><a class="toc-depth-3" href="#audit-log">Audit log</a></li>
+<li><a class="toc-depth-3" href="#runtime-flags-for-mcp-serve">Runtime flags for mcp serve</a></li>
+<li><a class="toc-depth-2" href="#resources">Resources</a></li>
+<li><a class="toc-depth-2" href="#protocol-support">Protocol support</a></li>
+<li><a class="toc-depth-3" href="#modern-2026-07-28">Modern: 2026-07-28</a></li>
+<li><a class="toc-depth-3" href="#legacy-2025-11-25-and-earlier">Legacy: 2025-11-25 and earlier</a></li>
+<li><a class="toc-depth-3" href="#dispatch-concurrency-cancellation-and-notifications">Dispatch, concurrency, cancellation, and notifications</a></li>
+<li><a class="toc-depth-3" href="#what-is-not-implemented">What is not implemented</a></li>
+<li><a class="toc-depth-2" href="#options">Options</a></li>
+<li><a class="toc-depth-2" href="#deployment-and-embedding">Deployment and embedding</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="mcp-server">MCP server</h1>
+<p><code>Respect.CommandLine.Mcp</code> turns the command catalog into a <a href="https://modelcontextprotocol.io" target="_blank" rel="noopener noreferrer">Model Context Protocol</a>
+server without a second declaration. Add the package and one call; the same descriptors that drive
+routing, help, completion, and <code>--json</code> become tools, resources, annotations, and JSON Schemas.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet add package Respect.CommandLine.Mcp</code></pre>
+<pre data-lang="csharp"><code class="language-csharp">var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;, &quot;Acme developer tools.&quot;)
+    .Command(&quot;acme.build&quot;, build =&gt; build
+        .Summary(&quot;Compile a project.&quot;)
+        .Option(&quot;jobs&quot;, option =&gt; option
+            .Short(&#39;j&#39;)
+            .Takes(ValueTypeRef.Int32)
+            .Default(1)
+            .Summary(&quot;Number of parallel jobs.&quot;))
+        .Argument(&quot;project&quot;, argument =&gt; argument
+            .Required()
+            .OfType(ValueTypeRef.Path)
+            .Summary(&quot;Project to compile.&quot;)),
+        context =&gt; 0)
+    .AddMcp()
+    .Build();
+
+return await application.RunAsync(args);</code></pre>
+<p>For a mutable <code>CommandLineApplication</code> the same call is <code>application.AddMcp()</code>. The package adds
+two commands to the application:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Command</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>acme mcp serve</code></td><td>Reads newline-delimited JSON-RPC 2.0 MCP messages from standard input and writes responses to standard output.</td></tr>
+<tr><td><code>acme mcp describe</code> (alias <code>manifest</code>)</td><td>Prints the MCP projection as JSON: server identity, protocol versions, capabilities, tools with schemas and annotations, resources, and resource templates.</td></tr>
+</tbody>
+</table></div>
+<p>An MCP client config is just an ordinary stdio command:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;acme&quot;: {
+      &quot;command&quot;: &quot;acme&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;, &quot;serve&quot;]
+    }
+  }
+}</code></pre>
+<p>The server owns standard output while it runs. Passing the global <code>--json</code> to <code>mcp serve</code> does not
+append an envelope to the protocol stream, because the command suppresses the framework envelope
+for its run. Diagnostics and usage errors that happen before the server starts still obey the
+normal <code>--json</code> rules.</p>
+<h2 id="tools">Tools</h2>
+<p>Every visible leaf command in the current catalog becomes one tool. Group commands (commands with
+subcommands) are not tools; use their children. Built-in completion commands and the <code>mcp</code> commands
+themselves are excluded by default; <code>McpOptions.IncludeBuiltInCommands</code> includes completion, never
+<code>mcp</code>. Hidden commands are excluded unless <code>McpOptions.IncludeHidden</code> is set, and
+<code>McpOptions.ToolFilter</code> can remove more.</p>
+<h3 id="identity-and-description">Identity and description</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Tool field</th><th>Source</th></tr></thead>
+<tbody>
+<tr><td><code>name</code></td><td>The stable <code>CommandId</code>, such as <code>acme.build</code>. It never changes when names are remapped, and is valid for MCP (<code>a-z</code>, <code>0-9</code>, <code>.</code>, <code>-</code>). Ids longer than 128 characters are truncated with a stable hash suffix.</td></tr>
+<tr><td><code>title</code></td><td><code>&lt;program&gt; &lt;command path&gt;</code>, such as <code>acme repo sync</code>.</td></tr>
+<tr><td><code>description</code></td><td><code>Summary</code>, then <code>Description</code> when present, with a deprecation notice for deprecated commands. Falls back to <code>Run &#39;&lt;path&gt;&#39;.</code></td></tr>
+<tr><td><code>_meta</code></td><td>Absent. Tool names already carry the stable identifier.</td></tr>
+</tbody>
+</table></div>
+<h3 id="input-schema">Input schema</h3>
+<p>The tool input is always an object. Properties are the command&#39;s effective option and argument
+names without leading dashes; <code>additionalProperties</code> is <code>false</code>. The schema is generated from the
+descriptor, not from reflection.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Declaration</th><th>JSON Schema</th></tr></thead>
+<tbody>
+<tr><td>Option flag (<code>Arity.Zero</code>, not repeatable)</td><td><code>boolean</code>; <code>false</code> omits the option, or emits the negated spelling for a negatable flag.</td></tr>
+<tr><td>Repeatable flag</td><td><code>integer</code> with <code>minimum: 0</code>; the value is the number of occurrences (<code>-vvv</code>).</td></tr>
+<tr><td>Option with a value (<code>Takes</code>)</td><td>The value type: <code>string</code>, <code>integer</code> with width bounds for integer types, <code>number</code>, or <code>boolean</code>.</td></tr>
+<tr><td>Option with <code>AllowedValues</code></td><td><code>type: &quot;string&quot;</code> with <code>enum</code> of the declared spellings.</td></tr>
+<tr><td>Repeatable or variadic option (<code>Repeatable</code>, <code>TakesMany</code>)</td><td><code>array</code> with <code>items</code>, <code>minItems</code>/<code>maxItems</code> from arity where bounded.</td></tr>
+<tr><td>Positional argument</td><td>Scalar value schema; variadic arguments are arrays with arity bounds.</td></tr>
+<tr><td><code>DefaultValue</code></td><td><code>default</code> in the schema&#39;s JSON type, except for secret values and arrays.</td></tr>
+<tr><td><code>Secret</code></td><td><code>writeOnly: true</code>; the default is omitted from the schema and masked in resources.</td></tr>
+<tr><td>Recursive option</td><td>Included on every descendant command as an inherited property.</td></tr>
+<tr><td>Hidden option</td><td>Omitted unless <code>McpOptions.IncludeHidden</code>.</td></tr>
+<tr><td><code>AllowUnmatchedTokens</code></td><td>Adds an optional <code>passthrough</code> array of strings; its tokens are forwarded after <code>--</code>. If a declaration already uses the name <code>passthrough</code>, the special property is omitted.</td></tr>
+</tbody>
+</table></div>
+<p>Type mapping is explicit: built-in integer widths get their numeric bounds, <code>guid</code> uses
+<code>format: &quot;uuid&quot;</code>, <code>uri</code> uses <code>format: &quot;uri&quot;</code>, date/time types use RFC 3339 formats, and custom
+converter types map to <code>string</code> because the converter reads a CLI token. <code>path</code> is a string.</p>
+<p>Required options and arguments appear in the root <code>required</code> array. <code>ConflictsWith</code> and <code>DependsOn</code>
+are enforced by the engine at call time and reported as structured diagnostics instead of being
+duplicated in the schema.</p>
+<p>Omitted properties emit no tokens, so the normal binding precedence still applies: command line
+from the tool arguments, then environment variable, then configuration, then declared default.
+Argument values that would look like a CLI option are passed after <code>--</code>; command arguments are
+never shell-split and response-file expansion is skipped for programmatic execution.</p>
+<h3 id="tool-annotations">Tool annotations</h3>
+<p>Annotations describe the declaration&#39;s <code>Execution</code> and <code>Effects</code>; they are hints, not a sandbox.
+The <a href="#security">security policy</a> uses the same declarations for allowlists, read-only mode, and
+confirmation, but none of these options makes a handler safe: a handler must still honor its own
+declarations.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Annotation</th><th>Rule</th></tr></thead>
+<tbody>
+<tr><td><code>readOnlyHint</code></td><td><code>true</code> only when the command is <code>ReadOnly()</code> and no option or argument declares <code>FileWrite</code> or <code>FileDelete</code> (local or inherited).</td></tr>
+<tr><td><code>destructiveHint</code></td><td><code>false</code> and <code>idempotentHint: true</code> for a read-only command; <code>true</code> when a non-read-only command declares <code>FileWrite</code> or <code>FileDelete</code>; omitted otherwise (the MCP default is <code>true</code>).</td></tr>
+<tr><td><code>openWorldHint</code></td><td><code>true</code> when any declared effect includes <code>Network</code> or <code>Process</code>; omitted otherwise (the MCP default is <code>true</code>).</td></tr>
+</tbody>
+</table></div>
+<h3 id="tool-results">Tool results</h3>
+<p>A successful call returns the normal Respect result envelope in <code>structuredContent</code>, so agents see
+the same contract as <code>--json</code>:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;resultType&quot;: &quot;complete&quot;,
+  &quot;content&quot;: [
+    { &quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;Building src/App.csproj with 4 jobs.&quot; },
+    { &quot;type&quot;: &quot;text&quot;, &quot;text&quot;: &quot;{\&quot;contractVersion\&quot;:2,\&quot;command\&quot;:\&quot;build\&quot;,\&quot;commandId\&quot;:\&quot;acme.build\&quot;,\&quot;status\&quot;:\&quot;Success\&quot;,\&quot;exitCode\&quot;:0,\&quot;data\&quot;:{\&quot;jobs\&quot;:4},\&quot;nextCommands\&quot;:[],\&quot;diagnostics\&quot;:[]}&quot; }
+  ],
+  &quot;structuredContent&quot;: {
+    &quot;contractVersion&quot;: 2,
+    &quot;command&quot;: &quot;build&quot;,
+    &quot;commandId&quot;: &quot;acme.build&quot;,
+    &quot;status&quot;: &quot;Success&quot;,
+    &quot;exitCode&quot;: 0,
+    &quot;data&quot;: { &quot;jobs&quot;: 4 },
+    &quot;nextCommands&quot;: [],
+    &quot;diagnostics&quot;: []
+  },
+  &quot;isError&quot;: false
+}</code></pre>
+<p><code>content</code> carries up to three text blocks, in order:</p>
+<ol>
+<li><p>handler prose from <code>IOutput.Write</code>/<code>WriteLine</code> and explicit error output, secrets redacted;</p></li>
+<li><p>formatted non-hidden diagnostics (<code>error RCL…: …</code> with suggestions, remedies, and next lines);</p></li>
+<li><p>the compact JSON serialization of the envelope, for clients that do not read
+<code>structuredContent</code>.</p></li>
+</ol>
+<p>A command that fails, throws, reports a usage error, or is cancelled returns a normal tool result
+with <code>isError: true</code>; the envelope carries the stable diagnostic codes, suggestions, remedies,
+<code>nextCommands</code>, and exit code. Invalid tool arguments are the same kind of tool error, so the model
+sees the message and can correct them. JSON-RPC protocol errors are reserved for malformed
+requests, unknown tools, and unsupported protocol versions.</p>
+<p>Every tool advertises an <code>outputSchema</code> for the Respect envelope. <code>properties.data</code> is open by
+default; when the command descriptor declares <code>OutputSchema</code> — set with
+<code>CommandBuilder.OutputSchema(...)</code>, <code>CommandBuilder.OutputSchema&lt;T&gt;(JsonTypeInfo&lt;T&gt;)</code>, or
+<code>[Command(OutputType = typeof(T))]</code> on a typed command — a conditional schema applies the payload
+schema to <code>data</code> only when <code>status</code> is <code>Success</code>. Failure results (<code>isError: true</code>) may carry
+<code>null</code> or partial diagnostic <code>data</code> without failing output validation. The generic envelope schema
+is also exposed as the <code>respect://schema/output</code> resource. Read
+<a href="json-output.html">Machine-readable output</a> for the envelope keys, and use
+<code>context.Output.AddData</code> / <code>CommandResult.Data</code> in handlers exactly as for <code>--json</code>.</p>
+<h3 id="progress-notifications">Progress notifications</h3>
+<p>When a <code>tools/call</code> request carries <code>params._meta.progressToken</code>, the engine passes a progress
+reporter to the handler through <code>CommandContext.Progress</code>. Calls to
+<code>context.Progress?.Report(progress, total, message)</code> are written as MCP
+<code>notifications/progress</code> frames with the same token before the final tool response:</p>
+<pre data-lang="csharp"><code class="language-csharp">context.Progress?.Report(1, 3, &quot;compiling&quot;);</code></pre>
+<p><code>progress</code> and <code>total</code> are finite numbers; <code>total</code> and <code>message</code> are optional. Without a token the
+reporter is not created and no notification is sent. Ordinary CLI runs leave <code>Progress</code> null, so
+handlers treat progress as optional and never depend on it for correctness.</p>
+<h3 id="client-configuration">Client configuration</h3>
+<p><code>acme mcp config</code> prints a copy-paste stdio client snippet for this executable:</p>
+<pre data-lang="sh"><code class="language-sh">acme mcp config --client claude</code></pre>
+<pre data-lang="json"><code class="language-json">{
+  &quot;mcpServers&quot;: {
+    &quot;acme&quot;: {
+      &quot;command&quot;: &quot;/usr/local/bin/acme&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;, &quot;serve&quot;]
+    }
+  }
+}</code></pre>
+<p><code>--client vscode</code> uses VS Code&#39;s <code>servers</code> shape with <code>&quot;type&quot;: &quot;stdio&quot;</code>; <code>claude</code>, <code>cursor</code>, and
+<code>generic</code> use <code>mcpServers</code>. <code>--name NAME</code> changes the server key (defaults to the application
+name), and <code>--command PATH</code> overrides the executable path (useful for containers or wrapper
+scripts). When invoked through the .NET host, the generated command and arguments include the
+entry assembly before <code>mcp serve</code>.</p>
+<h3 id="dynamic-catalogs">Dynamic catalogs</h3>
+<p>For a mutable <code>CommandLineApplication</code>, the server advertises <code>capabilities.tools.listChanged:
+true</code> and emits <code>notifications/tools/list_changed</code> when the registry raises <code>CatalogChanged</code>
+(registration, removal, provider invalidation). Clients should then call <code>tools/list</code> again; the
+next request also reads a fresh catalog snapshot. <code>StaticCommandLineApplication</code> has no mutable
+catalog, so it omits <code>listChanged</code> and never sends the notification.</p>
+<p>Shape checks happen before invocation and use CLI diagnostic codes:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Situation</th><th>Diagnostic</th></tr></thead>
+<tbody>
+<tr><td>Property not declared by the command</td><td><code>RCL1002</code> with close-name suggestions</td></tr>
+<tr><td>Wrong JSON type, bad array element, out-of-range value count</td><td><code>RCL1006</code></td></tr>
+<tr><td>A later positional argument supplied while an earlier optional one is omitted</td><td><code>RCL1008</code></td></tr>
+</tbody>
+</table></div>
+<p>Missing required values, conflicts, dependencies, converter failures, validators, and handler
+failures are produced by the ordinary engine pipeline, so their diagnostics and remedies are
+identical to the command-line run. Secret arguments are redacted in prose, data, envelopes, and
+resources.</p>
+<h2 id="security">Security</h2>
+<p>Security is configured with <code>McpOptions.Security</code> (<code>McpSecurityOptions</code>). Policy applies to
+discovery (<code>tools/list</code>, <code>respect://commands</code>, <code>mcp describe</code>), resource reads, and
+<code>tools/call</code>; a denied tool is omitted from listings and calling it returns a tool error with
+<code>isError: true</code> and the <code>RCL4001</code> diagnostic rather than invoking the handler.</p>
+<h3 id="access-policy">Access policy</h3>
+<div class="table-wrap"><table>
+<thead><tr><th>Option</th><th>Default</th><th>Behavior</th></tr></thead>
+<tbody>
+<tr><td><code>AllowedTools</code></td><td><code>null</code></td><td>When not <code>null</code>, only matching tools are exposed. An empty list permits no tools.</td></tr>
+<tr><td><code>DeniedTools</code></td><td><code>null</code></td><td>Matching tools are denied even when they also match <code>AllowedTools</code>.</td></tr>
+<tr><td><code>ReadOnlyMode</code></td><td><code>false</code></td><td>Exposes and allows only tools that are declared read-only (<code>CommandExecutionMode.ReadOnly</code> with no <code>FileWrite</code> or <code>FileDelete</code> effect on the command or its parameters).</td></tr>
+</tbody>
+</table></div>
+<p>Patterns match the MCP tool name (the command&#39;s stable <code>CommandId</code>) and support <code>*</code> for any
+sequence and <code>?</code> for one character; matching is ordinal. Patterns are matched against the stable
+command id as well as the (possibly truncated) tool name. Empty or whitespace patterns fail at
+<code>McpServer</code> construction. A tool denied by the policy is kept only in memory for a clear denial
+message and audit event; it is never listed or included in <code>respect://commands/{id}</code>.</p>
+<p>The read-only and destructive classifications are declarative metadata. Mark commands with
+<code>.ReadOnly()</code> and <code>.Effects(...)</code> accurately; a handler that performs an undeclared write is not
+stopped by the framework.</p>
+<h3 id="destructive-confirmation">Destructive confirmation</h3>
+<p><code>McpSecurityOptions.Confirmation</code> selects which calls need confirmation:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Value</th><th>Default</th><th>Requires confirmation</th></tr></thead>
+<tbody>
+<tr><td><code>McpConfirmationPolicy.None</code></td><td></td><td>Never. Use only when the host enforces consent elsewhere.</td></tr>
+<tr><td><code>McpConfirmationPolicy.Destructive</code></td><td><strong>yes</strong></td><td>Non-read-only tools with a <code>FileWrite</code> or <code>FileDelete</code> effect (the same condition as <code>destructiveHint</code>).</td></tr>
+<tr><td><code>McpConfirmationPolicy.AllNonReadOnly</code></td><td></td><td>Every tool that is not declared read-only.</td></tr>
+</tbody>
+</table></div>
+<p>Confirmation is fail-closed and uses this order:</p>
+<ol>
+<li><p><strong>Host handler.</strong> If <code>ConfirmationHandler</code> is set, it is called with a
+<code>McpConfirmationRequest</code> whose <code>Arguments</code> object has declared secrets and <code>passthrough</code>
+tokens replaced with <code>[redacted]</code> and unknown properties redacted. It returns
+<code>McpConfirmationDecision.Allow</code> or <code>Deny</code>. Exceptions and timeouts are refusals.</p></li>
+<li><p><strong>MCP client elicitation.</strong> On a legacy session whose <code>initialize</code> declared the client
+<code>elicitation</code> capability, the server sends a server-to-client <code>elicitation/create</code> request in
+form mode asking for a <code>confirm</code> boolean. On the modern 2026-07-28 protocol, if the client&#39;s
+per-request <code>clientCapabilities</code> includes <code>elicitation</code>, the server returns an
+<code>InputRequiredResult</code> (<code>resultType: &quot;input_required&quot;</code>) with a confirmation input request and
+an opaque HMAC-signed <code>requestState</code>. The client retries the tool call with
+<code>requestState</code> and <code>inputResponses.confirm = { &quot;action&quot;: &quot;accept&quot;, &quot;content&quot;: { &quot;confirm&quot;: true } }</code>.</p></li>
+<li><p><strong>Otherwise deny with <code>RCL4002</code>.</strong> A destructive call never runs without either a host
+decision or an accepted client confirmation.</p></li>
+</ol>
+<p>Modern <code>requestState</code> is bound to the tool name, the exact converted command tokens, and an
+expiry derived from <code>ConfirmationTimeout</code>; changing arguments, reusing a state, or tampering with
+it is rejected. A state is single-use per server instance. Legacy requests are bound to the
+pending JSON-RPC request id and expire after <code>ConfirmationTimeout</code>. The cancellation token passed
+to <code>RunAsync</code> and <code>notifications/cancelled</code> cancel confirmation waits; a graceful end of input
+cancels outstanding server-to-client requests.</p>
+<p>Policy and confirmation failures use these package diagnostic codes in the ordinary Respect
+envelope (exit code <code>1</code>, <code>isError: true</code>):</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Code</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>RCL4001</code></td><td>Denied by allowlist, denylist, or read-only mode.</td></tr>
+<tr><td><code>RCL4002</code></td><td>Confirmation is required but no confirmation handler, client elicitation, or usable client response is available.</td></tr>
+<tr><td><code>RCL4003</code></td><td>Confirmation was declined, cancelled, malformed, tampered with, reused, or did not match the tool call.</td></tr>
+<tr><td><code>RCL4004</code></td><td>Confirmation timed out or expired.</td></tr>
+<tr><td><code>RCL4005</code></td><td>The audit sink failed; a pre-execution event refuses the call.</td></tr>
+</tbody>
+</table></div>
+<h3 id="audit-log">Audit log</h3>
+<p>Set <code>McpSecurityOptions.AuditSink</code> to an <code>IMcpAuditSink</code>. The server writes a structured
+<code>McpAuditEvent</code> for:</p>
+<ul>
+<li><p><code>ToolCallDenied</code> — policy denial and unknown tool names (confirmation refusals use
+<code>ConfirmationDenied</code> instead);</p></li>
+<li><p><code>ConfirmationRequested</code>, <code>ConfirmationApproved</code>, <code>ConfirmationDenied</code>;</p></li>
+<li><p><code>ToolCallFailed</code> — shape validation failed before the handler;</p></li>
+<li><p><code>ToolCallCompleted</code> — after the handler, with exit code, duration, success, and first error
+diagnostic code;</p></li>
+<li><p><code>ResourceRead</code> — resource reads, with success/failure.</p></li>
+</ul>
+<p>Every event has a UTC timestamp, tool name and stable command id where applicable, and the
+redacted argument object. Declared secret values, unknown properties, and <code>passthrough</code> tokens
+are redacted before the event reaches the sink; handler output/data is not copied into audit
+events. The built-in <code>McpJsonLinesAuditSink</code> writes one compact JSON object per line and can wrap
+a stream or a file:</p>
+<pre data-lang="csharp"><code class="language-csharp">using var audit = McpJsonLinesAuditSink.OpenFile(&quot;/var/log/acme-mcp.jsonl&quot;);
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;)
+    .Command(&quot;acme.delete&quot;, /* ... */)
+    .AddMcp(new McpOptions
+    {
+        Security = new McpSecurityOptions
+        {
+            AllowedTools = [&quot;acme.read*&quot;, &quot;acme.delete&quot;],
+            DeniedTools = [&quot;acme.delete.production&quot;],
+            Confirmation = McpConfirmationPolicy.Destructive,
+            ConfirmationTimeout = TimeSpan.FromSeconds(30),
+            AuditSink = audit,
+        },
+    })
+    .Build();</code></pre>
+<p>A custom sink must be thread-safe because <code>tools/call</code> runs concurrently. If the sink fails on
+<code>ConfirmationRequested</code> or <code>ConfirmationApproved</code>, the tool call is refused with <code>RCL4005</code> before
+the handler runs. A failure recording a resource read returns a JSON-RPC internal error instead of
+the resource contents. If the sink fails only when recording the completed tool result after a
+handler ran, the result is returned with an <code>RCL4005</code> warning diagnostic because the side effect
+cannot be undone.</p>
+<h3 id="runtime-flags-for-mcp-serve">Runtime flags for <code>mcp serve</code></h3>
+<p><code>mcp serve</code> accepts policy flags so the server operator can tighten security without changing host
+code:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Flag</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>--read-only</code></td><td>Enables <code>ReadOnlyMode</code>; it cannot disable a read-only policy already configured in code.</td></tr>
+<tr><td><code>--allow PATTERN</code></td><td>Repeats for multiple patterns. An explicit flag replaces the configured <code>AllowedTools</code> list.</td></tr>
+<tr><td><code>--deny PATTERN</code></td><td>Repeats; patterns are appended to the configured <code>DeniedTools</code> list. Deny always wins.</td></tr>
+<tr><td><code>--confirm MODE</code></td><td><code>none</code>, <code>destructive</code>, or <code>all</code>; overrides the configured confirmation policy.</td></tr>
+<tr><td><code>--audit FILE</code></td><td>Opens a <code>McpJsonLinesAuditSink</code> in append mode and writes to it alongside any configured <code>AuditSink</code>.</td></tr>
+</tbody>
+</table></div>
+<p>The <code>--audit</code> file is opened before the server starts and disposed when it stops. All flags are
+ordinary options of the built-in command, so <code>mcp serve --help</code> documents them and standard
+diagnostics apply to malformed values. They are process operator controls, not model-controlled
+tool arguments.</p>
+<h2 id="resources">Resources</h2>
+<p>When <code>McpOptions.ExposeResources</code> is <code>true</code> (the default), the server advertises <code>resources</code> and
+exposes:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>URI</th><th>Content</th></tr></thead>
+<tbody>
+<tr><td><code>respect://commands</code></td><td><code>application/json</code>: <code>{ &quot;contractVersion&quot;: 1, &quot;server&quot;: &quot;acme&quot;, &quot;commands&quot;: [{ &quot;id&quot;, &quot;path&quot;, &quot;sourceId&quot;, &quot;descriptor&quot; }] }</code> for every exposed tool. Descriptors use the same wire shape as <code>--help --json</code>; secret defaults are masked.</td></tr>
+<tr><td><code>respect://commands/{id}</code></td><td><code>application/json</code>: one command descriptor by stable id, with its <code>path</code>, <code>sourceId</code>, and inherited recursive options; also masks secret defaults.</td></tr>
+<tr><td><code>respect://schema/output</code></td><td><code>application/schema+json</code>: the generic Respect envelope schema; individual tools add their command-specific <code>data</code> schema when declared.</td></tr>
+</tbody>
+</table></div>
+<p><code>resources/templates/list</code> advertises <code>respect://commands/{id}</code> as a resource template. Unknown
+URIs use <code>-32602</code> on the modern protocol and <code>-32002</code> on legacy revisions, matching each
+revision&#39;s error contract. Set <code>ExposeResources = false</code> to remove the capability and answer
+<code>resources/*</code> with method-not-found (<code>-32601</code>).</p>
+<h2 id="protocol-support">Protocol support</h2>
+<p><code>McpServer.RunAsync(Stream input, Stream output, CancellationToken)</code> is the transport entry point
+used by <code>mcp serve</code>; <code>McpServer.Create(application, options)</code> lets a host supply its own streams or
+embed the server in a test. The wire format is JSON-RPC 2.0, one compact message per newline, UTF-8.
+<code>McpOptions.MaxFrameBytes</code> bounds an input frame (4 MiB by default); an oversized frame gets a
+parse error and the reader resynchronizes at the next newline. The server only writes protocol
+messages to <code>output</code>.</p>
+<h3 id="modern-2026-07-28">Modern: 2026-07-28</h3>
+<p>The server implements the stateless revision. Every request carries
+<code>params._meta[&quot;io.modelcontextprotocol/protocolVersion&quot;]</code> and
+<code>params._meta[&quot;io.modelcontextprotocol/clientCapabilities&quot;]</code>; there is no handshake. Supported
+methods are <code>server/discover</code>, <code>tools/list</code>, <code>tools/call</code>, <code>resources/list</code>,
+<code>resources/templates/list</code>, and <code>resources/read</code>. Results include <code>resultType: &quot;complete&quot;</code> and
+<code>_meta[&quot;io.modelcontextprotocol/serverInfo&quot;]</code>. List and read results include <code>ttlMs: 0</code> and
+<code>cacheScope: &quot;public&quot;</code> so clients never cache a catalog that runtime plugins can change.</p>
+<p><code>server/discover</code> returns <code>supportedVersions: [&quot;2026-07-28&quot;]</code>, capabilities, identity in <code>_meta</code>,
+instructions, and caching fields. A missing required <code>_meta</code> field is <code>-32602</code>; an unsupported
+version is <code>-32022</code> with <code>{ &quot;supported&quot;: [&quot;2026-07-28&quot;], &quot;requested&quot;: &quot;…&quot; }</code>. <code>supportedVersions</code>
+lists only modern versions because legacy revisions use the handshake below rather than per-request
+metadata. If a destructive tool needs confirmation and the request&#39;s
+<code>_meta[&quot;io.modelcontextprotocol/clientCapabilities&quot;]</code> includes <code>elicitation</code>, <code>tools/call</code>
+returns an <code>InputRequiredResult</code> (<code>resultType: &quot;input_required&quot;</code>, <code>inputRequests</code>, <code>requestState</code>)
+instead of running the handler; the retry carries <code>requestState</code> and <code>inputResponses</code>.</p>
+<h3 id="legacy-2025-11-25-and-earlier">Legacy: 2025-11-25 and earlier</h3>
+<p>On a connection opened with <code>initialize</code>, the server negotiates the requested revision when it is
+one of <code>2025-11-25</code>, <code>2025-06-18</code>, <code>2025-03-26</code>, or <code>2024-11-05</code>; otherwise it answers with
+<code>2025-11-25</code> (the latest legacy revision it speaks). <code>ping</code>, <code>tools/*</code>, and <code>resources/*</code> work as in
+those revisions, without <code>resultType</code> or modern <code>_meta</code>. Feature shape follows the negotiated
+revision: <code>title</code>, <code>outputSchema</code>, and <code>structuredContent</code> appear from <code>2025-06-18</code>; tool
+<code>annotations</code> appear from <code>2025-03-26</code>; <code>2024-11-05</code> gets the minimal tool shape. The server also
+answers legacy-style requests that omit <code>initialize</code> using the latest legacy revision. If
+<code>initialize</code> declares <code>capabilities.elicitation</code>, destructive confirmation uses server-initiated
+<code>elicitation/create</code> form requests; the server accepts the client&#39;s JSON-RPC response with the
+matching server request id. Clients that do not declare elicitation fall back to the host
+confirmation handler or fail closed.</p>
+<h3 id="dispatch-concurrency-cancellation-and-notifications">Dispatch, concurrency, cancellation, and notifications</h3>
+<p><code>tools/call</code> requests run concurrently, so a slow command cannot block another call or a
+cancellation notification. <code>notifications/cancelled</code> cancels the matching request token; the
+engine unwinds the handler and the server sends no response for that id. Handler progress becomes
+<code>notifications/progress</code> when the request carried a <code>progressToken</code>. A mutable catalog raises
+<code>notifications/tools/list_changed</code> on registry changes. Closing input is a graceful shutdown:
+requests already received are allowed to finish and write their responses, then <code>RunAsync</code> returns.
+Cancelling the token passed to <code>RunAsync</code> cancels in-flight requests and returns <code>130</code>.
+<code>mcp serve</code> exits with the server&#39;s exit code.</p>
+<p>Malformed JSON, invalid JSON-RPC objects, unknown methods, and unsupported protocol versions return
+standard JSON-RPC errors and do not end the session. A broken output stream ends with exit <code>1</code>.
+The server does not write logs to <code>stdout</code>; diagnostic stderr output is whatever the host or
+handlers already write there.</p>
+<h3 id="what-is-not-implemented">What is not implemented</h3>
+<ul>
+<li><p>This package provides stdio only; the optional <code>Respect.CommandLine.Mcp.AspNetCore</code> package
+provides the Streamable HTTP transport with JSON/SSE responses, sessions, origin/Host checks,
+and authorization hooks — see <a href="mcp-http.html">MCP over Streamable HTTP</a>.</p></li>
+<li><p>Capabilities for prompts, completions, logging, resource subscriptions, and tasks are not
+advertised and their methods return method-not-found.</p></li>
+<li><p><code>resources/list</code>, <code>resources/templates/list</code>, and <code>tools/list</code> return all entries without
+pagination; non-null cursors are rejected as invalid.</p></li>
+<li><p>Group commands are not exposed as tools, and hidden commands/options follow the options above.</p></li>
+<li><p>Annotations and the security policy are declarative metadata, not an OS sandbox: the server runs
+with the process&#39;s permissions, and handlers must honor their declared effects. Use
+<code>AllowedTools</code>/<code>DeniedTools</code>/<code>ReadOnlyMode</code>, confirmation, and application authorization or
+validators together.</p></li>
+<li><p>Elicitation supports form mode with the boolean confirmation field; URL-mode elicitation,
+sampling, and arbitrary form schemas are not implemented.</p></li>
+<li><p><code>mcp serve --audit</code> covers the built-in JSON Lines sink; custom sinks and confirmation handlers
+are configured in host code. Do not point an audit sink at standard output, which is the
+protocol channel.</p></li>
+</ul>
+<h2 id="options">Options</h2>
+<p><code>McpOptions</code> is a record passed to <code>AddMcp(options)</code> or <code>McpServer.Create(application, options)</code>:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Property</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>ServerName</code></td><td><code>ApplicationOptions.Name</code></td><td>Name in <code>serverInfo</code> and resources.</td></tr>
+<tr><td><code>ServerTitle</code></td><td>server name</td><td>Human-readable title in revisions that support it.</td></tr>
+<tr><td><code>Instructions</code></td><td>generated guidance</td><td>Text sent in <code>initialize</code> and <code>server/discover</code>. The generated text explains the result envelope, diagnostics, and resources.</td></tr>
+<tr><td><code>IncludeHidden</code></td><td><code>false</code></td><td>Expose hidden commands and hidden options.</td></tr>
+<tr><td><code>ExposeResources</code></td><td><code>true</code></td><td>Advertise and serve <code>respect://</code> resources.</td></tr>
+<tr><td><code>IncludeBuiltInCommands</code></td><td><code>false</code></td><td>Include optional-package commands such as completion. MCP commands are always excluded.</td></tr>
+<tr><td><code>ToolFilter</code></td><td><code>null</code></td><td>Additional predicate over <code>CatalogCommand</code>, applied after structural rules.</td></tr>
+<tr><td><code>Security</code></td><td><code>new McpSecurityOptions()</code></td><td>Allowlist/denylist, read-only mode, confirmation policy, timeout, confirmation handler, and audit sink. See <a href="#security">Security</a>.</td></tr>
+<tr><td><code>MaxFrameBytes</code></td><td><code>4194304</code></td><td>Maximum accepted input line size. Must be positive.</td></tr>
+</tbody>
+</table></div>
+<h2 id="deployment-and-embedding">Deployment and embedding</h2>
+<p>The package targets .NET 8 and .NET 10, depends only on <code>Respect.CommandLine</code> and its abstractions, and is
+trim- and Native AOT compatible. <code>samples/Sample.Typed</code> includes <code>.AddMcp()</code> and CI publishes it
+with Native AOT and pipes a <code>server/discover</code> request through the binary.</p>
+<p><code>McpServer.DescribeAsync()</code> returns the same manifest <code>mcp describe</code> prints, for build tools or
+client-config generators. For a mutable <code>CommandLineApplication</code>, <code>McpServer</code> and <code>mcp serve</code> read
+a fresh catalog snapshot per request/list call; <code>McpServer.Create(application)</code> is reusable across
+<code>RunAsync</code> calls, each of which is a separate stdio session.</p>
+<p>For remote or hosted servers, add <a href="mcp-http.html">Respect.CommandLine.Mcp.AspNetCore</a>. External
+protocol verification is described in <a href="mcp-conformance.html">MCP conformance</a>. See
+<a href="architecture.html">Architecture</a>, <a href="json-output.html">Machine-readable output</a>, and
+<a href="versioning.html">Versioning</a> for the contracts this package reuses.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="cookbook.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Cookbook</span></a>
+<a class="page-nav-link page-nav-next" href="mcp-http.html"><span class="page-nav-label">Next</span><span class="page-nav-title">MCP over HTTP</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

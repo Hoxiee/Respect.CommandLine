@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Plugins · Respect.CommandLine</title>
+<meta name="description" content="Plugin support is optional. Respect.CommandLine does not discover directories, scan assemblies, or load code automatically. A conventional CLI can use Static...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html" aria-current="page">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#define-a-plugin">Define a plugin</a></li>
+<li><a class="toc-depth-2" href="#extend-an-existing-command">Extend an existing command</a></li>
+<li><a class="toc-depth-2" href="#register-it">Register it</a></li>
+<li><a class="toc-depth-2" href="#validate-before-using-plugin-types">Validate before using plugin types</a></li>
+<li><a class="toc-depth-2" href="#control-conflicts">Control conflicts</a></li>
+<li><a class="toc-depth-2" href="#trust-boundary">Trust boundary</a></li>
+<li><a class="toc-depth-2" href="#unload-safely">Unload safely</a></li>
+<li><a class="toc-depth-2" href="#native-aot">Native AOT</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="plugins">Plugins</h1>
+<p>Plugin support is optional. Respect.CommandLine does not discover directories, scan assemblies, or
+load code automatically. A conventional CLI can use <code>StaticCommandLineApplication</code> and ignore
+every API on this page; that type has no registry or provider registration surface at all. Plugin
+hosts use <code>CommandLineApplication</code> over a mutable <code>CommandRegistry</code> explicitly.</p>
+<p>A plugin host adds two responsibilities:</p>
+<ol>
+<li><p>decide which assemblies are trusted and load them;</p></li>
+<li><p>register the command provider and handler resolver they expose.</p></li>
+</ol>
+<p>A plugin references <code>Respect.CommandLine.Abstractions</code>, not the engine package.</p>
+<h2 id="define-a-plugin">Define a plugin</h2>
+<pre data-lang="csharp"><code class="language-csharp">[assembly: PluginContract(ContractVersion.Current)]
+
+public sealed class SamplePlugin : ICommandProvider, ICommandHandlerResolver
+{
+    public string SourceId =&gt; &quot;sample-plugin&quot;;
+
+    public ValueTask&lt;IReadOnlyList&lt;CommandContribution&gt;&gt; GetCommandsAsync(
+        CancellationToken cancellationToken)
+        =&gt; ValueTask.FromResult&lt;IReadOnlyList&lt;CommandContribution&gt;&gt;
+        ([
+            new CommandContribution
+            {
+                SourceId = SourceId,
+                Descriptor = CommandBuilder.Create(&quot;sample.greet&quot;, &quot;greet&quot;)
+                    .Summary(&quot;Greet someone.&quot;)
+                    .Option(&quot;loud&quot;, option =&gt; option.Summary(&quot;Use upper-case output.&quot;))
+                    .Argument(&quot;name&quot;, argument =&gt; argument.Optional())
+                    .Build(),
+            },
+        ]);
+
+    public bool TryResolve(CommandId commandId, out ICommandHandler? handler)
+    {
+        handler = commandId.Value == &quot;sample.greet&quot; ? new GreetHandler() : null;
+        return handler is not null;
+    }
+}</code></pre>
+<p><code>ICommandProvider</code> declares commands as data. <code>ICommandHandlerResolver</code> supplies the executable
+handlers for their <code>CommandId</code> values. Keeping them separate lets the same descriptors be executed
+in process or by another <code>ICommandInvoker</code>, such as the process transport.</p>
+<p>The registry calls <code>GetCommandsAsync</code> lazily when it needs a catalog. If the provider throws, its
+commands are omitted and <code>RCL2007</code> is reported; other application and plugin commands remain
+available.</p>
+<h2 id="extend-an-existing-command">Extend an existing command</h2>
+<p><code>ParentPath</code> mounts a contribution under a command the plugin does not own:</p>
+<pre data-lang="csharp"><code class="language-csharp">new CommandContribution
+{
+    SourceId = SourceId,
+    ParentPath = [&quot;build&quot;],
+    Descriptor = CommandBuilder.Create(&quot;sample.build.wasm&quot;, &quot;wasm&quot;)
+        .Summary(&quot;Build for WebAssembly.&quot;)
+        .Option(&quot;optimize&quot;, option =&gt; option
+            .Short(&#39;O&#39;)
+            .Takes(ValueTypeRef.Int32)
+            .ValueName(&quot;LEVEL&quot;))
+        .Build(),
+}</code></pre>
+<p>If the host has a <code>build</code> command, this adds <code>acme build wasm -O 2</code>. The plugin never receives or
+modifies the host&#39;s descriptor. An unresolved path drops only that contribution and reports
+<code>RCL2005</code>.</p>
+<h2 id="register-it">Register it</h2>
+<p>Once the host has created a provider and resolver, registration is explicit:</p>
+<pre data-lang="csharp"><code class="language-csharp">var commandRegistration = registry.RegisterSource(provider);
+var handlerRegistration = handlers.AddResolver(resolver);</code></pre>
+<p>Both calls return <code>IDisposable</code> tokens. Dispose them to remove the plugin&#39;s commands and handler
+resolver.</p>
+<p>A transport discovered after the application was constructed — a worker process, for example — is
+added to the existing invoker chain with <code>app.AddInvoker(invoker)</code>. The default in-process invoker
+stays first, so the late invoker receives only the <code>InvocationTarget</code> values its <code>CanInvoke</code>
+accepts. This is the runtime seam for an out-of-process command: the descriptor and handler
+registry stay in the host, while <code>InvokeAsync</code> owns the child process and returns its exit code.
+The optional <code>Respect.CommandLine.Process</code> package implements this over stdio; see
+<a href="out-of-process.html">out-of-process.md</a>.</p>
+<p>The sample <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Cli/PluginLoader.cs">PluginLoader</a> demonstrates assembly discovery,
+contract checks, collectible load contexts, diagnostics, and unloading. It is host code rather
+than framework policy: another application may use a manifest, a signed package store, a fixed
+allowlist, or no dynamic loading at all.</p>
+<h2 id="validate-before-using-plugin-types">Validate before using plugin types</h2>
+<p>Plugins declare their contract version in assembly metadata:</p>
+<pre data-lang="csharp"><code class="language-csharp">var contract = assembly.GetCustomAttribute&lt;PluginContractAttribute&gt;();
+
+if (contract is null || !ContractVersion.IsSupported(contract.Version))
+{
+    // Report the assembly and skip it.
+}</code></pre>
+<p>Perform this check before enumerating or instantiating exported plugin types. It is a compatibility
+check, not a trust check: it says that the host understands the plugin contract, not that the code
+is safe.</p>
+<p>When using <code>AssemblyLoadContext</code>, give each plugin a collectible context and share the host&#39;s
+<code>Respect.CommandLine.Abstractions</code> assembly:</p>
+<pre data-lang="csharp"><code class="language-csharp">protected override Assembly? Load(AssemblyName assemblyName)
+{
+    if (assemblyName.Name == &quot;Respect.CommandLine.Abstractions&quot;)
+    {
+        return null;
+    }
+
+    var path = _resolver.ResolveAssemblyToPath(assemblyName);
+    return path is null ? null : LoadFromAssemblyPath(path);
+}</code></pre>
+<p>If a plugin loads a second copy of the abstractions assembly, its <code>ICommandProvider</code> is a different
+runtime type from the host&#39;s interface and cannot be registered.</p>
+<p>Send loader failures through <code>ApplicationOptions.InitialDiagnostics</code>. They then follow the same
+terminal and <code>--json</code> rules as parser and execution diagnostics.</p>
+<h2 id="control-conflicts">Control conflicts</h2>
+<p>Command names and IDs use different rules:</p>
+<ul>
+<li><p>A duplicate <code>CommandId</code> is an error unless the contribution explicitly sets <code>Replace = true</code>.</p></li>
+<li><p>Under the default <code>PriorityThenQualify</code> policy, the higher-priority command keeps a contested
+name and the loser remains available as <code>source:name</code>.</p></li>
+<li><p><code>FirstWins</code> drops later name collisions.</p></li>
+<li><p><code>Fail</code> records the collision as an error. Combine it with
+<code>ApplicationOptions.FailOnCatalogErrors = true</code> to stop before routing any command.</p></li>
+</ul>
+<p>Give built-in commands <code>CommandContribution.BuiltInPriority</code>. A host accepting untrusted
+contributions should also normalize plugin priorities and reject <code>Replace</code> unless its own policy
+allows overrides; values supplied by plugin code are declarations, not permissions.</p>
+<p>Every contribution returned by a registered provider is attributed to the provider&#39;s <code>SourceId</code>,
+so it cannot impersonate another source by changing <code>CommandContribution.SourceId</code>.</p>
+<h2 id="trust-boundary">Trust boundary</h2>
+<p>A loaded in-process plugin runs with the host process&#39;s permissions. It can read files, access the
+network, call framework APIs, and ignore the abstractions offered through <code>CommandContext</code>.
+<code>AssemblyLoadContext</code> isolates dependency versions and enables unloading; it is not a sandbox.
+A <code>StaticCommandLineApplication</code> has no plugin registration API and no registry to expose, but
+full-trust in-process code could still reflect over private fields; process isolation remains the
+boundary for untrusted code.</p>
+<p>Before loading third-party code, the host should enforce its trust policy using controls such as a
+fixed allowlist, signatures, manifests, or a directory writable only by an administrator. Code that
+must be isolated belongs in another process with operating-system restrictions. The
+<code>Respect.CommandLine.Process</code> package runs commands in a child process, but that isolates process
+lifetime and failures rather than restricting filesystem, network, or privileges: a worker is not a
+sandbox either.</p>
+<p>See <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md">SECURITY.md</a> for the security policy.</p>
+<h2 id="unload-safely">Unload safely</h2>
+<p>Dispose registrations before unloading the context:</p>
+<pre data-lang="csharp"><code class="language-csharp">commandRegistration.Dispose();
+handlerRegistration.Dispose();
+context.Unload();</code></pre>
+<p>Do not retain plugin instances, <code>Type</code> objects, handlers, or other references outside the
+collectible context. The integration tests verify that the sample plugin&#39;s assembly is collected
+after unloading.</p>
+<p>Every invocation uses one immutable <code>CommandCatalog</code> snapshot. Unloading a plugin removes it from
+future snapshots but cannot change the route of a command already running.</p>
+<h2 id="native-aot">Native AOT</h2>
+<p>Runtime assembly loading requires a JIT runtime. A host that loads plugins cannot be published as a
+Native AOT executable. Static command registration remains Native AOT compatible; the
+<a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Aot/Program.cs">Sample.Aot</a> project is published in CI with trimming warnings as
+errors.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="completion-internals.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Completion internals</span></a>
+<a class="page-nav-link page-nav-next" href="out-of-process.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Out-of-process</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

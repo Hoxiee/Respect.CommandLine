@@ -40,6 +40,13 @@ effects. A client is untrusted input just like a terminal user. The host owns co
 the audit sink, and any additional authorization; `McpJsonLinesAuditSink` should never be pointed at
 standard output, which is the MCP protocol channel.
 
+`Respect.CommandLine.Mcp.AspNetCore` serves the same protocol over HTTP and adds request-boundary
+checks: Host allowlist, Origin allowlist (same-origin by default), body-size limit, optional
+authorization hook, and disconnect cancellation. TLS termination, CORS, rate limiting, and
+distributed session storage are host responsibilities; sessions and pending confirmations are
+process-local. Do not expose an HTTP endpoint without authentication/network controls appropriate
+to the deployment.
+
 The `respect-migrate` migration scanner reads untrusted source trees: it rejects symlink/reparse
 targets, skips symlink/oversized/unreadable files into the report's `skippedFiles`, bounds file
 reads and snippets, sanitizes control characters for terminal/Markdown output, and refuses to

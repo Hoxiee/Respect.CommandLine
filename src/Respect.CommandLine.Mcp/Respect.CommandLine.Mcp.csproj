@@ -14,10 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Respect.CommandLine.Mcp.Tests" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <InternalsVisibleTo Include="Respect.CommandLine.Mcp.Tests" />
+    <InternalsVisibleTo Include="Respect.CommandLine.Mcp.AspNetCore" />
   </ItemGroup>
 
 </Project>

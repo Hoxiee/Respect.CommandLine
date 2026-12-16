@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Roslyn analyzers and code fixes · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine.Analyzers is an optional Roslyn analyzer and code-fix package that flags System.CommandLine constructs in C# and reports the Respect.Comm...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html" aria-current="page">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#install">Install</a></li>
+<li><a class="toc-depth-2" href="#rules">Rules</a></li>
+<li><a class="toc-depth-2" href="#supported-code-fixes">Supported code fixes</a></li>
+<li><a class="toc-depth-3" href="#rclm014-replace-splitcommandline">RCLM014 — replace SplitCommandLine</a></li>
+<li><a class="toc-depth-3" href="#supported-simple-root-command-program">Supported simple root-command program</a></li>
+<li><a class="toc-depth-3" href="#diagnostic-only-rules">Diagnostic-only rules</a></li>
+<li><a class="toc-depth-2" href="#limitations">Limitations</a></li>
+<li><a class="toc-depth-2" href="#relationship-to-respect-migrate-scan">Relationship to respect-migrate scan</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="roslyn-analyzers-and-code-fixes">Roslyn analyzers and code fixes</h1>
+<p><code>Respect.CommandLine.Analyzers</code> is an optional Roslyn analyzer and code-fix package that flags
+System.CommandLine constructs in C# and reports the Respect.CommandLine replacement. It complements
+the <code>respect-migrate scan</code> CLI: the scanner inventories a source tree without building it, while the
+analyzer uses the compiler&#39;s semantic model to give in-IDE diagnostics and safe code fixes where a
+direct conversion is well defined.</p>
+<p>The package targets <code>netstandard2.0</code>, contains no runtime dependency on <code>Respect.CommandLine</code> or
+<code>System.CommandLine</code>, and ships both assemblies under <code>analyzers/dotnet/cs/</code>:</p>
+<ul>
+<li><p><code>Respect.CommandLine.Analyzers.dll</code> — <code>SystemCommandLineMigrationAnalyzer</code> with diagnostics
+<code>RCLM001</code>–<code>RCLM024</code>.</p></li>
+<li><p><code>Respect.CommandLine.Analyzers.CodeFixes.dll</code> — <code>SystemCommandLineMigrationCodeFixProvider</code>.</p></li>
+</ul>
+<p>The analyzer is built against Microsoft.CodeAnalysis.CSharp 4.14.0 and the code-fix assembly also
+references Microsoft.CodeAnalysis.CSharp.Workspaces 4.14.0; both are compile-time assets only and are
+not listed as package dependencies.</p>
+<h2 id="install">Install</h2>
+<pre data-lang="sh"><code class="language-sh">dotnet add package Respect.CommandLine.Analyzers</code></pre>
+<p>Or add it to a project file:</p>
+<pre data-lang="xml"><code class="language-xml">&lt;ItemGroup&gt;
+  &lt;PackageReference Include=&quot;Respect.CommandLine.Analyzers&quot; PrivateAssets=&quot;all&quot; /&gt;
+&lt;/ItemGroup&gt;</code></pre>
+<p>The diagnostics appear in <code>dotnet build</code> and in C# IDEs that load NuGet analyzers (Visual Studio,
+Rider, Visual Studio Code with C# Dev Kit, OmniSharp). Code fixes are offered in the IDE lightbulb
+menu. The analyzer requires the project to restore the System.CommandLine assembly it is migrating
+from, because detection is semantic; a using directive is still reported when its namespace text
+matches <code>System.CommandLine</code> even if the assembly is missing. A project that only removes a using
+directive and never resolved System.CommandLine types should use <code>respect-migrate</code> for text-level
+scanning.</p>
+<p>Code fixes emit code that references <code>Respect.CommandLine</code>, so add the
+<a href="getting-started.html"><code>Respect.CommandLine</code> package</a> to the project when applying a fix. The analyzer
+package itself does not add that dependency.</p>
+<h2 id="rules">Rules</h2>
+<p>Severity is the analyzer default. Every rule has category <code>Respect.CommandLine.Migration</code>, is
+enabled by default, and carries a help link to the corresponding rule below.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Rule</th><th>Severity</th><th>Detected System.CommandLine construct</th><th>Respect.CommandLine direction</th></tr></thead>
+<tbody>
+<tr><td><a id="rclm001"></a><code>RCLM001</code></td><td>Info</td><td><code>using System.CommandLine...</code> directive (including aliases and static usings)</td><td>Respect.CommandLine does not provide the System.CommandLine namespace; use Respect descriptors and builder APIs.</td></tr>
+<tr><td><a id="rclm002"></a><code>RCLM002</code></td><td>Info</td><td><code>RootCommand</code></td><td><code>StaticCommandLineApplication.Create(name, version)</code> or <code>new CommandLineApplication(registry, options)</code>; move a root action to a named command.</td></tr>
+<tr><td><a id="rclm003"></a><code>RCLM003</code></td><td>Info</td><td><code>Command</code></td><td><code>CommandBuilder.Create(id, name)</code>, <code>.Subcommand(...)</code>, or <code>CommandContribution.ParentPath</code> with a stable <code>CommandId</code>.</td></tr>
+<tr><td><a id="rclm004"></a><code>RCLM004</code></td><td>Info</td><td><code>Option&lt;T&gt;</code> / <code>Option</code></td><td><code>CommandBuilder.Option(name, o =&gt; ...)</code> or <code>OptionDescriptor</code> with <code>ValueTypeRef</code>, <code>Short</code>, <code>Alias</code>, <code>Repeatable</code>, <code>Recursive</code>, <code>Negatable</code>, <code>Default</code>, <code>Required</code>, and <code>AllowedValues</code>.</td></tr>
+<tr><td><a id="rclm005"></a><code>RCLM005</code></td><td>Info</td><td><code>Argument&lt;T&gt;</code> / <code>Argument</code></td><td><code>CommandBuilder.Argument(name, a =&gt; ...)</code> or <code>ArgumentDescriptor</code> with <code>.OfType(...)</code>, <code>.Required()</code>/<code>.Optional()</code>/<code>.Many(...)</code>, and <code>context.Values</code> binding by name.</td></tr>
+<tr><td><a id="rclm006"></a><code>RCLM006</code></td><td>Warning</td><td><code>SetAction</code> / <code>SetHandler</code></td><td>Handlers registered with <code>StaticCommandLineApplicationBuilder.Command</code>/<code>Handler</code> or <code>CommandLineApplication.Handlers.Add</code>; handlers receive <code>CommandContext</code>, and Respect&#39;s root is a dispatcher with no root action.</td></tr>
+<tr><td><a id="rclm007"></a><code>RCLM007</code></td><td>Info</td><td><code>AddOption</code> / <code>AddArgument</code></td><td><code>.Option(name, ...)</code> / <code>.Argument(name, ...)</code> while building the descriptor, or <code>.Options(...)</code> / <code>.Arguments(...)</code> for shared descriptors.</td></tr>
+<tr><td><a id="rclm008"></a><code>RCLM008</code></td><td>Info</td><td><code>AddCommand</code></td><td><code>CommandBuilder.Subcommand(id, name, ...)</code> for an inline tree or <code>CommandContribution.ParentPath</code> to mount under another command.</td></tr>
+<tr><td><a id="rclm009"></a><code>RCLM009</code></td><td>Info</td><td><code>Command.Add(...)</code>, <code>Options.Add</code>, <code>Arguments.Add</code>, <code>Subcommands.Add</code> and other collection <code>Add</code> calls on System.CommandLine collections</td><td>Declarative builder composition: <code>.Option</code>/<code>.Argument</code>/<code>.Subcommand</code>, <code>.Options(...)</code>/<code>.Arguments(...)</code>/<code>.Subcommands(...)</code>, or descriptors populated before <code>Build()</code>.</td></tr>
+<tr><td><a id="rclm010"></a><code>RCLM010</code></td><td>Warning</td><td><code>Parse</code>, <code>Invoke</code>, <code>InvokeAsync</code></td><td><code>StaticCommandLineApplication.RunAsync(args)</code> or <code>CommandLineApplication.RunAsync(args)</code>; low-level <code>ArgumentParser.Parse</code> and <code>CommandRouter.Route</code> remain available for introspection.</td></tr>
+<tr><td><a id="rclm011"></a><code>RCLM011</code></td><td>Warning</td><td><code>ParseResult.GetValue</code>, <code>GetRequiredValue</code>, <code>GetValueForOption</code>, <code>GetValueForArgument</code></td><td><code>CommandContext.Values</code> (<code>IParsedValues</code>): <code>GetValue&lt;T&gt;(&quot;name&quot;)</code>, <code>TryGetValue</code>, <code>GetValueOrDefault&lt;T&gt;</code>, or <code>GetValues&lt;T&gt;</code>; keys are bare declared names without dashes.</td></tr>
+<tr><td><a id="rclm012"></a><code>RCLM012</code></td><td>Warning</td><td><code>ParseResult</code> type reference (including handler parameters and return types)</td><td>Handlers receive <code>CommandContext</code>; read bound values from <code>context.Values</code> and diagnostics from the run result instead of passing <code>ParseResult</code>.</td></tr>
+<tr><td><a id="rclm013"></a><code>RCLM013</code></td><td>Warning</td><td><code>ParserConfiguration</code>, <code>CommandLineBuilder</code>, and <code>Use*</code> builder APIs</td><td><code>ApplicationOptions.Parser</code> (<code>ParserOptions</code>), <code>ApplicationOptions.ResponseFiles</code>, built-in standard options/help, and no middleware builder pipeline.</td></tr>
+<tr><td><a id="rclm014"></a><code>RCLM014</code></td><td>Info</td><td><code>CommandLineParser.SplitCommandLine</code></td><td><code>CommandLineTokenizer.Tokenize</code> or <code>Split</code> (or <code>RunAsync(string)</code>); the tokenizer is bounded and never evaluates variables, globs, backticks, or shell operators.</td></tr>
+<tr><td><a id="rclm015"></a><code>RCLM015</code></td><td>Warning</td><td><code>AddValidator</code>, <code>Validators.Add</code>, collection <code>Add</code> on validator collections</td><td>Host <code>ICommandValidator</code> registered on the builder or <code>CommandValidatorRegistry</code>, or declarative <code>AllowedValues</code>/<code>ConflictsWith</code>/<code>DependsOn</code>/arity checks; descriptors stay data.</td></tr>
+<tr><td><a id="rclm016"></a><code>RCLM016</code></td><td>Info</td><td><code>AddCompletions</code>, <code>CompletionSources</code> / <code>Completions</code> collection <code>Add</code></td><td><code>CompletionHint</code>, <code>.CompletesFiles()</code>, <code>.CompletesDirectories()</code>, <code>.CompletesWith(provider)</code>, and <code>AddCompletion</code> from the optional <code>Respect.CommandLine.Completion</code> package.</td></tr>
+<tr><td><a id="rclm017"></a><code>RCLM017</code></td><td>Info</td><td><code>AddAlias</code>, <code>Aliases.Add</code></td><td><code>.Short(&#39;x&#39;)</code> for a single-character short name and <code>.Alias(...)</code> for additional long names.</td></tr>
+<tr><td><a id="rclm018"></a><code>RCLM018</code></td><td>Warning</td><td><code>Directive</code> types (including <code>SuggestDirective</code>, <code>DiagramDirective</code>, <code>EnvironmentVariablesDirective</code>) and <code>Directives</code> collection <code>Add</code></td><td>Respect never executes command-line tokens as directives; use <code>--help --json</code>, the completion package, or host configuration. String-literal directive tokens such as <code>[parse]</code> are left to <code>respect-migrate scan</code>.</td></tr>
+<tr><td><a id="rclm019"></a><code>RCLM019</code></td><td>Info</td><td><code>ArgumentArity</code> and symbol <code>Arity</code> properties</td><td><code>Arity</code>, <code>.WithArity(...)</code>, <code>.Optional()</code>/<code>.Many(...)</code>, or <code>.Takes</code>/<code>.TakesOptional</code>/<code>.TakesMany</code>; Respect parses POSIX/GNU grammar only.</td></tr>
+<tr><td><a id="rclm020"></a><code>RCLM020</code></td><td>Warning</td><td><code>ResponseFileTokenReplacer</code> type or property</td><td><code>ResponseFileExpander</code> and <code>ApplicationOptions.ResponseFiles</code> for bounded <code>@file</code> expansion, or host preprocessing before <code>RunAsync</code> for arbitrary token rewriting.</td></tr>
+<tr><td><a id="rclm021"></a><code>RCLM021</code></td><td>Info</td><td><code>InvocationConfiguration</code> / <code>InvocationContext</code></td><td><code>ApplicationOptions</code>, <code>CommandContext</code>, captured <code>CancellationToken</code>, and <code>CommandExecutionResult</code> from <code>ExecuteAsync</code>; there is no invocation middleware pipeline.</td></tr>
+<tr><td><a id="rclm022"></a><code>RCLM022</code></td><td>Info</td><td><code>AcceptOnlyFromAmong</code> / <code>FromAmong</code></td><td><code>.AllowedValues(&quot;value&quot;, ...)</code> on the option or argument descriptor; matching is case-insensitive and binds the declared spelling.</td></tr>
+<tr><td><a id="rclm023"></a><code>RCLM023</code></td><td>Info</td><td><code>Recursive</code> property</td><td><code>OptionBuilder.Recursive()</code> or <code>OptionDescriptor.Recursive</code>; descendant commands inherit the option.</td></tr>
+<tr><td><a id="rclm024"></a><code>RCLM024</code></td><td>Info</td><td><code>TreatUnmatchedTokensAsErrors</code> property</td><td><code>CommandBuilder.AllowUnmatchedTokens()</code>; unknown options and excess operands join <code>context.Values.UnparsedTokens</code> in source order.</td></tr>
+</tbody>
+</table></div>
+<p>Detection is semantic: a symbol is matched only when its containing namespace is <code>System.CommandLine</code>
+or a child namespace. Local types named <code>Option</code>, <code>Command</code>, <code>RootCommand</code>, <code>ParseResult</code>, and so on
+in other namespaces are ignored, as are unrelated <code>Add</code> calls on <code>List&lt;T&gt;</code>. Aliases
+(<code>using SCL = System.CommandLine;</code>), type aliases, <code>global::</code> names, and fully-qualified names are
+resolved through the semantic model. Source-generated files are not analyzed
+(<code>GeneratedCodeAnalysisFlags.None</code>). Diagnostics are not reported for code that does not bind to a
+System.CommandLine symbol, apart from the namespace-text check on using directives.</p>
+<h2 id="supported-code-fixes">Supported code fixes</h2>
+<p>Only two conversions are implemented. Everything else is diagnostic-only by design: turning
+multiple commands, validator delegates, completion providers, directives, or a parser pipeline into
+Respect descriptors needs a human decision about command identity, binding, and behavior. The
+analyzer does not offer a rewrite that would not compile or would silently change the command tree.</p>
+<h3 id="rclm014-replace-splitcommandline"><code>RCLM014</code> — replace <code>SplitCommandLine</code></h3>
+<p>The code fix title is <strong>Replace SplitCommandLine with Respect CommandLineTokenizer.Split</strong>.</p>
+<pre data-lang="csharp"><code class="language-csharp">// before
+using System.CommandLine.Parsing;
+
+class C
+{
+    IEnumerable&lt;string&gt; Split(string line) =&gt; CommandLineParser.SplitCommandLine(line);
+}
+
+// after
+class C
+{
+    IEnumerable&lt;string&gt; Split(string line) =&gt;
+        global::System.Linq.Enumerable.ToArray&lt;string&gt;(
+            global::Respect.CommandLine.CommandLineTokenizer.Split(line));
+}</code></pre>
+<p>The replacement returns a concrete <code>string[]</code> assembled through
+<code>System.Linq.Enumerable.ToArray&lt;string&gt;(...)</code>, so it works whether the consuming code expects
+<code>string[]</code>, <code>IEnumerable&lt;string&gt;</code>, or a collection expression context. When no other reference in
+the file binds to a System.CommandLine type, member, or namespace, the fix also removes
+<code>using System.CommandLine...</code> directives from that file so the project can drop the
+System.CommandLine package. If other System.CommandLine usages remain, the usings are kept. The file
+must reference <code>Respect.CommandLine</code> for the fixed code to compile.</p>
+<p>Behavior note: <code>CommandLineTokenizer.Split</code> has the Respect tokenizer&#39;s bounded grammar (4 MiB
+input, 65,536 tokens, no variable expansion, globbing, backticks, or shell operators) and throws
+<code>FormatException</code> on an unterminated quote. <code>CommandLineTokenizer.Tokenize</code> returns diagnostics
+instead of throwing and is the API to use for user-facing error reporting.</p>
+<p>Trivia note: the fix preserves the argument expression&#39;s trivia and comments (including comments
+inside the argument list), keeps file-header comments when a removed using carried them, and retains
+comments on preserved usings. If the preserved argument still references a System.CommandLine type
+or member (for example <code>CommandLineParser.SplitCommandLine(new Option&lt;string&gt;(&quot;--x&quot;).Name)</code>), the
+System.CommandLine usings are kept because the argument still needs them; otherwise they are
+removed.</p>
+<h3 id="supported-simple-root-command-program">Supported simple root-command program</h3>
+<p>The code fix title is <strong>Convert supported root command program to Respect.CommandLine</strong>. It is
+offered on any RCLM diagnostic in a file that matches this exact shape; the fix rewrites the whole
+file and removes the System.CommandLine using directives. This is a deliberately narrow shape, not
+a general codemod:</p>
+<ol>
+<li><p>The file contains only top-level statements (no namespace or type declarations) and no
+preprocessor directives. Other <code>using</code> directives are preserved and <code>using Respect.CommandLine;</code>
+is added; System.CommandLine usings are removed.</p></li>
+<li><p>Exactly one root variable is declared as <code>new RootCommand()</code> or <code>new RootCommand(&quot;summary&quot;)</code>
+(literal arguments only, no object initializer).</p></li>
+<li><p>Zero or more option variables are declared as <code>new Option&lt;T&gt;(&quot;--name&quot;, ...literal aliases...)</code>,
+and zero or more argument variables as <code>new Argument&lt;T&gt;(&quot;name&quot;)</code>. Only these value types are
+mapped: <code>string</code>, <code>bool</code>, <code>char</code>, <code>sbyte</code>, <code>byte</code>, <code>short</code>, <code>ushort</code>, <code>int</code>, <code>uint</code>, <code>long</code>,
+<code>ulong</code>, <code>float</code>, <code>double</code>, <code>decimal</code>, <code>Guid</code>, <code>Uri</code>, <code>Version</code>, <code>TimeSpan</code>, <code>DateTimeOffset</code>,
+<code>DateOnly</code>, and <code>TimeOnly</code>. Nullable types and custom types are not supported.</p>
+<ul>
+<li><p>Option long names must start with <code>--</code>; aliases are <code>-x</code> (one alphanumeric character) or
+<code>--alias</code>. Argument names are literal names.</p></li>
+<li><p>Names and aliases must be valid Respect names: lowercase ASCII letters/digits with hyphens
+(no leading hyphen, first character letter/digit).</p></li>
+<li><p>Option object initializers support <code>Description = &quot;...&quot;</code>, <code>Required</code>/<code>IsRequired = true|false</code>,
+and <code>Recursive = true|false</code>. Argument object initializers support <code>Description = &quot;...&quot;</code> and
+<code>Arity = ArgumentArity.ExactlyOne|ZeroOrOne|ZeroOrMore|OneOrMore</code>. Any other initializer
+(<code>Arity</code> on an option, default value factories, validators, custom parsers, completions, etc.)
+makes the file unsupported for the fix.</p></li>
+</ul></li>
+<li><p>Every declared option and argument is attached exactly once, in some order, with
+<code>root.AddOption(x)</code>, <code>root.AddArgument(x)</code>, <code>root.Add(x)</code>, <code>root.Options.Add(x)</code>, or
+<code>root.Arguments.Add(x)</code>. Subcommands are not supported.</p></li>
+<li><p>Exactly one <code>root.SetAction(lambda)</code> call exists. The lambda is synchronous (not <code>async</code>), takes
+one untyped or typed parameter with no modifiers/default, and has either an expression body or a
+block body returning <code>int</code> or <code>void</code>. Inside the body the only references to the lambda parameter
+are calls to <code>GetValue</code>, <code>GetRequiredValue</code>, <code>GetValueForOption</code>, or <code>GetValueForArgument</code> with
+one argument: a declared option/argument variable or a string literal. Result types must map to
+one of the supported value types above and must match the referenced declaration&#39;s value type.
+A variable argument maps to that declaration&#39;s primary bare name (regardless of the C# variable
+name). A string literal must exactly match a declared option/argument primary name (with or
+without <code>--</code> for an option), a declared long alias (<code>--alias</code> or bare alias), or a declared short
+alias (<code>-x</code> for an option); it maps to that declaration&#39;s primary bare name. A string literal
+that matches no declared option/argument, matches more than one, or has the wrong value type
+makes the file unsupported and the fix is refused; dashes are never stripped blindly. No other
+references to the lambda parameter or to the root/option/argument variables are allowed. Other
+statements and local variables in the body are preserved.</p></li>
+<li><p>The last top-level statement is <code>return root.Parse(args).Invoke();</code> or
+<code>root.Parse(args).Invoke();</code>, with the exact <code>args</code> identifier and no arguments on <code>Invoke</code>.</p></li>
+</ol>
+<p>The generated program looks like:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var app = StaticCommandLineApplication.Create(&quot;app&quot;).Summary(&quot;Acme tool.&quot;)
+    .Command(&quot;app.run&quot;, command =&gt; command
+        .Option(&quot;name&quot;, option =&gt; option.Short(&#39;n&#39;).Takes(ValueTypeRef.String).Summary(&quot;Name to greet.&quot;))
+        .Option(&quot;count&quot;, option =&gt; option.Takes(ValueTypeRef.Int32).Required())
+        .Argument(&quot;target&quot;, argument =&gt; argument.OfType(ValueTypeRef.String).Optional().Summary(&quot;Target path.&quot;)),
+        context =&gt;
+        {
+            var value = context.Values.GetValueOrDefault&lt;string&gt;(&quot;name&quot;);
+            var number = context.Values.GetValue&lt;int&gt;(&quot;count&quot;);
+            var path = context.Values.GetValueOrDefault&lt;string&gt;(&quot;target&quot;);
+            return 0;
+        })
+    .Build();
+
+return await app.RunAsync(args);</code></pre>
+<p>Mapping rules:</p>
+<ul>
+<li><p>Root summary becomes <code>.Summary(...)</code> on the application builder.</p></li>
+<li><p>Option/argument <code>Description</code> becomes <code>.Summary(...)</code>. <code>Option&lt;T&gt;</code> maps to <code>.Option(name, o =&gt; ...)</code>:
+non-boolean <code>T</code> uses <code>.Takes(ValueTypeRef.X)</code>, while <code>Option&lt;bool&gt;</code> becomes a Respect boolean flag
+(no <code>.Takes</code>); aliases become <code>.Short(&#39;x&#39;)</code> or <code>.Alias(&quot;long&quot;)</code>; <code>Required</code> becomes <code>.Required()</code>;
+<code>Recursive</code> becomes <code>.Recursive()</code>.</p></li>
+<li><p><code>Argument&lt;T&gt;</code> maps to <code>.Argument(name, a =&gt; a.OfType(ValueTypeRef.X)...)</code>. Argument arity maps as
+follows: <code>ExactlyOne</code> → default, <code>ZeroOrOne</code> → <code>.Optional()</code>, <code>ZeroOrMore</code> → <code>.Many(0)</code>,
+<code>OneOrMore</code> → <code>.Many(1)</code>.</p></li>
+<li><p><code>parseResult.GetValue*</code> becomes <code>context.Values.GetValueOrDefault&lt;T&gt;(&quot;name&quot;)</code>, and
+<code>GetRequiredValue*</code> becomes <code>context.Values.GetValue&lt;T&gt;(&quot;name&quot;)</code>. Keys are the referenced
+declaration&#39;s primary bare name without leading dashes. Variable lookups use the declared primary
+name; string-literal lookups resolve against primary names, long aliases, and short aliases and
+emit the primary name (for example <code>GetValue&lt;bool&gt;(&quot;-a&quot;)</code> on <code>Option&lt;bool&gt;(&quot;--admin&quot;, &quot;-a&quot;)</code>
+becomes <code>GetValueOrDefault&lt;bool&gt;(&quot;admin&quot;)</code>, and <code>GetValue(&quot;--output&quot;)</code> on primary <code>--out</code> becomes
+<code>GetValueOrDefault&lt;string&gt;(&quot;out&quot;)</code>). Unknown, ambiguous, or type-mismatched literal keys cause
+the converter to decline the whole-program fix.</p></li>
+<li><p>A <code>void</code> handler gets <code>return 0;</code> (or <code>return 0;</code> in place of each bare <code>return;</code>) so it fits the
+Respect <code>Func&lt;CommandContext, int&gt;</code> handler overload. A lambda parameter named like an existing
+body identifier is renamed to avoid collisions.</p></li>
+<li><p>The final <code>root.Parse(args).Invoke()</code> becomes <code>return await app.RunAsync(args);</code> (or
+<code>await app.RunAsync(args);</code> when the invocation was an expression statement), which requires a
+top-level async entry point and <code>args</code> as the top-level argument variable.</p></li>
+<li><p>The generated application is named <code>&quot;app&quot;</code> and exposes one command with id <code>&quot;app.run&quot;</code> and name
+<code>&quot;run&quot;</code>, because Respect models the executable as a dispatcher rather than a root action. The
+invocation therefore changes from <code>tool --name x</code> to <code>tool run --name x</code>; this is the deliberate
+single-action-command difference described in the
+<a href="system-command-line-compatibility.html#deliberate-differences">compatibility guide</a>. Rename the
+generated command id/name as needed for your CLI.</p></li>
+<li><p>File-header comments, comments on removed and preserved usings, comments on top-level statements
+outside the handler, and comments inside handler statements are preserved when the file is
+reconstructed.</p></li>
+</ul>
+<p>The fixed file compiles against <code>Respect.CommandLine</code> and its abstractions; the test suite compiles
+fixed output at runtime. If the file does not match the shape exactly, no conversion fix is offered
+and the diagnostics remain available for manual migration or <code>respect-migrate</code> mapping.</p>
+<h3 id="diagnostic-only-rules">Diagnostic-only rules</h3>
+<p><code>RCLM001</code>–<code>RCLM013</code> and <code>RCLM015</code>–<code>RCLM024</code> have no automatic code fix other than the whole-file
+conversion above when the file matches the supported program shape. In particular, these require
+design decisions and are intentionally left diagnostic-only:</p>
+<ul>
+<li><p><code>RootCommand</code>/<code>Command</code> trees and <code>AddCommand</code>/<code>AddOption</code>/<code>AddArgument</code>/<code>SetAction</code> outside the
+simple program shape: command identifiers, subcommands, and handler signatures are design choices.</p></li>
+<li><p><code>GetValue</code>/<code>GetRequiredValue</code>, validators, completions, aliases, allowed values, arity, recursive,
+and unmatched-token properties on arbitrary command trees: mapping depends on declared descriptors
+and host validation.</p></li>
+<li><p>Directives, <code>ResponseFileTokenReplacer</code>, <code>ParserConfiguration</code>/<code>CommandLineBuilder</code>, and
+<code>InvocationConfiguration</code>/<code>InvocationContext</code>: Respect deliberately has no directive execution,
+arbitrary token replacer hook, middleware builder pipeline, or invocation context type. See the
+compatibility guide for host-level replacements.</p></li>
+</ul>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li><p>Detection requires a C# compilation and resolved System.CommandLine symbols (except the using
+directive text check). Unresolved or commented code is not reported. Visual Basic and F# are not
+supported.</p></li>
+<li><p>The analyzer does not scan string literals for directive tokens (<code>[parse]</code>, <code>[suggest]</code>,
+<code>[diagram]</code>, <code>[env:...]</code>), does not inspect <code>#if</code> branches outside the active parse, and does not
+analyze generated code. <code>respect-migrate scan</code> does report directive literals in text.</p></li>
+<li><p>Semantic detection recognizes symbols under <code>System.CommandLine</code> and child namespaces from
+whichever System.CommandLine 2.x/3.x assembly the compilation references. Constructs not present
+in the referenced assembly cannot be resolved and are therefore not reported.</p></li>
+<li><p>The supported program conversion is intentionally strict and single-file/top-level-only. It does
+not convert namespaces, classes, subcommands, option/argument default values, validators,
+completion sources, custom parsers, directives, async handlers, <code>SetHandler</code>, or <code>CommandLineBuilder</code>
+pipelines. String-literal <code>GetValue</code>/<code>GetRequiredValue</code> keys must resolve to a declared primary
+name, alias, or short name; unknown or ambiguous literals make the file unsupported so no lookup
+that could not bind is emitted. The converter refuses rather than emitting placeholders or
+uncompilable code.</p></li>
+<li><p>The SplitCommandLine fix returns <code>string[]</code> via <code>Enumerable.ToArray&lt;string&gt;</code>; projects targeting
+frameworks without <code>System.Linq</code> still compile fixed code because <code>global::System.Linq</code> is the BCL
+namespace, but callers that relied on streaming a huge input should review the 4 MiB tokenizer
+limit. <code>Split</code> throws <code>FormatException</code> for malformed input; use <code>Tokenize</code> if diagnostics are
+needed.</p></li>
+<li><p>The code fixes require <code>Respect.CommandLine</code> to be referenced. The analyzer package does not add
+it transitively and has no runtime dependency on Respect core.</p></li>
+<li><p>There is no code fix for package/reference changes, project file cleanup, or deleting usings that
+are still needed by unmigrated code.</p></li>
+</ul>
+<h2 id="relationship-to-respect-migrate-scan">Relationship to <code>respect-migrate scan</code></h2>
+<p><code>respect-migrate</code> (<code>Respect.CommandLine.Migration</code>) and this analyzer answer different questions:</p>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th><code>respect-migrate scan</code></th><th><code>Respect.CommandLine.Analyzers</code></th></tr></thead>
+<tbody>
+<tr><td>Where it runs</td><td>CLI, globally or local tool</td><td>Roslyn IDE/build host</td></tr>
+<tr><td>Input</td><td>Directories or <code>.cs</code> files</td><td>A C# compilation with references</td></tr>
+<tr><td>Analysis</td><td>Syntactic/name-based scanner, no compilation or restore</td><td>Semantic symbols, aliases, qualified names, real overload resolution</td></tr>
+<tr><td>Rule IDs</td><td><code>SCL001</code>–<code>SCL025</code></td><td><code>RCLM001</code>–<code>RCLM024</code></td></tr>
+<tr><td>Output</td><td>Text/JSON/Markdown report; optional <code>--fail-on</code> CI gate</td><td>Diagnostics with locations; IDE code fixes</td></tr>
+<tr><td>Scope</td><td>Whole repository inventory, including directive literals and files with System.CommandLine evidence</td><td>Active compilation and generated-code-excluded source; IDE fixes for two supported patterns</td></tr>
+<tr><td>Mutates files</td><td>Never</td><td>Only when a user applies a code fix</td></tr>
+</tbody>
+</table></div>
+<p>The rule sets overlap but are not one-to-one: the scanner covers <code>SCL001</code>–<code>SCL025</code> with text-based
+heuristics and directive literals; the analyzer combines several closely related constructs under
+one RCLM rule where the message and Respect direction are the same, and reports only symbols that
+resolve to System.CommandLine. Recommended workflow:</p>
+<ol>
+<li><p>Run <code>respect-migrate scan . --format markdown --output migration-report.md</code> for a repository-wide
+inventory and issue list.</p></li>
+<li><p>Add <code>Respect.CommandLine.Analyzers</code> to projects being migrated and address diagnostics in the
+IDE/build.</p></li>
+<li><p>Apply the SplitCommandLine fix and, for matching minimal top-level programs, the supported
+program conversion; review the generated <code>app.run</code> naming and option/argument mapping.</p></li>
+<li><p>Migrate the remaining diagnostics by hand using the rule table, compatibility guide, and
+scanner report.</p></li>
+</ol>
+<p>The analyzer does not replace the scanner&#39;s <code>--fail-on</code> policy and <code>respect-migrate</code> does not load
+the analyzer. Neither diagnostics family shares IDs with the other: <code>RCL*</code> codes are runtime and
+CLI diagnostics from Respect.CommandLine itself, <code>SCL*</code> codes belong to the scanner, and <code>RCLM*</code>
+codes belong to this analyzer.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="migration.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Migration</span></a>
+<a class="page-nav-link page-nav-next" href="json-output.html"><span class="page-nav-label">Next</span><span class="page-nav-title">JSON output</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

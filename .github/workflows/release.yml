@@ -1,0 +1,422 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run verifies, packs, checksums, SBOMs and attests without signing or publishing; publish signs, pushes to NuGet and creates the GitHub release (dispatch from a v* tag ref).'
+        type: choice
+        options:
+          - dry-run
+          - publish
+        default: dry-run
+      tag:
+        description: 'Release tag (vX.Y.Z[-prerelease]) used by workflow_dispatch dry-runs; defaults to the version in Directory.Build.props. On a tag ref the checked-out tag is used.'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  # Verification and packing run with read-only repository access and no signing/NuGet secrets.
+  verify:
+    name: Verify and pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      publish: ${{ steps.meta.outputs.publish }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0   # Source Link needs the history to resolve the commit.
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+
+      # A push of a v* tag is a publish run. A workflow_dispatch run is a dry-run unless the
+      # dispatcher explicitly selects publish, and publish requires dispatching from a v* tag ref.
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          DISPATCH_MODE: ${{ inputs.mode }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$REF_TYPE" == "tag" ]]; then
+            tag="$REF_NAME"
+            if [[ -n "$DISPATCH_TAG" && "$DISPATCH_TAG" != "$tag" ]]; then
+              echo "release: workflow_dispatch input tag '$DISPATCH_TAG' does not match checked-out tag '$tag'." >&2
+              exit 1
+            fi
+          else
+            tag="$DISPATCH_TAG"
+            if [[ -z "$tag" ]]; then
+              prefix="$(sed -n 's:.*<VersionPrefix>\([^<]*\)</VersionPrefix>.*:\1:p' Directory.Build.props | head -n1 | tr -d '[:space:]')"
+              suffix="$(sed -n 's:.*<VersionSuffix>\([^<]*\)</VersionSuffix>.*:\1:p' Directory.Build.props | head -n1 | tr -d '[:space:]')"
+              [[ -n "$prefix" ]] || { echo "release: could not read VersionPrefix from Directory.Build.props." >&2; exit 1; }
+              tag="v${prefix}${suffix:+-$suffix}"
+            fi
+          fi
+
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$ ]]; then
+            echo "release: '$tag' is not a valid release tag (expected vMAJOR.MINOR.PATCH[-prerelease])." >&2
+            exit 1
+          fi
+
+          publish=false
+          if [[ "$EVENT_NAME" == "push" && "$REF_TYPE" == "tag" ]]; then
+            publish=true
+          elif [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            mode="${DISPATCH_MODE:-dry-run}"
+            case "$mode" in
+              dry-run)
+                publish=false
+                ;;
+              publish)
+                if [[ "$REF_TYPE" != "tag" ]]; then
+                  echo "release: workflow_dispatch mode=publish requires dispatching from a v* tag ref; current ref is $REF_TYPE '$REF_NAME'. Use dry-run or select the tag when dispatching." >&2
+                  exit 1
+                fi
+                publish=true
+                ;;
+              *)
+                echo "release: unknown workflow_dispatch mode '$mode' (expected dry-run or publish)." >&2
+                exit 1
+                ;;
+            esac
+          else
+            echo "release: unsupported event '$EVENT_NAME'." >&2
+            exit 1
+          fi
+
+          version="${tag#v}"
+          {
+            echo "tag=$tag"
+            echo "version=$version"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+          echo "release: tag=$tag version=$version publish=$publish"
+
+      - name: Check formatting
+        run: dotnet format Respect.CommandLine.slnx --verify-no-changes
+
+      - name: Run tests
+        run: bash scripts/test.sh Release
+
+      # The same package-shape gate CI uses: all 11 packages present, README embedded, dependency
+      # graph matches what was packed. This packs into its own temporary directory and publishes
+      # nothing.
+      - name: Verify package shape
+        run: bash scripts/verify-pack.sh -p:ContinuousIntegrationBuild=true
+
+      - name: Pack release artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf artifacts
+          mkdir -p artifacts
+          dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --no-restore --output artifacts
+
+      # Validates tag/version, the 11 packages + 9 symbol packages, root README in every package,
+      # package payloads, and writes SHA256SUMS over the packed files. Signing happens later, in the
+      # publish-only job, which re-validates and refreshes the checksums.
+      - name: Preflight packages and write checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+        run: bash scripts/release-preflight.sh --packages-dir artifacts --tag "$RELEASE_TAG"
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: artifacts
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Collect SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s sbom.spdx.json
+          mv sbom.spdx.json artifacts/sbom.spdx.json
+
+      - name: Upload unsigned release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-unsigned
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+            artifacts/SHA256SUMS
+            artifacts/sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+  # Dry-run provenance is generated in its own job with no repository write token, no signing
+  # secrets, and no NuGet secrets.
+  dry-run-attest:
+    name: Dry-run provenance and summary
+    needs: verify
+    if: needs.verify.outputs.publish != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download unsigned release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-unsigned
+          path: artifacts
+
+      - name: Verify checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c SHA256SUMS)
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+            artifacts/SHA256SUMS
+            artifacts/sbom.spdx.json
+
+      - name: Dry-run summary
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          echo "release: dry-run complete for $RELEASE_TAG."
+          echo "release: no packages were signed, nothing was pushed to NuGet, and no GitHub release was created."
+          echo "release: workflow artifact release-unsigned contains the 11 packages, 9 symbol packages, SHA256SUMS, and SBOM; provenance attestations were created."
+
+  # Publishing holds the signing certificate and NuGet Trusted Publishing secrets. It has read-only
+  # repository access: it cannot create or modify a GitHub release.
+  publish-nuget:
+    name: Sign and publish to NuGet
+    needs: verify
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+
+      - name: Download unsigned release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-unsigned
+          path: artifacts
+
+      - name: Verify downloaded unsigned artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c SHA256SUMS)
+
+      # Tag releases must be signed. The signing step fails if either secret is missing; this job
+      # is skipped entirely for dry-runs, which need no certificate or NuGet secrets.
+      - name: Sign packages and symbols
+        shell: bash
+        env:
+          NUGET_SIGNING_CERT_BASE64: ${{ secrets.NUGET_SIGNING_CERT_BASE64 }}
+          NUGET_SIGNING_CERT_PASSWORD: ${{ secrets.NUGET_SIGNING_CERT_PASSWORD }}
+        run: bash scripts/release-sign.sh --packages-dir artifacts
+
+      # Re-validates tag/version, package set and payloads after signing and rewrites SHA256SUMS so
+      # the checksums cover the signed bytes.
+      - name: Preflight signed packages and refresh checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+        run: bash scripts/release-preflight.sh --packages-dir artifacts --tag "$RELEASE_TAG"
+
+      - name: Generate SBOM for signed artifacts
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
+        with:
+          path: artifacts
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Replace SBOM with signed-artifact SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s sbom.spdx.json
+          mv sbom.spdx.json artifacts/sbom.spdx.json
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-signed
+          path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+            artifacts/SHA256SUMS
+            artifacts/sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 30
+
+      # NuGet Trusted Publishing: the nuget.org policy must name this repository and workflow file
+      # (.github/workflows/release.yml); NUGET_USER is the NuGet profile name, not an API key.
+      - name: NuGet login (Trusted Publishing)
+        id: nuget
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Verify signed packages and publish to NuGet
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          set -euo pipefail
+
+          # Re-verify hashes and signatures inside the publish step, immediately before pushing.
+          (cd artifacts && sha256sum -c SHA256SUMS)
+          mapfile -t packages < <(find artifacts -maxdepth 1 -type f -name '*.nupkg' | sort)
+          mapfile -t symbols < <(find artifacts -maxdepth 1 -type f -name '*.snupkg' | sort)
+          ((${#packages[@]} == 11)) || { echo "release: expected 11 packages to publish, found ${#packages[@]}." >&2; exit 1; }
+          ((${#symbols[@]} == 9)) || { echo "release: expected 9 symbol packages to publish, found ${#symbols[@]}." >&2; exit 1; }
+          [[ -n "$NUGET_API_KEY" ]] || { echo "release: NuGet login did not produce an API key." >&2; exit 1; }
+
+          for package in "${packages[@]}" "${symbols[@]}"; do
+            dotnet nuget verify --all --verbosity minimal "$package"
+          done
+
+          # Push primary packages first (libraries, templates, analyzer, dotnet tool), then symbols.
+          for package in "${packages[@]}" "${symbols[@]}"; do
+            echo "release: pushing ${package##*/}"
+            dotnet nuget push "$package" \
+              --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
+
+  # Provenance attestation is separate from both publishing and release creation: it can write
+  # attestations but holds no signing/NuGet secrets and no contents: write permission.
+  attest:
+    name: Attest signed artifacts
+    needs: publish-nuget
+    if: needs.publish-nuget.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-signed
+          path: artifacts
+
+      - name: Verify signed-artifact checksums before attestation
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd artifacts && sha256sum -c SHA256SUMS)
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            artifacts/*.nupkg
+            artifacts/*.snupkg
+            artifacts/SHA256SUMS
+            artifacts/sbom.spdx.json
+
+  # The release job needs only contents: write to create the GitHub release. It re-verifies the
+  # signed packages immediately before creating the release.
+  release:
+    name: Create GitHub release
+    needs: [verify, publish-nuget, attest]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-signed
+          path: artifacts
+
+      - name: Verify signed packages and create GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          # Re-verify SHA256SUMS and signatures immediately before creating the GitHub release.
+          (cd artifacts && sha256sum -c SHA256SUMS)
+          mapfile -t nupkgs < <(find artifacts -maxdepth 1 -type f -name '*.nupkg' | sort)
+          mapfile -t snupkgs < <(find artifacts -maxdepth 1 -type f -name '*.snupkg' | sort)
+          ((${#nupkgs[@]} == 11)) || { echo "release: expected 11 packages for the release, found ${#nupkgs[@]}." >&2; exit 1; }
+          ((${#snupkgs[@]} == 9)) || { echo "release: expected 9 symbol packages for the release, found ${#snupkgs[@]}." >&2; exit 1; }
+          for package in "${nupkgs[@]}" "${snupkgs[@]}"; do
+            dotnet nuget verify --all --verbosity minimal "$package"
+          done
+
+          shopt -s nullglob
+          assets=(artifacts/*.nupkg artifacts/*.snupkg artifacts/SHA256SUMS artifacts/sbom.spdx.json)
+          ((${#assets[@]} > 0)) || { echo "release: no assets found for the GitHub release." >&2; exit 1; }
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release: GitHub release $RELEASE_TAG already exists; refusing to overwrite its assets." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" \
+            --title "$RELEASE_TAG" \
+            --generate-notes \
+            --verify-tag

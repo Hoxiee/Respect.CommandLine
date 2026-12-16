@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MCP Streamable HTTP · Respect.CommandLine</title>
+<meta name="description" content="Respect.CommandLine.Mcp.AspNetCore serves the same Respect.CommandLine MCP projection over the Streamable HTTP transport on ASP.NET Core minimal APIs. It reu...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html" aria-current="page">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#setup">Setup</a></li>
+<li><a class="toc-depth-2" href="#http-protocol-behavior">HTTP protocol behavior</a></li>
+<li><a class="toc-depth-3" href="#legacy-sessions">Legacy sessions</a></li>
+<li><a class="toc-depth-3" href="#modern-stateless-mode-2026-07-28">Modern stateless mode (2026-07-28)</a></li>
+<li><a class="toc-depth-2" href="#configuration">Configuration</a></li>
+<li><a class="toc-depth-3" href="#security-confirmation-progress-and-audit">Security, confirmation, progress, and audit</a></li>
+<li><a class="toc-depth-2" href="#limitations">Limitations</a></li>
+<li><a class="toc-depth-2" href="#smoke-commands">Smoke commands</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="mcp-streamable-http">MCP Streamable HTTP</h1>
+<p><code>Respect.CommandLine.Mcp.AspNetCore</code> serves the same Respect.CommandLine MCP projection over the
+Streamable HTTP transport on ASP.NET Core minimal APIs. It reuses <code>McpServer</code>&#39;s catalog projection,
+tool policy, confirmation, audit, progress, resources, annotations, and output schemas; only the
+JSON-RPC framing and session transport are HTTP-specific.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet add package Respect.CommandLine.Mcp.AspNetCore</code></pre>
+<p>The package targets <code>net8.0</code> and <code>net10.0</code>, uses the <code>Microsoft.AspNetCore.App</code> framework reference,
+and adds no runtime NuGet packages.</p>
+<h2 id="setup">Setup</h2>
+<p>Register the application and map the endpoint:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+var application = StaticCommandLineApplication.Create(&quot;acme&quot;, &quot;1.0.0&quot;, &quot;Acme developer tools.&quot;)
+    .Command(
+        &quot;acme.echo&quot;,
+        command =&gt; command
+            .Summary(&quot;Echo a value.&quot;)
+            .ReadOnly()
+            .Argument(&quot;value&quot;, argument =&gt; argument.Required()),
+        context =&gt;
+        {
+            var value = context.Values.GetValue&lt;string&gt;(&quot;value&quot;);
+            context.Output.AddData(&quot;value&quot;, value);
+            return 0;
+        })
+    .Build();
+
+var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddRespectMcp(application, new McpHttpOptions
+{
+    Path = &quot;/mcp&quot;,
+});
+var app = builder.Build();
+app.MapRespectMcp();
+app.Run();</code></pre>
+<p><code>AddRespectMcp</code> accepts a mutable <code>CommandLineApplication</code>, a sealed
+<code>StaticCommandLineApplication</code>, or an existing <code>McpServer</code>. <code>MapRespectMcp()</code> resolves the
+registered endpoint; <code>MapRespectMcp(application, options)</code> or <code>MapRespectMcp(server, options)</code> maps
+one without service registration. The returned <code>IEndpointConventionBuilder</code> supports ordinary
+ASP.NET Core conventions, including <code>RequireAuthorization()</code> and authorization middleware.</p>
+<p>The endpoint handles:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Method</th><th>Behavior</th></tr></thead>
+<tbody>
+<tr><td><code>POST</code></td><td>Accepts a JSON-RPC request, notification, client response, or batch array. Requests return <code>application/json</code> or an SSE stream; notification-only and response-only posts return <code>202 Accepted</code> with no body.</td></tr>
+<tr><td><code>GET</code></td><td>Opens an SSE stream carrying <code>notifications/tools/list_changed</code> for a mutable catalog. Requires <code>Accept: text/event-stream</code>. Concurrency is bounded by <code>MaxEventStreams</code>; additional streams receive <code>503 Service Unavailable</code>.</td></tr>
+<tr><td><code>DELETE</code></td><td>Terminates the legacy session named by <code>Mcp-Session-Id</code> and returns <code>200 OK</code>. Missing header is <code>400</code>; unknown session is <code>404</code>.</td></tr>
+</tbody>
+</table></div>
+<p>Other methods return <code>405 Method Not Allowed</code> with <code>Allow: GET, POST, DELETE</code>.</p>
+<h2 id="http-protocol-behavior">HTTP protocol behavior</h2>
+<ul>
+<li><p><code>POST</code> requires <code>Content-Type: application/json</code> (otherwise <code>415</code>) and an <code>Accept</code> header that
+accepts both <code>application/json</code> and <code>text/event-stream</code> (otherwise <code>406</code>).</p></li>
+<li><p>Single JSON-RPC requests are answered with a JSON response unless the call needs an active stream.
+<code>tools/call</code> uses <code>text/event-stream</code> when the request has a progress token or when a legacy
+session negotiated elicitation and may need a server-to-client confirmation request. SSE events
+are JSON-RPC messages in <code>data:</code> lines (<code>event: message</code>); the stream closes after the final
+response event.</p></li>
+<li><p>JSON-RPC batches return one JSON array response in request order. Notifications and client
+responses inside a batch produce no array entry. A batch with only notifications or responses is
+<code>202 Accepted</code>. Stream mode is planned across the batch: a legacy <code>initialize</code> that declares
+elicitation followed by a destructive <code>tools/call</code> uses the SSE stream, and a batch containing
+<code>initialize</code> sets <code>Mcp-Session-Id</code> before any response body starts even if an earlier batch
+message emits progress.</p></li>
+<li><p>Malformed JSON or an empty body is <code>400</code>; an invalid UTF-8 body is <code>400</code>; a body over the limit is
+<code>413 Payload Too Large</code>. Structural JSON-RPC errors are returned as normal JSON-RPC error objects.
+Unexpected server exceptions return JSON-RPC <code>-32603</code> with the generic message <code>Internal error.</code>
+and no exception details.</p></li>
+<li><p><code>notifications/cancelled</code> cancels the matching in-flight request for a legacy session and
+suppresses its JSON-RPC response, including when cancellation arrives during a hanging handler or
+before any progress write. Other requests continue normally. Client disconnect cancels the
+request token and running handler without leaving the server faulted.</p></li>
+<li><p>Legacy session creation is bounded by <code>MaxSessions</code>; when full (after opportunistic expiry
+pruning) <code>initialize</code> receives <code>503 Service Unavailable</code>. Idle sessions are evicted after
+<code>SessionIdleTimeout</code>.</p></li>
+</ul>
+<h3 id="legacy-sessions">Legacy sessions</h3>
+<p>Legacy revisions (through <code>2025-11-25</code>) use the initialization handshake:</p>
+<ol>
+<li><p><code>POST</code> <code>initialize</code> without <code>Mcp-Session-Id</code>. A successful response includes a generated
+<code>Mcp-Session-Id</code> header.</p></li>
+<li><p>Send that header on every subsequent legacy <code>POST</code>, <code>GET</code>, and <code>DELETE</code>.</p></li>
+<li><p>A legacy request that needs a session but omits the header receives <code>400 Bad Request</code>; an
+unknown or terminated session receives <code>404 Not Found</code>.</p></li>
+</ol>
+<p>Sessions live in process memory until <code>DELETE</code>, idle eviction, or endpoint shutdown. A session
+tracks the negotiated legacy revision, whether the client declared elicitation, active request
+cancellations, and pending server-initiated requests. With
+<code>Confirmation = McpConfirmationPolicy.Destructive</code> and no host confirmation handler, an
+elicitation-capable legacy client receives <code>elicitation/create</code> on the call&#39;s SSE stream and POSTs
+the confirmation response back with the same request id and session header. A batch may combine
+<code>initialize</code> and later legacy requests; the batch shares the in-flight session state and response
+header.</p>
+<h3 id="modern-stateless-mode-2026-07-28">Modern stateless mode (2026-07-28)</h3>
+<p>Modern requests carry per-request metadata in <code>params._meta</code>:</p>
+<pre data-lang="json"><code class="language-json">{
+  &quot;io.modelcontextprotocol/protocolVersion&quot;: &quot;2026-07-28&quot;,
+  &quot;io.modelcontextprotocol/clientCapabilities&quot;: {}
+}</code></pre>
+<p>No <code>initialize</code> handshake or <code>Mcp-Session-Id</code> is required; <code>server/discover</code>, <code>tools/list</code>,
+<code>tools/call</code>, and resource methods are stateless per request and omit the session response header.
+Modern destructive confirmation returns the ordinary <code>resultType: &quot;input_required&quot;</code> envelope, so it
+does not need a server-to-client stream. A deployment with multiple replicas does not share session
+state, pending confirmations, or legacy <code>Mcp-Session-Id</code> values; use sticky routing for legacy
+sessions or modern stateless requests for multi-instance hosting.</p>
+<h2 id="configuration">Configuration</h2>
+<p><code>McpHttpOptions</code> is a record:</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Property</th><th>Default</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>Path</code></td><td><code>/mcp</code></td><td>Route pattern; must start with <code>/</code>.</td></tr>
+<tr><td><code>Mcp</code></td><td><code>new McpOptions()</code></td><td>Projection, security, confirmation, audit, and schema options used when the server is created from an application. Ignored when an existing <code>McpServer</code> is supplied.</td></tr>
+<tr><td><code>AllowedOrigins</code></td><td><code>null</code></td><td>Exact origins allowed in the <code>Origin</code> header, or <code>*</code>. <code>null</code> accepts only same-origin browser requests (<code>http</code>/<code>https</code> scheme, host, and port matching the request). Requests without an <code>Origin</code> header are allowed. A disallowed or malformed Origin is <code>403 Forbidden</code>.</td></tr>
+<tr><td><code>AllowedHosts</code></td><td><code>null</code></td><td>Host header allowlist for DNS-rebinding protection. When <code>null</code>, only loopback Host values (<code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, optionally bracketed/with port, case-insensitive) are accepted; configure an explicit allowlist for hosted deployments. Entries match the full <code>Host</code> value with optional port, the host name without port, <code>*.example.com</code>, or <code>*</code> (explicit opt-in to any Host). A disallowed Host is <code>403 Forbidden</code>.</td></tr>
+<tr><td><code>MaxRequestBodyBytes</code></td><td><code>null</code></td><td>Maximum POST body size; when <code>null</code>, <code>Mcp.MaxFrameBytes</code> (4 MiB by default) is used. Must be positive.</td></tr>
+<tr><td><code>MaxSessions</code></td><td><code>1024</code></td><td>Maximum retained legacy sessions. New <code>initialize</code> receives <code>503 Service Unavailable</code> at capacity. Must be positive.</td></tr>
+<tr><td><code>SessionIdleTimeout</code></td><td><code>30 minutes</code></td><td>Idle window before a legacy session is opportunistically evicted on lookup or creation. Sessions with in-flight requests or open GET streams are not idle. Must be positive.</td></tr>
+<tr><td><code>MaxEventStreams</code></td><td><code>64</code></td><td>Maximum concurrent GET SSE streams. Additional GET streams receive <code>503 Service Unavailable</code> until a stream closes. Must be positive.</td></tr>
+<tr><td><code>AuthorizeAsync</code></td><td><code>null</code></td><td>Optional request authorization hook; see below.</td></tr>
+</tbody>
+</table></div>
+<p>The endpoint validates Host first, then Origin, then calls <code>AuthorizeAsync</code> before protocol
+processing. The authorization hook is invoked for every <code>POST</code>, <code>GET</code>, and <code>DELETE</code>:</p>
+<pre data-lang="csharp"><code class="language-csharp">var options = new McpHttpOptions
+{
+    AuthorizeAsync = async (context, cancellationToken) =&gt;
+    {
+        if (context.Request.Headers[&quot;X-Api-Key&quot;] == &quot;secret&quot;)
+        {
+            return McpHttpAuthorizationResult.Allow;
+        }
+
+        return McpHttpAuthorizationResult.Deny(401, &quot;API key required.&quot;);
+    },
+};</code></pre>
+<p><code>Deny</code> defaults to <code>401 Unauthorized</code>; pass a status code such as <code>403</code> for a forbidden decision.
+ASP.NET Core authentication/authorization (<code>RequireAuthorization()</code>, policies, middleware) remains
+available on the mapped endpoint and is often the right place for bearer tokens; the hook is for
+endpoint-local API-key or custom checks.</p>
+<h3 id="security-confirmation-progress-and-audit">Security, confirmation, progress, and audit</h3>
+<p>The HTTP endpoint delegates request handling to the same dispatcher as stdio <code>McpServer</code>, so the
+following work identically:</p>
+<ul>
+<li><p><code>McpOptions.ToolFilter</code>, <code>IncludeHidden</code>, <code>ExposeResources</code>, <code>IncludeBuiltInCommands</code>.</p></li>
+<li><p><code>McpSecurityOptions</code> <code>AllowedTools</code>, <code>DeniedTools</code>, <code>ReadOnlyMode</code>, <code>Confirmation</code>,
+<code>ConfirmationTimeout</code>, <code>ConfirmationHandler</code>, and <code>AuditSink</code>.</p></li>
+<li><p>Legacy <code>--read-only</code>, <code>--allow</code>, <code>--deny</code>, <code>--confirm</code>, and <code>--audit</code> flags only affect the <code>mcp</code>
+command group itself; configure HTTP policy through <code>McpSecurityOptions</code> in host code.</p></li>
+<li><p>Modern <code>InputRequiredResult</code> confirmation retries and legacy SSE elicitation.</p></li>
+<li><p><code>params._meta.progressToken</code> progress notifications on the POST SSE stream.</p></li>
+<li><p><code>structuredContent</code>, text content blocks, diagnostics, remedies, and <code>outputSchema</code>.</p></li>
+</ul>
+<p>Audit events from HTTP calls include tool name, command id, redacted arguments, outcome, and
+duration exactly as described in <a href="mcp.html">MCP server</a>.</p>
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li><p>Sessions are process-local and bounded in memory by <code>MaxSessions</code> with opportunistic
+<code>SessionIdleTimeout</code> eviction; there is no distributed session store.</p></li>
+<li><p><code>GET</code> streams deliver catalog change notifications only and are capped by <code>MaxEventStreams</code>.
+Resource subscriptions, tasks, prompts, completion, and logging are not advertised; their methods
+return JSON-RPC method-not-found.</p></li>
+<li><p>Server-to-client legacy confirmation requests are sent on the <code>tools/call</code> POST SSE stream, not
+over a standalone <code>GET</code> stream.</p></li>
+<li><p>The endpoint does not configure CORS. Add ASP.NET Core CORS middleware if browser clients call it
+from another origin, and configure <code>AllowedOrigins</code> accordingly.</p></li>
+<li><p>TLS termination, reverse-proxy path prefixes, and rate limiting are host/runtime concerns. Size
+limits apply to the request body read by the endpoint; configure Kestrel&#39;s limits as well.</p></li>
+<li><p>Only one <code>McpHttpEndpoint</code> registration is resolved by parameterless <code>MapRespectMcp()</code>. Pass the
+server or application explicitly if you need multiple endpoints in one process.</p></li>
+</ul>
+<h2 id="smoke-commands">Smoke commands</h2>
+<p>Build and test the package directly from the repository:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet build src/Respect.CommandLine.Mcp.AspNetCore/Respect.CommandLine.Mcp.AspNetCore.csproj -f net10.0
+dotnet build tests/Respect.CommandLine.Mcp.AspNetCore.Tests/Respect.CommandLine.Mcp.AspNetCore.Tests.csproj -f net10.0
+dotnet build tests/Respect.CommandLine.Mcp.Tests/Respect.CommandLine.Mcp.Tests.csproj -f net10.0
+./tests/Respect.CommandLine.Mcp.AspNetCore.Tests/bin/Debug/net10.0/Respect.CommandLine.Mcp.AspNetCore.Tests
+./tests/Respect.CommandLine.Mcp.Tests/bin/Debug/net10.0/Respect.CommandLine.Mcp.Tests</code></pre>
+<p>With a host such as the setup snippet listening on <code>http://127.0.0.1:5080</code>, smoke the endpoint
+with curl:</p>
+<pre data-lang="sh"><code class="language-sh"># Modern stateless request (no session handshake).
+curl -sS -X POST http://127.0.0.1:5080/mcp \
+  -H &#39;Content-Type: application/json&#39; \
+  -H &#39;Accept: application/json, text/event-stream&#39; \
+  -d &#39;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;server/discover&quot;,&quot;params&quot;:{&quot;_meta&quot;:{&quot;io.modelcontextprotocol/protocolVersion&quot;:&quot;2026-07-28&quot;,&quot;io.modelcontextprotocol/clientCapabilities&quot;:{}}}}&#39;
+
+# Legacy initialize; copy the Mcp-Session-Id response header for later requests.
+curl -sS -D - -o /dev/null -X POST http://127.0.0.1:5080/mcp \
+  -H &#39;Content-Type: application/json&#39; \
+  -H &#39;Accept: application/json, text/event-stream&#39; \
+  -d &#39;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:1,&quot;method&quot;:&quot;initialize&quot;,&quot;params&quot;:{&quot;protocolVersion&quot;:&quot;2025-06-18&quot;,&quot;capabilities&quot;:{},&quot;clientInfo&quot;:{&quot;name&quot;:&quot;curl&quot;,&quot;version&quot;:&quot;1.0&quot;}}}&#39;
+
+# Legacy tools/list with the returned session id.
+curl -sS -X POST http://127.0.0.1:5080/mcp \
+  -H &#39;Content-Type: application/json&#39; \
+  -H &#39;Accept: application/json, text/event-stream&#39; \
+  -H &#39;Mcp-Session-Id: &lt;session-id&gt;&#39; \
+  -d &#39;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:2,&quot;method&quot;:&quot;tools/list&quot;}&#39;
+
+# DNS-rebinding / origin rejection should return 403.
+curl -sS -o /dev/null -w &#39;%{http_code}\n&#39; -X POST http://127.0.0.1:5080/mcp \
+  -H &#39;Content-Type: application/json&#39; \
+  -H &#39;Accept: application/json, text/event-stream&#39; \
+  -H &#39;Origin: https://evil.example&#39; \
+  -d &#39;{&quot;jsonrpc&quot;:&quot;2.0&quot;,&quot;id&quot;:3,&quot;method&quot;:&quot;tools/list&quot;,&quot;params&quot;:{&quot;_meta&quot;:{&quot;io.modelcontextprotocol/protocolVersion&quot;:&quot;2026-07-28&quot;,&quot;io.modelcontextprotocol/clientCapabilities&quot;:{}}}}&#39;</code></pre>
+<p>For authenticated hosts add <code>-H &#39;X-Api-Key: secret&#39;</code> or the bearer token expected by your
+middleware. For legacy destructive confirmation, stream the call with <code>curl -N</code> and POST the
+<code>elicitation/create</code> response JSON-RPC message back with the session header.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="mcp.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">MCP server</span></a>
+<a class="page-nav-link page-nav-next" href="mcp-conformance.html"><span class="page-nav-label">Next</span><span class="page-nav-title">MCP conformance</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

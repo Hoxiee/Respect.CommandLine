@@ -7,7 +7,7 @@ namespace Respect.CommandLine;
 /// </summary>
 internal sealed class McpProgressReporter : IProgressReporter
 {
-    private readonly McpFrameWriter _writer;
+    private readonly IMcpOutbound _outbound;
     private readonly JsonNode _progressToken;
     private readonly CancellationToken _cancellationToken;
     private readonly object _gate = new();
@@ -15,11 +15,11 @@ internal sealed class McpProgressReporter : IProgressReporter
     private bool _completed;
 
     internal McpProgressReporter(
-        McpFrameWriter writer,
+        IMcpOutbound outbound,
         JsonNode progressToken,
         CancellationToken cancellationToken)
     {
-        _writer = writer;
+        _outbound = outbound;
         _progressToken = progressToken.DeepClone();
         _cancellationToken = cancellationToken;
     }
@@ -102,7 +102,7 @@ internal sealed class McpProgressReporter : IProgressReporter
             // Keep the chain alive even if an earlier notification task failed.
         }
 
-        await _writer.TryWriteAsync(notification, _cancellationToken).ConfigureAwait(false);
+        await _outbound.WriteAsync(notification, _cancellationToken).ConfigureAwait(false);
     }
 
     internal static bool TryGetProgressToken(JsonObject? parameters, out JsonNode? token)

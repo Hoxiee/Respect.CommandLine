@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFrameworks></TargetFrameworks>
+    <RootNamespace>Respect.CommandLine.Analyzers</RootNamespace>
+    <AssemblyName>Respect.CommandLine.Analyzers</AssemblyName>
+    <PackageId>Respect.CommandLine.Analyzers</PackageId>
+    <Description>Roslyn diagnostics and code fixes that guide migration from System.CommandLine to Respect.CommandLine.</Description>
+    <PackageTags>roslyn;analyzer;codefix;command-line;migration;system-commandline</PackageTags>
+
+    <!--
+      This is a Roslyn analyzer asset, not a runtime library. It targets netstandard2.0
+      so it loads in every Roslyn host, and the package carries its DLLs under
+      analyzers/dotnet/cs instead of lib/.
+    -->
+    <IsPackable>true</IsPackable>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnablePublicApiAnalyzers>false</EnablePublicApiAnalyzers>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);RS0016;RS0017</NoWarn>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Remove="CodeFixes/**/*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <ProjectReference Include="CodeFixes/Respect.CommandLine.Analyzers.CodeFixes.csproj"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <!-- The analyzer assembly itself. -->
+  <ItemGroup>
+    <None Include="$(OutputPath)$(AssemblyName).dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
+
+  <!-- Build the code-fix assembly and pack it alongside the analyzer assembly. -->
+  <Target Name="PackCodeFixAssembly" BeforeTargets="_IntermediatePack">
+    <MSBuild Projects="CodeFixes/Respect.CommandLine.Analyzers.CodeFixes.csproj"
+             Targets="Build"
+             Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_CodeFixAssembly" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_CodeFixAssembly)"
+            Pack="true"
+            PackagePath="analyzers/dotnet/cs"
+            Visible="false" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <None Include="../../docs/analyzers.md" Pack="true" PackagePath="/" Visible="false" />
+  </ItemGroup>
+
+</Project>

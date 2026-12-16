@@ -429,8 +429,9 @@ public sealed partial class GreetArgs
 
 The generator emits a schema for the public properties using camelCase names, honoring
 `[JsonPropertyName]` and `[JsonIgnore]`. The schema is stored as `CommandDescriptor.OutputSchema`
-and surfaced in MCP as the tool's `outputSchema.properties.data`; it does not change input parsing.
-The descriptor schema is documented in [Command descriptor schema](schema/README.md).
+and surfaced in MCP as a conditional `outputSchema` constraint on `data` when `status` is
+`Success`; error results may carry null or partial data. It does not change input parsing. The
+descriptor schema is documented in [Command descriptor schema](schema/README.md).
 
 ### Report progress
 

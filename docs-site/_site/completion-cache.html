@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Cached shell completion · Respect.CommandLine</title>
+<meta name="description" content="This is an opt-in, local optimization for applications whose catalog is a pure function of their build and a set of declared inputs. The host still owns disc...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html" aria-current="page">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#inputs-are-the-freshness-proof">Inputs are the freshness proof</a></li>
+<li><a class="toc-depth-2" href="#sample">Sample</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="cached-shell-completion">Cached shell completion</h1>
+<p>This is an opt-in, local optimization for applications whose catalog is a pure function of their
+build and a set of declared inputs. The host still owns discovery, trust, dynamic providers and
+execution. A frontend answers static completion without starting any of that.</p>
+<ul>
+<li><p>After admitting modules and calling <code>AddCompletion()</code>, write a snapshot:
+<code>await CompletionSnapshot.TryWriteAsync(app, path, inputs)</code>. Use an absolute path in an existing
+private directory. <code>inputs</code> lists the files, directories and environment variables that can
+change the catalog; the host executable, its entry assembly and <code>POSIXLY_CORRECT</code> (when
+honoured) are recorded automatically.</p></li>
+<li><p>A small executable receives <code>--snapshot PATH --app NAME -- LINE</code> when <code>--cache</code> is configured,
+and <code>--app NAME -- LINE</code> otherwise. It calls
+<code>CompletionSnapshot.TryComplete(path, NAME, line, out reply)</code>; on a hit it writes <code>reply</code> and
+returns zero, otherwise it returns nonzero. <code>LINE</code> includes the program name.</p></li>
+<li><p>Install a script that tries it first:
+<code>app completion bash --frontend app-complete --cache PATH --install</code> (or <code>zsh</code>, <code>fish</code>, <code>powershell</code>). Omit
+<code>--install</code> to print the script. <code>--cache</code> bakes the path into the script, so a new shell does
+not need an environment variable.</p></li>
+</ul>
+<p>The snapshot records the host inputs and the resolved routes, aliases, qualified names,
+declaration order, parser options and candidate limit. It does not store handler bindings or
+provider results. The header binds the body with a SHA-256 digest and is checked before the body
+is parsed; declared inputs are checked before the read and again after it. Paths are normalized to
+an absolute path, and a symlinked snapshot file is rejected rather than followed. Any request for a
+provider, a missing or changed input, an app mismatch, a corrupt or spliced file, or a frontend
+without a valid trailer falls back through <code>app completion complete</code>.</p>
+<p>The frontend must be published ahead-of-time as a self-contained executable; a framework-dependent
+frontend starts slowly enough to erase the win. A miss costs the frontend start plus the host
+start, so install it only when static lines are the common case. Measure hit, miss and
+provider-backed lines against the real host.</p>
+<h2 id="inputs-are-the-freshness-proof">Inputs are the freshness proof</h2>
+<p>The inputs are checked before the catalog body is read. Declare everything that can add, remove,
+rename or change a command:</p>
+<ul>
+<li><p>module files and directories (a directory covers its <strong>direct entries</strong>; list nested files that
+matter);</p></li>
+<li><p>profile, configuration and trust files;</p></li>
+<li><p>environment variables such as the selected profile.</p></li>
+</ul>
+<pre data-lang="csharp"><code class="language-csharp">var inputs = new CompletionSnapshotInputs
+{
+    Files = [configFile, trustStore],
+    Directories = [new(modulesDirectory)],
+    EnvironmentVariables = [&quot;APP_PROFILE&quot;],
+};
+
+await CompletionSnapshot.TryWriteAsync(application, path, inputs);</code></pre>
+<p>The check is size and last-write time, not a content hash: enough to invalidate a normal install or
+edit, not a security boundary. Coarse-timestamp filesystems (FAT/exFAT, some network mounts) and
+external tools that hold the file open can defeat replacement; the reader then sees a miss, not a
+wrong answer. Declared input paths must be absolute or relative to the host&#39;s working directory;
+<code>~</code> is rejected rather than expanded. Do not list secrets as environment inputs; only a hash is stored.
+A host that injects a custom environment reader or builds parser options from a file must list the
+variables and files it consults; only the process environment is checked automatically. A custom
+reader that can disagree with the process environment for <code>POSIXLY_CORRECT</code> is not observable by
+the frontend: do not use a snapshot when POSIX mode depends on it, or make the reader part of a
+declared input whose file changes.</p>
+<p>A snapshot represents one catalog. If the catalog depends on a command-line profile, a lazy module
+set or state the host cannot declare as an input, do not install the frontend, or write one
+snapshot per context. An installed script bakes exactly one <code>--cache</code> path, so a per-context setup
+has two supported shapes: install a separate script per profile with its own <code>--cache</code> path, or
+omit <code>--cache</code> from the script and have the frontend choose the snapshot from the same environment
+that selects the profile (<code>frontend --app NAME -- LINE</code>). The sample frontend does the latter for
+<code>RESPECT_SAMPLE_COMPLETION_CACHE</code>.</p>
+<p>There is no built-in <code>completion refresh</code> command and the library does not remember the path a
+script was installed with: the host owns the hook that calls <code>CompletionSnapshot.Invalidate(path)</code>
+and then <code>TryWriteAsync</code> after a module install, update, removal, or a trust-mode change. The
+writer&#39;s <code>bool</code> result is intentionally small; a host that needs to explain a failure should
+classify the same state it passed as inputs, because the library does not return a reason. <code>TryWriteAsync</code> invalidates on semantic failures — catalog errors,
+a missing completion command, an oversized or unreadable projection — so an old file cannot
+outlive the state it described.</p>
+<p>A snapshot is capped at 4 MiB including the header, the header at 256 KiB, and the input list at
+4096 entries. The body parser also caps a snapshot at 10,000 command nodes and 32 levels of
+nesting, matching the live catalog limits. Exceeding a cap is a miss, never a wrong answer.
+Declared input paths must be local absolute paths: UNC/device paths (<code>\\...</code>, <code>//...</code>) are rejected
+when writing and ignored when reading, and environment input names are restricted to identifier
+characters. Invalidation deletes the snapshot; if deletion is denied it returns false rather than
+following a potentially swapped path to truncate something else. Snapshot reads, writes, atomic
+replacement and invalidation are confined to anchored directory handles on Linux, macOS and
+Windows; unsupported platforms fail closed (reads miss, writes and deletes return false) instead of
+falling back to path-based checks. A snapshot is local disposable data: the digest detects
+corruption and splicing, not an attacker who can rewrite both header and body, so keep the cache
+directory private.</p>
+<p>The host binary is recorded as the resolved executable path. A versioned install reached through a
+symlink can be retargeted without changing that path or the entry assembly; rewrite or invalidate
+the snapshot on upgrade, or pass a host-specific input that changes with the version. The snapshot
+is a local disposable format with no compatibility promise. It is never consulted for
+command execution. A hit scans the whole JSON body; the lazy reader materializes only the
+descriptors on the typed route, but time still grows with the file rather than with the line. Very
+large catalogs belong on the live path or in a smaller catalog.</p>
+<h2 id="sample">Sample</h2>
+<p><code>Sample.Aot</code> and <code>Sample.CompletionFrontend</code> are a runnable pair for a fixed catalog. Publish both
+locally and put both on <code>PATH</code> (<code>Sample.Aot</code> as <code>aot</code>, the frontend as <code>aot-complete</code>):</p>
+<pre data-lang="sh"><code class="language-sh">dotnet publish samples/Sample.Aot -c Release -r linux-x64 -p:PublishAot=true
+dotnet publish samples/Sample.CompletionFrontend -c Release -r linux-x64 -p:PublishAot=true
+export RESPECT_SAMPLE_COMPLETION_CACHE=&quot;$HOME/.cache/respect-example/completion.json&quot;
+mkdir -m 700 -p &quot;$(dirname &quot;$RESPECT_SAMPLE_COMPLETION_CACHE&quot;)&quot;
+aot --write-completion-snapshot
+aot-complete --app aot -- &#39;aot &#39;
+aot completion bash --frontend aot-complete --cache &quot;$RESPECT_SAMPLE_COMPLETION_CACHE&quot; --install</code></pre>
+<p>The sample catalog is fixed, so the written inputs are the sample binary and <code>POSIXLY_CORRECT</code>.
+Git Bash and other MSYS shells need a native path for the writer, the frontend and <code>--cache</code>;
+convert it with <code>cygpath -wa</code>.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="completion.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Shell completion</span></a>
+<a class="page-nav-link page-nav-next" href="completion-internals.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Completion internals</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>
