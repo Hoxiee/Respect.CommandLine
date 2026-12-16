@@ -3,8 +3,9 @@
 These are runnable first-party examples from this repository. They are real projects built and
 tested in CI, not mock-ups, and they show what Respect.CommandLine does today.
 
-There are **no third-party production users listed yet**. We will not invent logos, quotes, or
-adopters; first-party samples stay labeled as first-party examples.
+First-party samples stay labeled as first-party examples. Third-party production users are added
+when they meet the [criteria below](#criteria-for-listing-real-users); no unverified logos, quotes,
+or adopters are listed.
 
 ## Runnable examples
 

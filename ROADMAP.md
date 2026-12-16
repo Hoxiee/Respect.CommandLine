@@ -36,22 +36,18 @@ limits are in [README.md](README.md).
   process startup at 27.6 ms and in-process invocation at 0.003 ms / 744 B; see
   [Benchmarks](docs/benchmarks.md). Next candidates are generated fast help/MCP paths and
   generator diagnostics for application-level conflicts.
-- **1.1.0 release (prepared; signed publish pending).** The release changes include the HTTP MCP
-  transport, migration tooling and analyzers, conformance harnesses, benchmarks, release
-  automation, docs deployment, performance work, and docs site. The repository version and shipped
-  public API baselines are updated for `1.1.0`, the changelog is finalized, and the release
-  dry-run verifies format, tests, packages, SBOM, provenance attestations, and clean-cache package
-  installs. Publishing to NuGet still requires the repository signing secrets
-  (`NUGET_SIGNING_CERT_BASE64`, `NUGET_SIGNING_CERT_PASSWORD`) and the NuGet Trusted Publishing
-  policy; until maintainers complete that step, the latest published stable version remains
-  `1.0.0`.
+- **1.1.0 release line.** The release changes include the HTTP MCP transport, migration tooling
+  and analyzers, conformance harnesses, benchmarks, release automation, docs deployment,
+  performance work, and docs site. The repository version and shipped public API baselines are
+  updated for `1.1.0`, the changelog is finalized, and release checks verify format, tests,
+  packages, SBOM, provenance attestations, and clean-cache package installs. The latest published
+  stable version on NuGet remains `1.0.0` until `1.1.0` is published.
 - **GitHub Pages docs deployment.** `scripts/build-docs-site.mjs` builds the Markdown guides into a
   static site, `.github/workflows/docs.yml` builds and deploys it on pushes to `master`, and the
   repository's GitHub Pages source is set to GitHub Actions at
   <https://hoxiee.github.io/Respect.CommandLine/>.
-- **External adoption (pending).** There are no verified third-party production users listed yet.
-  We are looking for early adopters and will add entries to [Showcase](docs/showcase.md) only when
-  they meet the stated criteria.
+- **External adoption.** We are looking for early adopters; production users are added to
+  [Showcase](docs/showcase.md) once they meet the stated criteria.
 
 ## Next
 

@@ -65,7 +65,7 @@ flowchart LR
   `StaticCommandLineApplication`, whose command tree is sealed at build time and has no mutation
   API. A host that needs modules or plugins opts in to `CommandLineApplication`, providers,
   immutable snapshots, and deterministic conflict policies.
-- **AI-agent native.** The optional MCP package projects the same catalog as a Model Context
+- **MCP native.** The optional MCP package projects the same catalog as a Model Context
   Protocol server over stdio, with an ASP.NET Core Streamable HTTP transport in
   `Respect.CommandLine.Mcp.AspNetCore` — tools with generated JSON Schemas and annotations,
   resources with the command model, and the same structured result envelope and diagnostics that
@@ -187,7 +187,7 @@ $ acme build src/App.csproj -j 4 --json | jq '.data'
 
 The same declaration also drives shell completion once you reference the optional completion
 package: add `.AddCompletion()` to the builder chain before `.Build()`. To expose the same commands
-to AI agents, reference `Respect.CommandLine.Mcp` and add `.AddMcp()` before `.Build()`; run
+over MCP, reference `Respect.CommandLine.Mcp` and add `.AddMcp()` before `.Build()`; run
 `acme mcp serve` over stdio or `acme mcp describe` to inspect the generated tool and resource
 manifest. See [MCP server](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/mcp.md).
 
@@ -229,7 +229,7 @@ for subcommands, environment and configuration fallbacks, custom validations, an
 | Migration | Optional `respect-migrate` dotnet tool scans C# sources for System.CommandLine constructs and reports file/line mappings in text, JSON, or Markdown, with CI `--fail-on` thresholds; `Respect.CommandLine.Analyzers` adds in-IDE diagnostics and safe code fixes. |
 | Completion | bash, zsh, fish, and PowerShell scripts generated from the catalog, custom value providers, and an optional cached frontend. |
 | Extensibility | Runtime registration and removal, immutable catalog snapshots, conflict policies, an optional plugin contract, an optional out-of-process transport, and an in-process testing host with assertions. |
-| AI agents | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input and per-command output schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, progress notifications, dynamic `tools/list_changed`, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, redacted JSON Lines audit logging, and `mcp serve` security flags. `Respect.CommandLine.Mcp.AspNetCore` exposes the same server over Streamable HTTP with origin/Host checks, authorization hooks, SSE, and legacy sessions. |
+| MCP | `Respect.CommandLine.Mcp` serves every visible leaf command as an MCP tool over stdio, with generated input and per-command output schemas, annotations from `ReadOnly`/`Effects`, structured result envelopes, diagnostics, progress notifications, dynamic `tools/list_changed`, `respect://` resources, allowlist/denylist/read-only policy, destructive confirmation via host or MCP elicitation, redacted JSON Lines audit logging, and `mcp serve` security flags. `Respect.CommandLine.Mcp.AspNetCore` exposes the same server over Streamable HTTP with origin/Host checks, authorization hooks, SSE, and legacy sessions. |
 | Deployment | .NET 8 and .NET 10, BCL-only dependencies, trim-safe and Native AOT compatible, shipped with README and source-linked symbol packages. |
 
 By default an application injects `--help`, `--version`, `--json`, and `--no-color`. A host that
@@ -261,7 +261,7 @@ analyzer package (no runtime dependency or symbol package), `Respect.CommandLine
 `Respect.CommandLine.Completion` when you want shell completion, `Respect.CommandLine.Process`
 when commands run in a worker process, `Respect.CommandLine.Typed` for typed declarations whose
 descriptor/binder are generated at build time, `Respect.CommandLine.Mcp` to expose the same
-command catalog to AI agents, or `Respect.CommandLine.Testing` for in-process command tests. There
+command catalog over MCP, or `Respect.CommandLine.Testing` for in-process command tests. There
 is no plugin loader or assembly discovery involved.
 
 ## Runtime-extensible hosts
@@ -344,7 +344,7 @@ The guides are also published as a static site at <https://hoxiee.github.io/Resp
 | Guide | What it covers |
 |---|---|
 | [Showcase](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/showcase.md) | Runnable first-party examples, what each demonstrates, and how real users can be listed. |
-| [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) | Current release preparation, adoption status, and planned directions. |
+| [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) | Current work, adoption, and planned directions. |
 | [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, enable completion, and declare typed commands. |
 | [System.CommandLine compatibility](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/system-command-line-compatibility.md) | Concept mapping, covered features, safety differences, and deliberate CLI-syntax deviations for teams migrating from System.CommandLine. |
 | [Migration tool](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/migration-tool.md) | `respect-migrate scan`: install, options, rule map, report shape, and limitations. |
@@ -371,14 +371,13 @@ The guides are also published as a static site at <https://hoxiee.github.io/Resp
 
 ## Project status
 
-`1.0.0` is the latest published stable release. This tree is prepared for `1.1.0` — version,
-shipped public API baselines, changelog, package gates, and dry-run release automation are in
-place; publishing requires the signing secrets and NuGet Trusted Publishing policy described in
-[Releasing](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/releasing.md). The
-engine is covered by unit, conformance, completion, integration, .NET 8, and Native AOT build
-tests. The public API, plugin ABI, JSON envelope and diagnostic codes follow the versioning
-policy: compatible additions require a minor release, breaking changes a major release, and every
-change is recorded in the changelog.
+The latest published stable release on NuGet is `1.0.0`. See
+[CHANGELOG.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md) for release
+notes and [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) for
+current work and planned directions. The engine is covered by unit, conformance, completion,
+integration, .NET 8, and Native AOT build tests. The public API, plugin ABI, JSON envelope and
+diagnostic codes follow the versioning policy: compatible additions require a minor release,
+breaking changes a major release, and every change is recorded in the changelog.
 
 Current limits:
 
