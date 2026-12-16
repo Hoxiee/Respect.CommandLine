@@ -33,16 +33,35 @@ internal sealed class McpHttpSseOutbound : IMcpOutbound, IDisposable
 
     public void Dispose() => _gate.Dispose();
 
-    public async ValueTask<bool> WriteAsync(JsonNode message, CancellationToken cancellationToken)
+    public ValueTask<bool> WriteAsync(JsonNode message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+        return WriteFramedAsync(message, default, null, cancellationToken);
+    }
 
+    internal ValueTask<bool> WriteResponseAsync(
+        McpResponseMessage response,
+        CancellationToken cancellationToken)
+        => WriteFramedAsync(null, response, null, cancellationToken);
+
+    internal ValueTask<bool> WriteResponsesAsync(
+        IReadOnlyList<McpResponseMessage> responses,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(responses);
+        return WriteFramedAsync(null, default, responses, cancellationToken);
+    }
+
+    private async ValueTask<bool> WriteFramedAsync(
+        JsonNode? message,
+        McpResponseMessage response,
+        IReadOnlyList<McpResponseMessage>? responses,
+        CancellationToken cancellationToken)
+    {
         if (Faulted)
         {
             return false;
         }
-
-        var bytes = McpSse.Event(message);
 
         try
         {
@@ -64,7 +83,34 @@ internal sealed class McpHttpSseOutbound : IMcpOutbound, IDisposable
                 return false;
             }
 
-            await _stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            if (responses is not null)
+            {
+                await McpResponseWire.WriteBatchAsync(
+                    _stream,
+                    responses,
+                    McpResponseWire.SsePrefix,
+                    McpResponseWire.SseSuffix,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else if (message is not null)
+            {
+                await McpResponseWire.WriteNodeAsync(
+                    _stream,
+                    message,
+                    McpResponseWire.SsePrefix,
+                    McpResponseWire.SseSuffix,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await McpResponseWire.WriteAsync(
+                    _stream,
+                    response,
+                    McpResponseWire.SsePrefix,
+                    McpResponseWire.SseSuffix,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }

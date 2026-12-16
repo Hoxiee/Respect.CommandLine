@@ -312,7 +312,7 @@ public sealed class ModelEqualityTests
         var pairs = new[] { KeyValuePair.Create("a", "1"), KeyValuePair.Create("b", "2") };
 
         var left = command with { Metadata = ImmutableDictionary.CreateRange(pairs) };
-        var right = command with { Metadata = ImmutableDictionary.CreateRange(pairs.Reverse()) };
+        var right = command with { Metadata = ImmutableDictionary.CreateRange<string, string>(pairs.AsEnumerable().Reverse()) };
 
         Assert.Equal(left, right);
         Assert.Equal(left.GetHashCode(), right.GetHashCode());

@@ -46,3 +46,11 @@ jobs:
         env:
           MCP_CONFORMANCE_SKIP_BUILD: '1'
         run: bash scripts/mcp-conformance/run.sh
+
+      - name: Build Sample.McpHttp
+        run: dotnet build samples/Sample.McpHttp/Sample.McpHttp.csproj --configuration Debug --nologo
+
+      - name: Run Streamable HTTP MCP conformance harness
+        env:
+          MCP_CONFORMANCE_SKIP_BUILD: '1'
+        run: bash scripts/mcp-conformance/run-http.sh --strict

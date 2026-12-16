@@ -8,9 +8,9 @@ namespace Respect.CommandLine;
 /// </summary>
 /// <remarks>
 /// Input nodes come from <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/>, which backs values with
-/// <see cref="JsonElement"/>. Reading through a cloned element keeps number token extraction
-/// exact — <c>1</c> stays <c>1</c>, not a locale-formatted string — and avoids making assumptions
-/// about which <see cref="JsonValue"/> implementation the parser chose.
+/// <see cref="JsonElement"/>. Reading the existing element keeps number token extraction exact —
+/// <c>1</c> stays <c>1</c>, not a locale-formatted string — and avoids re-serializing parsed input
+/// on every lookup. Other value implementations and containers fall back to a parsed clone.
 /// </remarks>
 internal static class McpJson
 {
@@ -21,6 +21,12 @@ internal static class McpJson
         if (node is null)
         {
             return false;
+        }
+
+        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var existing))
+        {
+            element = existing;
+            return true;
         }
 
         try
@@ -107,4 +113,17 @@ internal static class McpJson
         ["type"] = "text",
         ["text"] = text,
     };
+
+    internal static byte[] SerializeUtf8(JsonNode node)
+    {
+        using var buffer = new McpPooledBufferWriter(1024);
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            node.WriteTo(writer);
+            writer.Flush();
+        }
+
+        return buffer.ToArray();
+    }
 }

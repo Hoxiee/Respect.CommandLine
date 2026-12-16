@@ -783,3 +783,13 @@ static Respect.CommandLine.NextCommand.operator ==(Respect.CommandLine.NextComma
 static Respect.CommandLine.WrapOptions.Default.get -> Respect.CommandLine.WrapOptions!
 static Respect.CommandLine.WrapOptions.operator !=(Respect.CommandLine.WrapOptions? left, Respect.CommandLine.WrapOptions? right) -> bool
 static Respect.CommandLine.WrapOptions.operator ==(Respect.CommandLine.WrapOptions? left, Respect.CommandLine.WrapOptions? right) -> bool
+Respect.CommandLine.CommandDescriptor.OutputSchema.get -> string?
+Respect.CommandLine.CommandDescriptor.OutputSchema.init -> void
+Respect.CommandLine.CommandBuilder.OutputSchema(string! schemaJson) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.CommandBuilder.OutputSchema<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T>! typeInfo) -> Respect.CommandLine.CommandBuilder!
+Respect.CommandLine.JsonSchemaBuilder
+static Respect.CommandLine.JsonSchemaBuilder.FromTypeInfo(System.Text.Json.Serialization.Metadata.JsonTypeInfo! typeInfo) -> System.Text.Json.Nodes.JsonObject!
+Respect.CommandLine.IProgressReporter
+Respect.CommandLine.IProgressReporter.Report(double progress, double? total = null, string? message = null) -> void
+Respect.CommandLine.CommandContext.Progress.get -> Respect.CommandLine.IProgressReporter?
+Respect.CommandLine.CommandContext.Progress.init -> void

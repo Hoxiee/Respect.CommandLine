@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>MCP conformance verification · Respect.CommandLine</title>
-<meta name="description" content="Respect.CommandLine.Mcp is verified from the outside by a versioned harness in scripts/mcp-conformance/ that drives samples/Sample.Typed over the real stdio...">
+<meta name="description" content="Respect.CommandLine.Mcp is verified from the outside by versioned harnesses in scripts/mcp-conformance/ that drive samples/Sample.Typed over the real stdio t...">
 <link rel="stylesheet" href="assets/site.css">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>
@@ -42,6 +42,7 @@
 <li><a href="index.html">Overview</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
 </ul>
 </div>
 <div class="nav-group">
@@ -83,6 +84,7 @@
 <li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
 <li><a href="versioning.html">Versioning</a></li>
 <li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
 </ul>
 </div>
     </nav>
@@ -91,6 +93,7 @@
 <ul class="toc-links">
 <li><a class="toc-depth-2" href="#run-it">Run it</a></li>
 <li><a class="toc-depth-2" href="#automated-coverage">Automated coverage</a></li>
+<li><a class="toc-depth-2" href="#streamable-http-conformance">Streamable HTTP conformance</a></li>
 <li><a class="toc-depth-2" href="#output-schema-validation">Output schema validation</a></li>
 <li><a class="toc-depth-2" href="#ci-workflow">CI workflow</a></li>
 <li><a class="toc-depth-2" href="#manual-client-matrix">Manual client matrix</a></li>
@@ -100,9 +103,10 @@
   <main id="main" class="content">
     <article class="prose">
 <h1 id="mcp-conformance-verification">MCP conformance verification</h1>
-<p><code>Respect.CommandLine.Mcp</code> is verified from the outside by a versioned harness in
-<code>scripts/mcp-conformance/</code> that drives <code>samples/Sample.Typed</code> over the real stdio transport. It uses
-the official TypeScript SDK (<code>@modelcontextprotocol/sdk</code>, pinned to <code>1.32.2</code> in
+<p><code>Respect.CommandLine.Mcp</code> is verified from the outside by versioned harnesses in
+<code>scripts/mcp-conformance/</code> that drive <code>samples/Sample.Typed</code> over the real stdio transport and
+<code>Respect.CommandLine.Mcp.AspNetCore</code> through <code>samples/Sample.McpHttp</code> over real loopback Streamable
+HTTP. Both use the official TypeScript SDK (<code>@modelcontextprotocol/sdk</code>, pinned to <code>1.32.2</code> in
 <code>scripts/mcp-conformance/package.json</code> and <code>package-lock.json</code>) as the primary client, plus direct
 JSON-RPC 2.0 frames for the protocol revision that the pinned SDK does not yet speak.</p>
 <p>The server&#39;s stateless <code>2026-07-28</code> revision is newer than the latest revision implemented by SDK
@@ -126,6 +130,17 @@ the built executable through MSBuild, runs <code>npm ci</code> if <code>scripts/
 missing, and launches <code>conformance.mjs</code> with <code>--server</code>. When <code>RESPECT_MCP_SERVER</code> is set, it
 uses that executable directly, skips the sample build and MSBuild resolution, and still requires
 the path to be executable. It does not commit <code>node_modules</code>.</p>
+<p>The Streamable HTTP harness is a separate entry point so the default stdio run stays unchanged:</p>
+<pre data-lang="sh"><code class="language-sh">bash scripts/mcp-conformance/run-http.sh --strict</code></pre>
+<p><code>run-http.sh</code> builds <code>samples/Sample.McpHttp</code> in Debug (unless <code>MCP_CONFORMANCE_SKIP_BUILD=1</code>),
+resolves the built executable through MSBuild, runs <code>npm ci</code> if needed, and launches
+<code>http-conformance.mjs</code>; <code>RESPECT_MCP_HTTP_SERVER</code> overrides the executable, and
+<code>CONFIGURATION</code> selects the build configuration. The sample binds <code>http://127.0.0.1:0</code>, prints one
+<code>RESPECT_MCP_HTTP_URL=http://127.0.0.1:&lt;port&gt;/mcp</code> line when ready, and exits cleanly on
+SIGTERM/SIGINT. The harness parses that line, runs its checks, and terminates the child in
+<code>finally</code>. Direct invocation after a build and <code>npm ci</code>:</p>
+<pre data-lang="sh"><code class="language-sh">cd scripts/mcp-conformance
+node http-conformance.mjs --server ../../samples/Sample.McpHttp/bin/Debug/net10.0/Sample.McpHttp</code></pre>
 <p>To run the Node harness directly after a build and <code>npm ci</code>:</p>
 <pre data-lang="sh"><code class="language-sh">cd scripts/mcp-conformance
 npm ci --no-audit --no-fund
@@ -201,10 +216,58 @@ tools, resources, templates).</p></li>
 <code>servers</code> JSON (<code>type: &quot;stdio&quot;</code> for VS Code), including <code>--name</code> and <code>--command</code>.</p></li>
 </ul></li>
 </ul>
-<p>This harness exercises the stdio <code>mcp serve</code> transport from <code>Respect.CommandLine.Mcp</code>. It does
-not test the optional Streamable HTTP package <code>Respect.CommandLine.Mcp.AspNetCore</code>, which has its
-own tests. Prompts, completions, logging subscriptions, pagination, and arbitrary elicitation
-schemas are not implemented by the stdio server (see <code>docs/mcp.md</code>) and are not covered here.
+<p>The stdio harness does not test Streamable HTTP; that transport has its own harness below.</p>
+<h2 id="streamable-http-conformance">Streamable HTTP conformance</h2>
+<p><code>http-conformance.mjs</code> (<code>11 passed, 0 failed</code> locally) drives <code>samples/Sample.McpHttp</code> over a real
+loopback Kestrel endpoint with the official SDK&#39;s <code>StreamableHTTPClientTransport</code> and
+<code>Client</code>. The sample exposes one read-only <code>sample.greet</code> command with a declared payload
+<code>outputSchema</code> and returns the standard Respect result envelope. Coverage:</p>
+<ul>
+<li><p><strong>Process and transport</strong></p>
+<ul>
+<li><p>Spawns the sample, waits for the parseable <code>RESPECT_MCP_HTTP_URL=...</code> line on an ephemeral
+loopback port, and parses/validates the HTTP endpoint.</p></li>
+</ul></li>
+<li><p><strong>Official SDK HTTP / negotiated legacy <code>2025-11-25</code></strong></p>
+<ul>
+<li><p><code>StreamableHTTPClientTransport</code> connects with the <code>initialize</code> handshake, receives a non-empty
+<code>Mcp-Session-Id</code>, negotiates <code>2025-11-25</code>, exposes server info/capabilities, and answers
+<code>ping</code>.</p></li>
+<li><p><code>tools/list</code> asserts title, description, <code>readOnlyHint</code>, input schema (<code>required</code>,
+property types, defaults, <code>additionalProperties: false</code>), and <code>outputSchema</code> with the
+conditional Success payload schema for <code>message</code>/<code>times</code>. The harness compiles that schema
+with <code>AjvJsonSchemaValidator</code> and validates success and failure envelopes.</p></li>
+<li><p>High-level <code>tools/call</code> success returns <code>structuredContent</code> matching the trailing JSON text
+block, plus defaults/flag handling. Invalid arguments (<code>RCL1002</code> unknown argument,
+<code>RCL1008</code> missing argument, <code>RCL1006</code> wrong type) return <code>isError: true</code> envelopes with
+diagnostics through high-level <code>callTool</code>. Unknown tool (<code>-32602</code>) and unknown resource
+(<code>-32002</code>) are protocol errors.</p></li>
+<li><p>High-level <code>resources/list</code>, <code>resources/templates/list</code>, and <code>resources/read</code> cover
+<code>respect://commands</code>, <code>respect://commands/sample.greet</code>, and <code>respect://schema/output</code>
+with their MIME types and document shapes.</p></li>
+<li><p>Session behavior at the wire level: a legacy request without <code>Mcp-Session-Id</code> is <code>400</code>,
+unknown session is <code>404</code>, <code>DELETE</code> terminates (<code>200</code>), subsequent use is <code>404</code>, and a second
+<code>DELETE</code> is <code>404</code>.</p></li>
+</ul></li>
+<li><p><strong>Raw modern HTTP / <code>2026-07-28</code> wire</strong></p>
+<ul>
+<li><p>Stateless <code>server/discover</code>, <code>tools/list</code>, and <code>tools/call</code> success/failure with per-request
+<code>_meta</code>, <code>resultType: &quot;complete&quot;</code>, caching fields, and no <code>Mcp-Session-Id</code> response header.</p></li>
+</ul></li>
+<li><p><strong>HTTP security and methods</strong></p>
+<ul>
+<li><p>Default loopback guards reject a foreign <code>Host</code> and foreign <code>Origin</code> with <code>403</code>; matching
+loopback <code>Host</code>, same-origin <code>Origin</code>, and omitted <code>Origin</code> succeed. Unsupported methods
+return <code>405</code> with <code>Allow: GET, POST, DELETE</code>.</p></li>
+</ul></li>
+</ul>
+<p>Limitations: this harness uses the official SDK&#39;s HTTP transport for the negotiated legacy
+revision only; <code>2026-07-28</code> over HTTP is checked with raw HTTP JSON-RPC requests because SDK
+<code>1.32.2</code> does not speak that revision yet. Interactive GUI MCP clients are not launched or
+exercised. Prompts, completions, logging subscriptions, pagination, and arbitrary elicitation
+schemas are not implemented by the server (see <code>docs/mcp.md</code>) and are not covered here.
+Declarative annotations and policies are metadata; the harness verifies the protocol refusals,
+not OS sandboxing.
 Declarative annotations and policies are metadata; the harness verifies the protocol refusals,
 not OS sandboxing.</p>
 <h2 id="output-schema-validation">Output schema validation</h2>
@@ -246,8 +309,10 @@ are asserted at the wire level for legacy elicitation and modern <code>input_req
 builds once and the script reuses the built executable.</p></li>
 </ol>
 <p>The workflow requires no secrets, desktop applications, or network services beyond the standard
-package restores; it validates the YAML workflow and runs only the external harness, not the full
-repository test suite.</p>
+package restores; it validates the YAML workflow and runs only the external stdio harness, not the
+full repository test suite. The HTTP harness can be run locally with
+<code>bash scripts/mcp-conformance/run-http.sh --strict</code>; adding it to CI requires an extra sample build
+and <code>run-http.sh</code> step in the same workflow.</p>
 <h2 id="manual-client-matrix">Manual client matrix</h2>
 <p>These interactive desktop/editor clients cannot be launched and completed headlessly in this
 repository&#39;s automation (they need app installation, login, and user approval). No manual runs in

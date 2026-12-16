@@ -1,0 +1,64 @@
+name: Bug report
+description: Report a reproducible problem with a Respect.CommandLine package or sample.
+title: "bug: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Please do not report security vulnerabilities here;
+        follow [SECURITY.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md)
+        and use private vulnerability reporting instead.
+  - type: input
+    id: package-version
+    attributes:
+      label: Package and version
+      description: Which package(s) and version (or commit) are affected? For example, Respect.CommandLine 1.0.0.
+      placeholder: Respect.CommandLine 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: target-framework
+    attributes:
+      label: Target framework and runtime
+      description: For example, net10.0 on linux-x64, Native AOT, or .NET 8.
+      placeholder: net10.0 on linux-x64
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Minimal reproduction
+      description: Include a command line, minimal code snippet, or repository link that reproduces the issue, plus the Respect output or diagnostics.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened instead? Include the exit code and any RCL diagnostic codes.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Additional context
+      description: Platform details, package references, plugin setup, or anything else that helps triage.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed secrets and real credentials from logs and samples.
+          required: true

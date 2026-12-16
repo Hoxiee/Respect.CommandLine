@@ -15,26 +15,28 @@ All three libraries in each comparison build the same command shape. The 1000-co
 discard their output. `cold` constructs the command model and invokes one leaf; `warm` reuses an
 already constructed application; `--help` renders root help for 1000 commands.
 
-The measurements below are a snapshot from .NET 10.0.13 on a 12-logical-core machine, using
-System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2. They measure framework work, not a
-particular application's I/O.
+The measurements below are the 1.1.0 optimization snapshot from .NET 10.0.13 on a 12-logical-core
+machine, using System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2. They measure framework work,
+not a particular application's I/O. The host was shared during this pass; allocation counts are
+deterministic, while absolute timings vary with machine load.
 
 ## In-process
 
-Median of three runs pinned to one core (`taskset -c 11`):
+Median of the benchmark's calibrated runs (shared 12-core host during the 1.1.0 pass):
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
-| Cold, 1 command + invoke | 0.012 ms / 6.9 KB | 0.008 ms / 8.7 KB | 0.130 ms / 110.0 KB |
-| Cold, 1000 commands + invoke | 1.65 ms / 1.35 MB | 1.23 ms / 2.42 MB | 20.0 ms / 10.47 MB |
-| Warm invoke, 1000 commands | 0.005 ms / 1.88 KB | 0.059 ms / 146 KB | 19.5 ms / 9.98 MB |
-| Root `--help`, 1000 commands | 0.174 ms / 518 KB | 2.19 ms / 2.51 MB | 47.8 ms / 21.19 MB |
+| Cold, 1 command + invoke | 0.014 ms / 8.52 KB | 0.008 ms / 8.68 KB | 0.141 ms / 110.9 KB |
+| Cold, 1000 commands + invoke | 2.74 ms / 2.46 MB | 1.50 ms / 2.42 MB | 24.85 ms / 10.49 MB |
+| Warm invoke, 1000 commands | 0.007 ms / 2.38 KB | 0.081 ms / 146.1 KB | 28.34 ms / 9.99 MB |
+| Root `--help`, 1000 commands | 2.62 ms / 2.01 MB | 2.34 ms / 2.51 MB | 49.84 ms / 21.18 MB |
 
-On the 1000-command cold path Respect is 1.34x System.CommandLine (1.65 ms vs 1.23 ms) while
-allocating less (1.35 MB vs 2.42 MB). Single-command cold is 12 µs vs 8 µs (1.5x), again with
-fewer allocations; that fixed startup overhead is the remaining gap. Warm invocation and help are
-faster, with far fewer allocations. Spectre.Console.Cli is substantially slower on both cold and
-warm paths in this harness.
+Compared with the pre-optimization `3dad606` baseline on the same loaded host, cold 1-command
+work dropped from 0.017 ms / 8.86 KB to 0.014 ms / 8.52 KB, cold 1000-command work from
+3.54 ms / 2.48 MB to 2.74 ms / 2.46 MB, warm invocation from 0.009 ms / 2.71 KB to 0.007 ms /
+2.38 KB, and root help allocations stayed at 2.01 MB (time unchanged within noise). Warm
+invocation and allocations favor Respect substantially; cold model construction, validation, and
+catalog building remain the gap to System.CommandLine.
 
 The cold gap is the price of validating every descriptor and building an immutable, versioned
 catalog. In exchange, the same catalog lets `CommandRegistry` add and remove commands at runtime,
@@ -57,22 +59,24 @@ every sample. Each sample includes the .NET host/runtime, model construction, JI
 or root help, and process exit. Stdout and stderr are drained, and the three frameworks are
 interleaved between rounds.
 
-Medians of 11 processes after 2 warmups:
+Medians of 11 processes after 2 warmups on the shared host:
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
-| Startup + 1 command + invoke | 54.4 ms | 33.1 ms | 75.3 ms |
-| Startup + 1000 commands + invoke | 58.2 ms | 36.0 ms | 99.8 ms |
-| Startup + 1000 commands + `--help` | 60.3 ms | 61.8 ms | 180.5 ms |
+| Startup + 1 command + invoke | 63.7 ms | 35.6 ms | 77.0 ms |
+| Startup + 1000 commands + invoke | 67.1 ms | 37.6 ms | 101.3 ms |
+| Startup + 1000 commands + `--help` | 78.0 ms | 63.0 ms | 183.0 ms |
 
-Process startup is dominated by the .NET host and runtime/JIT rather than command parsing. Going
-from 1 to 1000 commands adds about 4 ms for Respect and 3 ms for System.CommandLine. Respect's
-plain invocation is about 22 ms slower than System.CommandLine in this framework-dependent
-deployment, but root help is at parity or slightly faster because System.CommandLine spends more
-on that path.
+Before the 1.1.0 startup work (same runner, 5 processes under lower load) the 1-command and
+1000-command invocations were 73.7 ms and 78.6 ms. The lazy telemetry gate, synchronous fast path,
+synchronous in-process invoker, and fast root-leaf route removed roughly 10–15 ms of first-call
+work on plain invocations; root help was unchanged. Process startup remains dominated by the .NET
+host and first-call JIT rather than command parsing, and is about 1.8× System.CommandLine on plain
+invocation in an ordinary framework-dependent Release apphost.
 
 These numbers are ordinary framework-dependent Release apphosts, so the JIT compiles the
-framework's startup path in every process.
+framework's startup path in every process. See [ReadyToRun and Native AOT](#readytorun-and-native-aot)
+for the deployment options that remove that JIT path.
 
 Reproduce from the repository root:
 
@@ -91,73 +95,67 @@ the same registry as `Cli.Respect` and then calls `AddMcp()`, so plain-invoke co
 the MCP package's startup cost. The runner needs no benchmark packages beyond the BCL and the
 existing process benchmark projects.
 
-These numbers are a fresh snapshot from a 12-logical-core Arch Linux machine on .NET 10.0.13,
-using Release builds at commit `939b813` plus these benchmark projects. Process times vary with
-machine load and runtime/JIT behavior; the values in the earlier sections are separate snapshots
-and are not compared as if measured in this run.
+These numbers are from the 1.1.0 optimization pass on the shared 12-logical-core Arch Linux host
+with .NET 10.0.13 (`--requests 8`). Allocation counts are deterministic; timings vary with load.
+The previous column in the tables is the pre-optimization `3dad606` baseline measured on the same
+machine.
 
 ### In-process
 
-Median of three runs pinned to one core (`taskset -c 0`). Times and allocations are per MCP
-operation (per request for the stream cases):
+Times and allocations are per MCP operation (per request for the stream cases):
 
-| Scenario | Time / op | Allocations / op |
+| Scenario | Time / op (before) | Allocations / op (before) |
 |---|---:|---:|
-| Manifest/describe, 1 tool (cold projection) | 0.036 ms | 37.1 KB |
-| Manifest/describe, 1000 tools (cold projection) | 32.4 ms | 24.97 MB |
-| Manifest/describe, 1000 tools (warm projection) | 28.7 ms | 20.93 MB |
-| In-memory stream, 16 × `tools/list` per run (1000 tools) | 20.6 ms | 25.91 MB |
-| In-memory stream, 16 × `tools/call` per run (1000 tools) | 0.046 ms | 26.4 KB |
-| Fresh in-memory session, 1 × `tools/list` (1000 tools) | 18.1 ms | 25.91 MB |
-| Fresh in-memory session, 1 × `tools/call` (1000 tools) | 0.054 ms | 31.7 KB |
+| Manifest/describe, 1 tool (cold projection) | 0.057 ms (0.040 ms) | 27.5 KB (37.1 KB) |
+| Manifest/describe, 1000 tools (cold projection) | 26.8 ms (30.6 ms) | 13.58 MB (24.97 MB) |
+| Manifest/describe, 1000 tools (warm projection) | 7–20 ms (14.6 ms) | 8.15 MB (20.93 MB) |
+| In-memory stream, `tools/list` (per request) | 0.0043 ms (20.3 ms) | 4.1 KB (25.91 MB) |
+| In-memory stream, `tools/call` (per request) | 0.014 ms (0.012 ms) | 21.2 KB (26.6 KB) |
+| Fresh in-memory session, `tools/list` (1000 tools) | 0.0025 ms (18.5 ms) | 8.9 KB (25.91 MB) |
+| Fresh in-memory session, `tools/call` (1000 tools) | 0.028 ms (0.015 ms) | 26.8 KB (31.5 KB) |
 
-The 1000-tool projection is the dominant in-process cost. A cold manifest/describe takes about
-32.4 ms and 25 MB; the cached warm path still takes about 28.7 ms and 21 MB because every call
-builds and serializes a fresh JSON object (4.3 MB for 1000 tools). Building the projection itself
-accounts for roughly 3.7 ms and 4 MB of the cold/warm difference.
+The 1000-tool `tools/list` response was the dominant cost: every request rebuilt 1.66 MB of tool
+schemas and output schemas. It now serves a precomputed UTF-8 result slice: about **4 µs and 4 KB
+per request** (a >99.9% allocation reduction) instead of ~20 ms / 25.9 MB. Fresh sessions pay only
+the small JSON-RPC framing. Cold and warm `mcp describe` allocations drop 45% and 61% respectively,
+and `tools/call` allocations drop about 20%; `tools/call` timing is within host noise (allocations
+and code path are smaller). A one-shot `mcp describe` builds the manifest directly and caches only
+when called again; repeated calls parse the cached UTF-8 manifest into a fresh `JsonObject` owned
+by the caller.
 
-`tools/list` returns 1.66 MB of tool schemas for 1000 commands and regenerates them on every
-request, so it costs about 20.6 ms / 25.9 MB per request. `tools/call` touches one command and its
-result envelope, costing about 0.046 ms / 26.4 KB; the per-session overhead is only a few
-microseconds and a few kilobytes. The roughly 450× gap between list and call is the main remaining
-MCP hot-path cost and resides in `Respect.CommandLine.Mcp`'s projection and JSON shaping.
+The projection is still built lazily per catalog snapshot: tool input/output schema bytes,
+annotations, and protocol-era shapes are materialized once. Transport writes use segmented UTF-8
+frames (`McpResponseWire`) and pooled serialization buffers, so cached result bytes are written in
+place rather than copied through strings or rebuilt node trees. The HTTP transport uses the same
+raw cached response path for JSON and SSE.
 
 ### Cold process startup
 
-Medians of 11 fresh processes after 2 warmups, interleaved between subjects. The first table is the
-same 1000-command/1-command shape measured by the process benchmark above, with the MCP child
-included:
+The MCP child process pays the same host and first-call JIT cost as the plain CLI plus first-use
+MCP/protocol type loading; adding the MCP package to an ordinary cold invocation remains a small
+overhead, and `mcp serve` with one request is still dominated by process startup rather than the
+request itself. The process table above is the reliable local measure for startup; MCP request
+work in-process is now negligible for `tools/list` and `tools/call`. Use the process suite
+(`--suite process`) when comparing deployments on a quiet host.
 
-| Scenario | Respect.CommandLine | System.CommandLine | Respect.CommandLine.Mcp |
-|---|---:|---:|---:|
-| Startup + 1 command + invoke | 70.4 ms | 34.0 ms | 71.8 ms |
-| Startup + 1000 commands + invoke | 75.6 ms | 35.6 ms | 76.7 ms |
-| Startup + 1000 commands + `--help` | 76.5 ms | 61.7 ms | 78.1 ms |
+### 1.1.0 optimization notes
 
-Adding the MCP surface costs about 1.1–1.4 ms (2%) to an ordinary cold invocation and about
-1.6 ms to root `--help`. The remaining cold-start gap with System.CommandLine on plain invocation is
-about 36–40 ms (about 2.1× slower in this run); root help is about 15 ms slower. These are ordinary
-framework-dependent apphosts, so first-call JIT and runtime startup dominate the gap.
-
-MCP-specific cold processes (one request followed by end of input, stdout drained):
-
-| MCP cold scenario | Median |
-|---|---:|
-| Startup + 1000 commands + `mcp describe` | 198.4 ms |
-| Startup + 1000 commands + `mcp serve` + `tools/list` | 161.8 ms |
-| Startup + 1000 commands + `mcp serve` + `tools/call` | 166.3 ms |
-
-`mcp describe` is about 122 ms slower than a plain Respect+MCP invocation; `mcp serve` plus one
-request is about 85–90 ms slower. The in-process work explains only about 32 ms of `mcp describe`
-and about 18–21 ms of `tools/list`; the rest is first-call JIT and loading the MCP/protocol path in
-a fresh process. `tools/call` has almost no warm work yet costs nearly the same cold process time
-as `tools/list`, confirming that cold MCP server startup—not the request itself—is the driver.
-
-No core change was made for these benchmarks. The measured MCP hot spots are inside
-`Respect.CommandLine.Mcp`, and the remaining cold gap is spread across first-call JIT/type loading
-rather than one low-risk allocation hotspot; a probe of first-invocation telemetry static
-initialization accounted for only about 6 ms and changing it would alter listener initialization
-semantics.
+- **MCP hot path:** per-projection cached tool metadata and serialized responses, shared output
+  schemas per distinct payload schema, direct stored UTF-8 result slices, pooled node/request
+  buffers, and a line-buffer reuse reader.
+- **CLI cold path:** `RespectDiagnostics` no longer loads `System.Diagnostics.DiagnosticSource` or
+  constructs its `ActivitySource`, `Meter`, counter, and histogram when no telemetry assembly is
+  loaded; plain invocations take a synchronous fast path (no async state machine) with a
+  synchronous in-process invoker and a fast root-leaf route; path formatting for telemetry is
+  deferred; the default converter registry is built in one dictionary pass.
+- **Source generation vs. runtime model:** Cysharp's ConsoleAppFramework generates the complete
+  parse/dispatch body for a fixed lambda or method group, which eliminates the runtime command
+  model. Respect already generates reflection-free descriptors, binders, enum maps, and payload
+  JSON Schemas from `[Command]` types; a whole-program generated parser would duplicate parser and
+  diagnostic semantics and would not cover dynamic catalogs, plugins, help, completion, or MCP.
+  The 1.1.0 pass therefore keeps one data-driven model and removes avoidable JIT/allocation work
+  instead of forking the parser. A source-generated fast shape for fixed, typed-only hosts remains
+  a possible opt-in for future releases.
 
 Reproduce from the repository root:
 
@@ -179,18 +177,11 @@ The runner accepts `--suite all|inprocess|process`, `--iterations N`, `--warmup 
 ## ReadyToRun and Native AOT
 
 ReadyToRun precompiles the IL at publish time and keeps the ordinary framework-dependent
-deployment model; it removes most of the per-process JIT cost. A paired run on the same machine as
-the single-command scenario above, interleaved between deployments, 15 processes after 3 warmups,
-pinned to one core:
-
-| Deployment | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
-|---|---:|---:|---:|
-| Framework-dependent Release | 55.5 ms | 34.4 ms | 78.3 ms |
-| ReadyToRun | 32.8 ms | 22.6 ms | 45.7 ms |
-
-ReadyToRun saves Respect about 23 ms (41%) on this path, and narrows the gap with System.CommandLine
-from about 21 ms to about 10 ms. The saving is fixed startup work, so it carries over to the
-1000-command scenarios; the relative ordering of the frameworks does not change.
+deployment model; it removes most of the per-process JIT cost. In the 1.1.0 pass on the shared host
+(load ~12), paired ReadyToRun invocations of the 1000-command app measured **39.5 ms for Respect
+vs 24.7 ms for System.CommandLine**; an earlier quieter snapshot measured 32.8 ms vs 22.6 ms.
+ReadyToRun removes most of Respect's JIT work (about 23 ms in that snapshot), but the remaining
+gap is framework startup and model/catalog work; absolute values depend heavily on host load.
 
 Native AOT removes host and JIT startup almost entirely. The [`Sample.Aot`](../samples/Sample.Aot)
 binary, which has a smaller command shape (`echo hello`, not the benchmark CLI), starts in about

@@ -441,6 +441,19 @@ public sealed class CommandLineApplication
 
         try
         {
+            if (TryRunFast(
+                arguments,
+                expandedTokens,
+                inputDiagnostics,
+                prescan,
+                terminal,
+                output,
+                token,
+                out var fast))
+            {
+                return await fast.ConfigureAwait(false);
+            }
+
             return await RunCoreAsync(
                     arguments, expandedTokens, inputDiagnostics, prescan, terminal, output, token)
                 .ConfigureAwait(false);
@@ -485,14 +498,50 @@ public sealed class CommandLineApplication
         }
     }
 
-    private static async ValueTask<CommandResult?> InvokeWithTelemetryAsync(
+    private static ValueTask<CommandResult?> InvokeWithTelemetryAsync(
         CommandDescriptor descriptor,
         ImmutableArray<string> path,
         ICommandInvoker invoker,
         CommandContext context,
         CancellationToken cancellationToken)
     {
-        using var activity = RespectDiagnostics.StartCommand(descriptor, string.Join(' ', path));
+        // The dependency-free default path never touches DiagnosticSource or creates an async
+        // state machine when the invoker already completed. Telemetry-aware hosts and handlers
+        // that actually suspend still take the full traced path below.
+        if (!RespectDiagnostics.IsEnabled)
+        {
+            return InvokeWithoutTelemetryAsync(invoker, context, cancellationToken);
+        }
+
+        return InvokeTracedAsync(descriptor, path, invoker, context, cancellationToken);
+    }
+
+    private static ValueTask<CommandResult?> InvokeWithoutTelemetryAsync(
+        ICommandInvoker invoker,
+        CommandContext context,
+        CancellationToken cancellationToken)
+    {
+        var invocation = invoker.InvokeAsync(context, cancellationToken);
+
+        if (invocation.IsCompletedSuccessfully)
+        {
+            return new ValueTask<CommandResult?>(invocation.Result);
+        }
+
+        return AwaitInvocationAsync(invocation);
+    }
+
+    private static async ValueTask<CommandResult?> AwaitInvocationAsync(ValueTask<CommandResult> invocation)
+        => await invocation.ConfigureAwait(false);
+
+    private static async ValueTask<CommandResult?> InvokeTracedAsync(
+        CommandDescriptor descriptor,
+        ImmutableArray<string> path,
+        ICommandInvoker invoker,
+        CommandContext context,
+        CancellationToken cancellationToken)
+    {
+        using var activity = RespectDiagnostics.StartCommand(descriptor, path);
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var exitCode = ExitCodes.Failure;
         Exception? exception = null;
@@ -589,122 +638,16 @@ public sealed class CommandLineApplication
 
         if (!route.IsResolved)
         {
-            var rootSyntax = syntax;
-            ParseResult? rootParse = null;
-            var rootSecretsAccepted = true;
-
-            if (!route.Remaining.IsEmpty)
-            {
-                rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
-                rootSecretsAccepted = SeedSecrets(rootSyntax, rootParse, slot.Redactor);
-
-                // The prescan is intentionally value-blind and stops at the first `--`. When an
-                // option consumes that `--` as its value, a later --json/--no-color/--help/
-                // --version is a real option to the parser even though the prescan never saw it.
-                // Adopt those spellings from the actual parse before deciding the output mode.
-                if (Owns(rootSyntax, HelpOption) && rootParse.WasSpecified(HelpOption.Name))
-                {
-                    flags = flags with { HelpLong = true };
-                }
-
-                if (Owns(rootSyntax, VersionOption) && rootParse.WasSpecified(VersionOption.Name))
-                {
-                    flags = flags with { Version = true };
-                }
-
-                AdoptLateStandardFlags(ref output, terminal, rootSyntax, rootParse, slot.Redactor);
-                slot.Output = output;
-            }
-
-            // Deferred until after late standard flags are adopted: what the host already knows
-            // belongs on stderr in text mode, but inside the envelope once --json is recognised.
-            ReportInitialDiagnostics(slot, output);
-            Report(output, catalog.Diagnostics);
-            Report(output, inputDiagnostics);
-
-            if (inputHasErrors)
-            {
-                Report(output, route.Diagnostics);
-                EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
-                return Complete(output, [], null, ExitCodes.UsageError);
-            }
-
-            if (!rootSecretsAccepted)
-            {
-                output.WriteDiagnostic(SecretRejectedDiagnostic(rootSyntax.Command.Name));
-                EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
-                return Complete(output, [], null, ExitCodes.UsageError);
-            }
-
-            if (flags.Version && !flags.Help)
-            {
-                // Reported before the version line, not swallowed: `acme --version buld` is still
-                // a user who mistyped a command, and answering it with a version and exit 0 while
-                // quietly dropping the RCL1001 would tell them all is well. The exit stays 0 —
-                // the version request itself was granted — and the diagnostic rides along to
-                // stderr, or into the envelope under --json.
-                Report(output, route.Diagnostics);
-
-                EmitVersion(output);
-                return Complete(output, [], null, ExitCodes.Success);
-            }
-
-            Report(output, route.Diagnostics);
-
-            var rootRequest = RootRequest(catalog, rootSyntax);
-
-            if (rootParse is not null)
-            {
-                Report(output, WithoutDuplicatedUnknownCommands(rootParse.Diagnostics, route.Diagnostics));
-
-                if (flags.Help)
-                {
-                    return Complete(
-                        output,
-                        [],
-                        null,
-                        EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: true)
-                            ? ExitCodes.Success
-                            : ExitCodes.Failure);
-                }
-
-                // A line made only of valid global options names no command, but it is not a
-                // usage error: there is nothing the user got wrong and, until now, there was
-                // nothing to read either. An invalid option is still a usage error, and the
-                // route's own errors (an unknown command, for example) must not be swallowed.
-                if (route.HasErrors || rootParse.HasErrors || inputHasErrors)
-                {
-                    EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
-                    return Complete(output, [], null, ExitCodes.UsageError);
-                }
-
-                return Complete(
-                    output,
-                    [],
-                    null,
-                    EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
-                        ? ExitCodes.Success
-                        : ExitCodes.Failure);
-            }
-
-            // A bare invocation is a request for help, not a mistake: full help, standard output,
-            // exit 0. An unknown command is a mistake, and a mistake is answered on standard
-            // error with a usage reminder — printing the whole help there instead would bury the
-            // one line that says what went wrong, and printing it on standard output would mean
-            // `app buld 2>/dev/null` shows help and hides the error.
-            if (route.HasErrors || inputHasErrors)
-            {
-                EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
-                return Complete(output, [], null, ExitCodes.UsageError);
-            }
-
-            return Complete(
+            return RunUnresolved(
+                catalog,
+                syntax,
+                route,
+                flags,
+                terminal,
                 output,
-                [],
-                null,
-                EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
-                    ? ExitCodes.Success
-                    : ExitCodes.Failure);
+                slot,
+                inputDiagnostics,
+                inputHasErrors);
         }
 
         var command = route.Command!;
@@ -976,6 +919,472 @@ public sealed class CommandLineApplication
         Report(output, result.Diagnostics);
 
         return Complete(output, route.Path, command.Id, result.ExitCode);
+    }
+
+    /// <summary>
+    /// Runs the common successful invocation path without compiling the full error/help/JSON
+    /// pipeline state machine on the first call.
+    /// </summary>
+    /// <remarks>
+    /// A one-shot CLI spends most of its cold start in JIT work. Plain invocation is the path
+    /// that matters for process startup, while help, --json, usage errors, validation, secrets,
+    /// and async handlers stay on the full pipeline. This method declines as soon as any of
+    /// those apply, before writing output or invoking handlers, so behavior stays identical.
+    /// </remarks>
+    private bool TryRunFast(
+        IReadOnlyList<string> arguments,
+        ImmutableArray<InputToken>? expandedTokens,
+        ImmutableArray<Diagnostic> inputDiagnostics,
+        StandardFlags prescan,
+        TerminalCapabilities terminal,
+        OutputSlot slot,
+        CancellationToken cancellationToken,
+        out ValueTask<int> result)
+    {
+        result = default;
+
+        if (prescan.Help || prescan.Version || prescan.Json || prescan.NoColor
+            || !Options.InitialDiagnostics.IsEmpty
+            || !inputDiagnostics.IsEmpty)
+        {
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        CommandCatalog catalog;
+
+        if (_closedCatalog is { } closed)
+        {
+            catalog = closed;
+        }
+        else
+        {
+            var pending = _registry!.GetCatalogAsync(cancellationToken);
+
+            if (!pending.IsCompletedSuccessfully)
+            {
+                return false;
+            }
+
+            catalog = pending.Result;
+        }
+
+        if (catalog.HasErrors || !catalog.Diagnostics.IsEmpty)
+        {
+            return false;
+        }
+
+        var route = expandedTokens is { } tokens
+            ? CommandRouter.Route(catalog, tokens, _parser)
+            : CommandRouter.Route(catalog, arguments, _parser);
+
+        if (!route.IsResolved || route.HasErrors || !route.Diagnostics.IsEmpty)
+        {
+            return false;
+        }
+
+        var command = route.Command!;
+        var syntax = GetSyntax(catalog, command);
+
+        if (!syntax.Diagnostics.IsEmpty || HasSecretDeclaration(syntax))
+        {
+            return false;
+        }
+
+        var flags = ResolveStandardFlags(prescan, syntax);
+
+        if (flags.Help || flags.Version || flags.Json || flags.NoColor)
+        {
+            return false;
+        }
+
+        if (Validators.TryGet(command.Id, out var validators) && !validators.IsEmpty)
+        {
+            return false;
+        }
+
+        var parse = ArgumentParser.Parse(syntax, route.Remaining, _parser);
+
+        if (parse.HasErrors || !parse.Diagnostics.IsEmpty)
+        {
+            return false;
+        }
+
+        if ((Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name))
+            || (Owns(syntax, VersionOption) && parse.WasSpecified(VersionOption.Name))
+            || (Owns(syntax, NoColorOption) && parse.WasSpecified(NoColorOption.Name))
+            || (Owns(syntax, JsonOption) && parse.WasSpecified(JsonOption.Name)))
+        {
+            return false;
+        }
+
+        slot.RoutePath = route.Path;
+        slot.RouteCommandId = command.Id;
+        slot.InitialDiagnosticsReported = true;
+
+        var output = slot.Output
+            ?? new ConsoleOutput(terminal, machineReadable: false, Options.StandardOutput, Options.StandardError, slot.Redactor);
+        slot.Output = output;
+
+        var binding = ValueBinder.Bind(
+            parse,
+            Options.ConfigurationSources.IsEmpty
+                ? BindingDefaults()
+                : BindingDefaults().WithCommandPath(route.Path));
+
+        if (!binding.Diagnostics.IsEmpty)
+        {
+            Report(output, binding.Diagnostics);
+        }
+
+        if (binding.HasErrors)
+        {
+            EmitUsage(output, ResolvedRequest(syntax, command, route.Path), Owns(syntax, HelpOption));
+            result = ValueTask.FromResult(Complete(output, route.Path, command.Id, ExitCodes.UsageError));
+            return true;
+        }
+
+        var rawArguments = new string[arguments.Count];
+
+        for (var index = 0; index < rawArguments.Length; index++)
+        {
+            rawArguments[index] = arguments[index] ?? string.Empty;
+        }
+
+        var rawArgumentsArray = ImmutableCollectionsMarshal.AsImmutableArray(rawArguments);
+        result = InvokeResolvedAsync(
+            syntax,
+            command,
+            syntax.Command,
+            route,
+            output,
+            slot,
+            binding.Values,
+            rawArgumentsArray,
+            cancellationToken);
+        return true;
+    }
+
+    private static bool HasSecretDeclaration(CommandSyntax syntax)
+    {
+        foreach (var option in syntax.Options)
+        {
+            if (option?.Secret == true)
+            {
+                return true;
+            }
+        }
+
+        foreach (var argument in syntax.Arguments)
+        {
+            if (argument?.Secret == true)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private HelpRequest ResolvedRequest(CommandSyntax syntax, CatalogCommand command, ImmutableArray<string> path)
+        => new()
+        {
+            Syntax = syntax,
+            InvocationPath = [Options.Name, .. path],
+            Shadowed = ShadowedCommand.Within(command),
+        };
+
+    private ValueTask<int> InvokeResolvedAsync(
+        CommandSyntax syntax,
+        CatalogCommand command,
+        CommandDescriptor descriptor,
+        RouteResult route,
+        ConsoleOutput output,
+        OutputSlot slot,
+        IParsedValues values,
+        ImmutableArray<string> rawArgumentsArray,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ICommandInvoker? invoker;
+
+        try
+        {
+            invoker = SelectInvoker(command);
+        }
+        catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"Selecting an invoker for '{descriptor.Name}' failed: " +
+                $"{exception.GetType().Name}: {exception.Message}",
+                descriptor.Name));
+
+            return ValueTask.FromResult(Complete(output, route.Path, command.Id, ExitCodes.Failure));
+        }
+
+        if (invoker is null)
+        {
+            return ValueTask.FromResult(HandleMissingInvoker(syntax, command, descriptor, route, output));
+        }
+
+        var context = new CommandContext
+        {
+            Descriptor = descriptor,
+            CommandPath = route.Path,
+            Values = values,
+            Output = output,
+            Redaction = slot.Redactor,
+            Services = Options.Services,
+            Progress = slot.Progress,
+            RawArguments = rawArgumentsArray,
+        };
+
+        ValueTask<CommandResult?> invocation;
+
+        try
+        {
+            invocation = InvokeWithTelemetryAsync(descriptor, route.Path, invoker, context, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"{descriptor.Name} failed in its invoker: " +
+                $"{exception.GetType().Name}: {exception.Message}",
+                descriptor.Name));
+
+            return ValueTask.FromResult(Complete(output, route.Path, command.Id, ExitCodes.Failure));
+        }
+
+        if (invocation.IsCompletedSuccessfully)
+        {
+            return ValueTask.FromResult(CompleteInvocationResult(
+                output, invocation.Result, route.Path, command.Id, descriptor.Name));
+        }
+
+        return AwaitInvocationAndCompleteAsync(invocation, output, route.Path, command.Id, descriptor.Name);
+    }
+
+    private async ValueTask<int> AwaitInvocationAndCompleteAsync(
+        ValueTask<CommandResult?> invocation,
+        ConsoleOutput output,
+        ImmutableArray<string> path,
+        CommandId commandId,
+        string commandName)
+    {
+        CommandResult? result;
+
+        try
+        {
+            result = await invocation.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (!Options.RethrowHandlerExceptions)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"{commandName} failed in its invoker: " +
+                $"{exception.GetType().Name}: {exception.Message}",
+                commandName));
+
+            return Complete(output, path, commandId, ExitCodes.Failure);
+        }
+
+        return CompleteInvocationResult(output, result, path, commandId, commandName);
+    }
+
+    private static int CompleteInvocationResult(
+        ConsoleOutput output,
+        CommandResult? result,
+        ImmutableArray<string> path,
+        CommandId commandId,
+        string commandName)
+    {
+        if (result is null)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                $"{commandName} returned a null result.",
+                commandName));
+
+            return Complete(output, path, commandId, ExitCodes.Failure);
+        }
+
+        if (result.Data is not null)
+        {
+            output.SetData(result.Data);
+        }
+
+        output.SetNextCommands(result.NextCommands);
+        Report(output, result.Diagnostics);
+
+        return Complete(output, path, commandId, result.ExitCode);
+    }
+
+    private int HandleMissingInvoker(
+        CommandSyntax syntax,
+        CatalogCommand command,
+        CommandDescriptor descriptor,
+        RouteResult route,
+        ConsoleOutput output)
+    {
+        // A group invoked bare named a place in the tree, not a command. That it is a usage
+        // error and not an empty success has to be said out loud: a machine consumer that
+        // sees only exit 2 with no diagnostic cannot tell this from a crash.
+        if (descriptor.HasSubcommands)
+        {
+            output.WriteDiagnostic(Diagnostic.Error(
+                DiagnosticCodes.MissingSubcommand,
+                $"'{string.Join(' ', route.Path)}' requires a subcommand.",
+                descriptor.Name));
+
+            EmitUsage(output, ResolvedRequest(syntax, command, route.Path), Owns(syntax, HelpOption));
+            return Complete(output, route.Path, command.Id, ExitCodes.UsageError);
+        }
+
+        output.WriteDiagnostic(Diagnostic.Error(
+            DiagnosticCodes.NoHandler,
+            $"'{string.Join(' ', route.Path)}' has no handler in this application.",
+            descriptor.Name));
+
+        return Complete(output, route.Path, command.Id, ExitCodes.Failure);
+    }
+
+    private int RunUnresolved(
+        CommandCatalog catalog,
+        CommandSyntax rootSyntax,
+        RouteResult route,
+        StandardFlags flags,
+        TerminalCapabilities terminal,
+        ConsoleOutput output,
+        OutputSlot slot,
+        ImmutableArray<Diagnostic> inputDiagnostics,
+        bool inputHasErrors)
+    {
+        ParseResult? rootParse = null;
+        var rootSecretsAccepted = true;
+
+        if (!route.Remaining.IsEmpty)
+        {
+            rootParse = ArgumentParser.Parse(rootSyntax, route.Remaining, _parser);
+            rootSecretsAccepted = SeedSecrets(rootSyntax, rootParse, slot.Redactor);
+
+            // The prescan is intentionally value-blind and stops at the first `--`. When an
+            // option consumes that `--` as its value, a later --json/--no-color/--help/
+            // --version is a real option to the parser even though the prescan never saw it.
+            // Adopt those spellings from the actual parse before deciding the output mode.
+            if (Owns(rootSyntax, HelpOption) && rootParse.WasSpecified(HelpOption.Name))
+            {
+                flags = flags with { HelpLong = true };
+            }
+
+            if (Owns(rootSyntax, VersionOption) && rootParse.WasSpecified(VersionOption.Name))
+            {
+                flags = flags with { Version = true };
+            }
+
+            AdoptLateStandardFlags(ref output, terminal, rootSyntax, rootParse, slot.Redactor);
+            slot.Output = output;
+        }
+
+        // Deferred until after late standard flags are adopted: what the host already knows
+        // belongs on stderr in text mode, but inside the envelope once --json is recognised.
+        ReportInitialDiagnostics(slot, output);
+        Report(output, catalog.Diagnostics);
+        Report(output, inputDiagnostics);
+
+        if (inputHasErrors)
+        {
+            Report(output, route.Diagnostics);
+            EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
+            return Complete(output, [], null, ExitCodes.UsageError);
+        }
+
+        if (!rootSecretsAccepted)
+        {
+            output.WriteDiagnostic(SecretRejectedDiagnostic(rootSyntax.Command.Name));
+            EmitUsage(output, RootRequest(catalog, rootSyntax), Owns(rootSyntax, HelpOption));
+            return Complete(output, [], null, ExitCodes.UsageError);
+        }
+
+        if (flags.Version && !flags.Help)
+        {
+            // Reported before the version line, not swallowed: `acme --version buld` is still
+            // a user who mistyped a command, and answering it with a version and exit 0 while
+            // quietly dropping the RCL1001 would tell them all is well. The exit stays 0 —
+            // the version request itself was granted — and the diagnostic rides along to
+            // stderr, or into the envelope under --json.
+            Report(output, route.Diagnostics);
+
+            EmitVersion(output);
+            return Complete(output, [], null, ExitCodes.Success);
+        }
+
+        Report(output, route.Diagnostics);
+
+        var rootRequest = RootRequest(catalog, rootSyntax);
+
+        if (rootParse is not null)
+        {
+            Report(output, WithoutDuplicatedUnknownCommands(rootParse.Diagnostics, route.Diagnostics));
+
+            if (flags.Help)
+            {
+                return Complete(
+                    output,
+                    [],
+                    null,
+                    EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: true)
+                        ? ExitCodes.Success
+                        : ExitCodes.Failure);
+            }
+
+            // A line made only of valid global options names no command, but it is not a
+            // usage error: there is nothing the user got wrong and, until now, there was
+            // nothing to read either. An invalid option is still a usage error, and the
+            // route's own errors (an unknown command, for example) must not be swallowed.
+            if (route.HasErrors || rootParse.HasErrors || inputHasErrors)
+            {
+                EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
+                return Complete(output, [], null, ExitCodes.UsageError);
+            }
+
+            return Complete(
+                output,
+                [],
+                null,
+                EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
+                    ? ExitCodes.Success
+                    : ExitCodes.Failure);
+        }
+
+        // A bare invocation is a request for help, not a mistake: full help, standard output,
+        // exit 0. An unknown command is a mistake, and a mistake is answered on standard
+        // error with a usage reminder — printing the whole help there instead would bury the
+        // one line that says what went wrong, and printing it on standard output would mean
+        // `app buld 2>/dev/null` shows help and hides the error.
+        if (route.HasErrors || inputHasErrors)
+        {
+            EmitUsage(output, rootRequest, Owns(rootSyntax, HelpOption));
+            return Complete(output, [], null, ExitCodes.UsageError);
+        }
+
+        return Complete(
+            output,
+            [],
+            null,
+            EmitHelp(output, rootRequest, catalog, isRoot: true, isExplicitHelp: flags.Help)
+                ? ExitCodes.Success
+                : ExitCodes.Failure);
     }
 
     internal static ParserOptions BuildParserOptions(ApplicationOptions options)

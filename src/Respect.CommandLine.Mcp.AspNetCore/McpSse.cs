@@ -102,19 +102,6 @@ internal static class McpSse
 {
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
-    internal static byte[] Event(JsonNode message)
-    {
-        var text = message.ToJsonString();
-
-        if (text.AsSpan().IndexOfAny('\n', '\r') >= 0)
-        {
-            text = text.Replace("\r", "\\r", StringComparison.Ordinal)
-                .Replace("\n", "\\n", StringComparison.Ordinal);
-        }
-
-        return Utf8.GetBytes("event: message\ndata: " + text + "\n\n");
-    }
-
     internal static byte[] Comment(string text) => Utf8.GetBytes(": " + text + "\n\n");
 
     internal static async ValueTask<bool> TryWriteEventAsync(
@@ -124,7 +111,12 @@ internal static class McpSse
     {
         try
         {
-            await stream.WriteAsync(Event(message), cancellationToken).ConfigureAwait(false);
+            await McpResponseWire.WriteNodeAsync(
+                stream,
+                message,
+                McpResponseWire.SsePrefix,
+                McpResponseWire.SseSuffix,
+                cancellationToken).ConfigureAwait(false);
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }

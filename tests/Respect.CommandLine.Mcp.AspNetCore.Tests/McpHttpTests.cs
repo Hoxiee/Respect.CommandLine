@@ -934,4 +934,71 @@ public sealed class McpHttpTests
             Assert.Equal(": connected", await replacementReader.ReadLineAsync(timeout.Token));
         }
     }
+
+    [Fact]
+    public async Task ConcurrentModernToolsListRequestsUseCachedResponsesSafely()
+    {
+        await using var host = await McpHttpTestHost.StartAsync(CreateApplication());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var tasks = Enumerable.Range(1, 12).Select(async id =>
+        {
+            using var response = await client.SendAsync(
+                McpHttpTestHost.Post(McpHttpWire.ModernRequest(id, "tools/list")),
+                cancellationToken);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var json = await McpHttpTestHost.ReadJsonAsync(response, cancellationToken);
+            return (ExpectedId: id, Json: json);
+        }).ToArray();
+
+        var results = await Task.WhenAll(tasks);
+
+        foreach (var (expectedId, json) in results)
+        {
+            Assert.Equal(expectedId, (int?)json["id"]);
+            var result = json["result"]!.AsObject();
+            Assert.Equal("complete", (string?)result["resultType"]);
+            Assert.Equal("public", (string?)result["cacheScope"]);
+            Assert.Contains(
+                result["tools"]!.AsArray(),
+                node => (string?)node!["name"] == "acme.echo");
+        }
+    }
+
+    [Fact]
+    public async Task BatchWithProgressStreamsCachedToolsListResponseOverSse()
+    {
+        await using var host = await McpHttpTestHost.StartAsync(CreateApplication());
+        using var client = host.CreateClient();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var batch = McpHttpWire.Batch(
+            McpHttpWire.ModernRequest(
+                1,
+                "tools/call",
+                """{"name":"acme.echo","arguments":{"value":"sse"}}""",
+                """{"progressToken":"p-sse"}"""),
+            McpHttpWire.ModernRequest(2, "tools/list"));
+
+        using var response = await client.SendAsync(
+            McpHttpTestHost.Post(batch),
+            cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+
+        var text = await response.Content.ReadAsStringAsync(cancellationToken);
+        var events = McpHttpTestHost.ParseSseNodes(text);
+        var responses = Assert.Single(events.OfType<JsonArray>())
+            .Select(node => node!.AsObject())
+            .ToArray();
+        Assert.Equal([1, 2], responses.Select(item => (int?)item["id"]));
+
+        var call = responses.Single(item => (int?)item["id"] == 1);
+        Assert.Equal("sse", (string?)call["result"]!["structuredContent"]!["data"]!["value"]);
+
+        var list = responses.Single(item => (int?)item["id"] == 2);
+        Assert.Equal("complete", (string?)list["result"]!["resultType"]);
+        Assert.Contains(
+            list["result"]!["tools"]!.AsArray(),
+            node => (string?)node!["name"] == "acme.echo");
+    }
 }

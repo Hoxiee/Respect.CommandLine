@@ -47,6 +47,10 @@ return await application.RunAsync(args).ConfigureAwait(false);
 Start with [Getting started](getting-started.html) for the static surface, or jump to the
 [Cookbook](cookbook.html) for runnable recipes covering dynamic hosts, typed commands, validation,
 JSON output, completion, MCP security, testing, observability, plugins, processes, and migration.
+See [Showcase](showcase.html) for the runnable samples and migration tooling in this repository,
+and [Roadmap](roadmap.html) for current direction and pending adoption work.
+
+This documentation is published at <https://hoxiee.github.io/Respect.CommandLine/>.
 The same declarations can be served as an MCP server once you add `Respect.CommandLine.Mcp` and
 `.AddMcp()`; see [MCP server](mcp.html).
 

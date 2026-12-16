@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -26,7 +25,7 @@ internal sealed class McpRequestDispatcher
         _host = server.Host;
     }
 
-    internal async ValueTask<JsonObject> HandleRequestMessageAsync(
+    internal async ValueTask<McpResponseMessage> HandleRequestMessageAsync(
         McpInboundMessage message,
         McpSessionState state,
         IMcpOutbound? outbound,
@@ -41,11 +40,18 @@ internal sealed class McpRequestDispatcher
                 state,
                 outbound,
                 cancellationToken).ConfigureAwait(false);
-            return McpProtocolJson.Success(message.Id!, result);
+
+            if (result.CachedJson is { } cached)
+            {
+                return new McpResponseMessage(message.Id!, cached);
+            }
+
+            return new McpResponseMessage(McpProtocolJson.Success(message.Id!, result.Node!));
         }
         catch (McpRpcException exception)
         {
-            return McpProtocolJson.Error(message.Id, exception.Code, exception.Message, exception.RpcData);
+            return new McpResponseMessage(
+                McpProtocolJson.Error(message.Id, exception.Code, exception.Message, exception.RpcData));
         }
         catch (OperationCanceledException)
         {
@@ -53,14 +59,14 @@ internal sealed class McpRequestDispatcher
         }
         catch (Exception)
         {
-            return McpProtocolJson.Error(
+            return new McpResponseMessage(McpProtocolJson.Error(
                 message.Id,
                 McpErrorCodes.InternalError,
-                "Internal error.");
+                "Internal error."));
         }
     }
 
-    private async ValueTask<JsonObject> HandleRequestAsync(
+    private async ValueTask<McpDispatchResult> HandleRequestAsync(
         string method,
         JsonObject? parameters,
         bool modern,
@@ -105,7 +111,7 @@ internal sealed class McpRequestDispatcher
                 {
                     RejectCursor(parameters);
                     var projection = await _server.GetProjectionAsync(cancellationToken).ConfigureAwait(false);
-                    return HandleToolsList(projection, context);
+                    return projection.GetToolsListResultJson(context);
                 }
 
             case "tools/call":
@@ -195,19 +201,6 @@ internal sealed class McpRequestDispatcher
 
         McpServerShapes.AddCaching(result);
         return McpServerShapes.FinishResult(result, context, identity);
-    }
-
-    private JsonObject HandleToolsList(McpCatalogProjection projection, McpProtocolContext context)
-    {
-        var tools = new JsonArray();
-
-        foreach (var tool in projection.Tools)
-        {
-            tools.Add((JsonNode?)McpServerShapes.Tool(tool, context));
-        }
-
-        var result = new JsonObject { ["tools"] = tools };
-        return FinishOptionalCaching(result, context);
     }
 
     private async ValueTask<JsonObject> HandleToolsCall(

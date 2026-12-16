@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Hoxiee/Respect.CommandLine/security/advisories/new
+    about: Report security issues privately. Read SECURITY.md for scope; please do not open a public issue.
+  - name: Security policy
+    url: https://github.com/Hoxiee/Respect.CommandLine/blob/master/SECURITY.md
+    about: Supported versions, security scope, and the plugin trust boundary.
+  - name: Documentation
+    url: https://hoxiee.github.io/Respect.CommandLine/
+    about: Guides, cookbook, MCP, migration, and reference documentation.
+  - name: Contributing guide
+    url: https://github.com/Hoxiee/Respect.CommandLine/blob/master/CONTRIBUTING.md
+    about: Build, test, public API baseline, and pull request expectations.

@@ -3,7 +3,7 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## Unreleased
+## 1.1.0 - 2026-12-16
 
 ### Added
 
@@ -108,6 +108,29 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 - **`ConsoleOutput` envelope suppression.** An internal seam used by protocol-owning commands such
   as `mcp serve` so the global `--json` cannot append an envelope after a raw standard-output
   stream.
+- **CI and release coverage.** A dedicated .NET 8 runtime test job runs the full suite on the
+  `net8.0` target; the MCP conformance workflow also runs the Streamable HTTP harness; the pack and
+  release verification jobs run `scripts/smoke-install.sh` against only the packed packages with an
+  isolated NuGet cache and CLI home.
+
+### Performance
+
+- **MCP hot path.** Tool metadata, annotations, output schemas, protocol-era tool arrays,
+  `tools/list` results, and the manifest are cached as immutable UTF-8 slices per catalog snapshot;
+  stdio and HTTP emit cached result bytes directly without rebuilding JSON nodes or strings.
+  `McpLineReader`/`McpFrameWriter` reuse buffers and pool serialization memory. In the 1000-tool
+  benchmark `tools/list` drops from ~20.3 ms / 25.9 MB per request to **~0.004 ms / 4.1 KB**
+  (>99.9% less allocation), warm `mcp describe` allocations drop **61%**, cold describe **45%**,
+  and `tools/call` about **20%**. See `docs/benchmarks.md`.
+- **CLI cold startup and invocation.** `RespectDiagnostics` defers loading
+  `System.Diagnostics.DiagnosticSource` and creating its `ActivitySource`, `Meter`, counter, and
+  histogram until telemetry is actually present; plain invocations take a synchronous fast path
+  without an async state machine, `InProcessInvoker` completes synchronous handlers without a state
+  machine, root leaf routing skips the full router, telemetry path formatting is deferred, and the
+  default converter registry is built in one dictionary pass. On the shared benchmark host process
+  startup for 1/1000 commands improved from 73.7/78.6 ms to 63.7/67.1 ms (~14%) and in-process cold
+  1000-command work from 3.54 ms to 2.74 ms, while keeping the dynamic catalog and all diagnostics.
+  ReadyToRun/Native AOT guidance remains in `docs/benchmarks.md`.
 
 ### Fixed
 

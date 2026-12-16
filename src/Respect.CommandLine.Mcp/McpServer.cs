@@ -200,32 +200,7 @@ public sealed class McpServer
     public async ValueTask<JsonObject> DescribeAsync(CancellationToken cancellationToken = default)
     {
         var projection = await GetProjectionAsync(cancellationToken).ConfigureAwait(false);
-        var identity = Identity;
-        var context = new McpProtocolContext(true, McpVersions.Modern);
-        var tools = new JsonArray();
-
-        foreach (var tool in projection.Tools)
-        {
-            tools.Add((JsonNode?)McpServerShapes.Tool(tool, context));
-        }
-
-        var manifest = new JsonObject
-        {
-            ["server"] = McpServerShapes.ServerInfo(identity, context),
-            ["protocolVersions"] = McpJson.StringArray([McpVersions.Modern]),
-            ["legacyProtocolVersions"] = McpJson.StringArray(McpVersions.Legacy),
-            ["capabilities"] = McpServerShapes.Capabilities(_options, _host.SupportsCatalogChanges),
-            ["instructions"] = identity.Instructions,
-            ["tools"] = tools,
-            ["resources"] = _options.ExposeResources
-                ? McpResources.ListResources(context, identity.Name)
-                : new JsonArray(),
-            ["resourceTemplates"] = _options.ExposeResources
-                ? McpResources.ListResourceTemplates(context)
-                : new JsonArray(),
-        };
-
-        return manifest;
+        return projection.GetManifestJsonObject();
     }
 
     internal IMcpHost Host => _host;
@@ -236,20 +211,18 @@ public sealed class McpServer
 
     internal McpConfirmationState ConfirmationState => _confirmationState;
 
-    internal McpServerIdentity Identity
-    {
-        get
-        {
-            var application = _host.Options;
-            var name = string.IsNullOrWhiteSpace(_options.ServerName) ? application.Name : _options.ServerName!;
-            var title = string.IsNullOrWhiteSpace(_options.ServerTitle) ? name : _options.ServerTitle!;
-            var description = string.IsNullOrWhiteSpace(application.Description)
-                ? (string.IsNullOrWhiteSpace(application.Summary) ? null : application.Summary.Trim())
-                : application.Description.Trim();
-            var instructions = _options.Instructions ?? DefaultInstructions(name);
+    internal McpServerIdentity Identity => BuildIdentity(_host.Options, _options);
 
-            return new McpServerIdentity(name, title, application.Version, description, instructions);
-        }
+    internal static McpServerIdentity BuildIdentity(ApplicationOptions application, McpOptions options)
+    {
+        var name = string.IsNullOrWhiteSpace(options.ServerName) ? application.Name : options.ServerName!;
+        var title = string.IsNullOrWhiteSpace(options.ServerTitle) ? name : options.ServerTitle!;
+        var description = string.IsNullOrWhiteSpace(application.Description)
+            ? (string.IsNullOrWhiteSpace(application.Summary) ? null : application.Summary.Trim())
+            : application.Description.Trim();
+        var instructions = options.Instructions ?? DefaultInstructions(name, options);
+
+        return new McpServerIdentity(name, title, application.Version, description, instructions);
     }
 
     internal async ValueTask<McpCatalogProjection> GetProjectionAsync(CancellationToken cancellationToken)
@@ -264,14 +237,20 @@ public sealed class McpServer
                 return _projection;
             }
 
-            var projection = McpCatalogProjection.Build(catalog, application, _options, _security);
+            var projection = McpCatalogProjection.Build(
+                catalog,
+                application,
+                _options,
+                _security,
+                BuildIdentity(application, _options),
+                _host.SupportsCatalogChanges);
             _projectionCatalog = catalog;
             _projection = projection;
             return projection;
         }
     }
 
-    private string DefaultInstructions(string name)
+    private static string DefaultInstructions(string name, McpOptions options)
     {
         var instructions =
             $"This MCP server exposes the commands of '{name}' as tools. Call a tool with a JSON object " +
@@ -279,7 +258,7 @@ public sealed class McpServer
             "structuredContent with status, exitCode, data, nextCommands, and diagnostics. When a call " +
             "fails, read diagnostics for codes, remedies, and suggestions before retrying.";
 
-        if (_options.ExposeResources)
+        if (options.ExposeResources)
         {
             instructions +=
                 " Read respect://commands for command descriptors and respect://schema/output for the " +

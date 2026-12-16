@@ -42,6 +42,7 @@
 <li><a href="index.html" aria-current="page">Overview</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
 </ul>
 </div>
 <div class="nav-group">
@@ -83,6 +84,7 @@
 <li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
 <li><a href="versioning.html">Versioning</a></li>
 <li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
 </ul>
 </div>
     </nav>
@@ -137,6 +139,9 @@ return await application.RunAsync(args).ConfigureAwait(false);</code></pre>
 <p>Start with <a href="getting-started.html">Getting started</a> for the static surface, or jump to the
 <a href="cookbook.html">Cookbook</a> for runnable recipes covering dynamic hosts, typed commands, validation,
 JSON output, completion, MCP security, testing, observability, plugins, processes, and migration.
+See <a href="showcase.html">Showcase</a> for the runnable samples and migration tooling in this repository,
+and <a href="roadmap.html">Roadmap</a> for current direction and pending adoption work.</p>
+<p>This documentation is published at <a href="https://hoxiee.github.io/Respect.CommandLine/" target="_blank" rel="noopener noreferrer">https://hoxiee.github.io/Respect.CommandLine/</a>.
 The same declarations can be served as an MCP server once you add <code>Respect.CommandLine.Mcp</code> and
 <code>.AddMcp()</code>; see <a href="mcp.html">MCP server</a>.</p>
 <h2 id="packages">Packages</h2>
@@ -160,9 +165,10 @@ The same declarations can be served as an MCP server once you add <code>Respect.
 <div class="page-cards">
 <a class="page-card" href="getting-started.html"><span class="page-card-title">Getting started</span><span class="page-card-desc">This guide builds a CLI whose commands are known at compile time. It does not use plugin loading, reflection, or assembly discovery. For a concept mapping fr...</span></a>
 <a class="page-card" href="cookbook.html"><span class="page-card-title">Cookbook</span><span class="page-card-desc">Runnable recipes for the patterns a Respect.CommandLine application usually needs. Every snippet uses the public API in this repository; the complete, compil...</span></a>
+<a class="page-card" href="showcase.html"><span class="page-card-title">Showcase</span><span class="page-card-desc">These are runnable first-party examples from this repository. They are real projects built and tested in CI, not mock-ups, and they show what Respect.Command...</span></a>
 <a class="page-card" href="mcp.html"><span class="page-card-title">MCP server</span><span class="page-card-desc">Respect.CommandLine.Mcp turns the command catalog into a Model Context Protocol server without a second declaration. Add the package and one call; the same d...</span></a>
 <a class="page-card" href="mcp-http.html"><span class="page-card-title">MCP over HTTP</span><span class="page-card-desc">Respect.CommandLine.Mcp.AspNetCore serves the same Respect.CommandLine MCP projection over the Streamable HTTP transport on ASP.NET Core minimal APIs. It reu...</span></a>
-<a class="page-card" href="mcp-conformance.html"><span class="page-card-title">MCP conformance</span><span class="page-card-desc">Respect.CommandLine.Mcp is verified from the outside by a versioned harness in scripts/mcp-conformance/ that drives samples/Sample.Typed over the real stdio...</span></a>
+<a class="page-card" href="mcp-conformance.html"><span class="page-card-title">MCP conformance</span><span class="page-card-desc">Respect.CommandLine.Mcp is verified from the outside by versioned harnesses in scripts/mcp-conformance/ that drive samples/Sample.Typed over the real stdio t...</span></a>
 <a class="page-card" href="completion.html"><span class="page-card-title">Shell completion</span><span class="page-card-desc">Completion is optional. Reference Respect.CommandLine.Completion and call AddCompletion(); an application that does not want a completion command does not re...</span></a>
 <a class="page-card" href="completion-cache.html"><span class="page-card-title">Cached completion</span><span class="page-card-desc">This is an opt-in, local optimization for applications whose catalog is a pure function of their build and a set of declared inputs. The host still owns disc...</span></a>
 <a class="page-card" href="completion-internals.html"><span class="page-card-title">Completion internals</span><span class="page-card-desc">Only worth reading if you are debugging a script or porting to a new shell. The engine, the protocol and the API are in completion.md.</span></a>
@@ -179,8 +185,9 @@ The same declarations can be served as an MCP server once you add <code>Respect.
 <a class="page-card" href="schema/index.html"><span class="page-card-title">JSON Schema</span><span class="page-card-desc">command-descriptor.schema.json is a JSON Schema (draft 2020-12) for the wire form of a CommandDescriptor. It exists so a non-.NET host, plugin, or GUI shell...</span></a>
 <a class="page-card" href="benchmarks.html"><span class="page-card-title">Benchmarks</span><span class="page-card-desc">Three reproducible benchmark suites live in the repository:</span></a>
 <a class="page-card" href="system-command-line-compatibility.html"><span class="page-card-title">System.CommandLine compatibility</span><span class="page-card-desc">Respect.CommandLine covers the ordinary-day-to-day surface of a System.CommandLine CLI, with a declarative data model and stronger bounded input handling. It...</span></a>
-<a class="page-card" href="versioning.html"><span class="page-card-title">Versioning</span><span class="page-card-desc">The current release is 1.0.0. All packages are released together under the same version and follow semantic versioning: compatible additions raise the minor...</span></a>
+<a class="page-card" href="versioning.html"><span class="page-card-title">Versioning</span><span class="page-card-desc">This tree prepares release 1.1.0; 1.0.0 remains the latest published release until the signed release workflow runs. All packages are released together under...</span></a>
 <a class="page-card" href="releasing.html"><span class="page-card-title">Releasing</span><span class="page-card-desc">Respect.CommandLine is released from .github/workflows/release.yml. All shipping packages are released together under one version from Directory.Build.props...</span></a>
+<a class="page-card" href="roadmap.html"><span class="page-card-title">Roadmap</span><span class="page-card-desc">This page describes the current direction of Respect.CommandLine. It is not a date-based commitment: priorities follow user feedback, compatibility obligatio...</span></a>
 </div>
     </article>
     <nav class="page-nav" aria-label="Page navigation">

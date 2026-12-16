@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Showcase · Respect.CommandLine</title>
+<meta name="description" content="These are runnable first-party examples from this repository. They are real projects built and tested in CI, not mock-ups, and they show what Respect.Command...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html" aria-current="page">Showcase</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#runnable-examples">Runnable examples</a></li>
+<li><a class="toc-depth-3" href="#samplecookbook-the-broad-tour">Sample.Cookbook — the broad tour</a></li>
+<li><a class="toc-depth-3" href="#sampletyped-attributes-source-generation-and-aot">Sample.Typed — attributes, source generation, and AOT</a></li>
+<li><a class="toc-depth-3" href="#samplemcphttp-streamable-http-mcp-host">Sample.McpHttp — Streamable HTTP MCP host</a></li>
+<li><a class="toc-depth-3" href="#sampleaot-native-aot-engine-proof">Sample.Aot — Native AOT engine proof</a></li>
+<li><a class="toc-depth-3" href="#migration-tooling-respectcommandlinemigration-and-analyzers">Migration tooling — Respect.CommandLine.Migration and analyzers</a></li>
+<li><a class="toc-depth-2" href="#other-first-party-samples">Other first-party samples</a></li>
+<li><a class="toc-depth-2" href="#criteria-for-listing-real-users">Criteria for listing real users</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="showcase">Showcase</h1>
+<p>These are runnable first-party examples from this repository. They are real projects built and
+tested in CI, not mock-ups, and they show what Respect.CommandLine does today.</p>
+<p>There are <strong>no third-party production users listed yet</strong>. We will not invent logos, quotes, or
+adopters; first-party samples stay labeled as first-party examples.</p>
+<h2 id="runnable-examples">Runnable examples</h2>
+<h3 id="samplecookbook-the-broad-tour">Sample.Cookbook — the broad tour</h3>
+<p><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Cookbook/Program.cs"><code>samples/Sample.Cookbook</code></a> is a compiled host with static
+and dynamic recipes: descriptor options, validation, schema and structured output, a typed command,
+grouped commands with completion, MCP projection, and a hidden in-process self-check.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet build samples/Sample.Cookbook/Sample.Cookbook.csproj
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook --help
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook build -j 4 src/App.csproj --json
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook greet Ada --times 2 --style jsonl
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook mcp describe
+samples/Sample.Cookbook/bin/Debug/net10.0/cookbook self-check</code></pre>
+<p>The <code>self-check</code> command exercises dynamic registration, plugins, testing helpers, captured
+execution, and observability in process. See the <a href="cookbook.html">Cookbook</a> guide for the recipes.</p>
+<h3 id="sampletyped-attributes-source-generation-and-aot">Sample.Typed — attributes, source generation, and AOT</h3>
+<p><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Typed/Program.cs"><code>samples/Sample.Typed</code></a> declares a command with attributes
+and <code>[Command]</code>/<code>[Option]</code>/<code>[Argument]</code>/<code>[Flag]</code>/<code>[Passthrough]</code>; the source generator produces the
+descriptor, binder, and enum mapping, and the same command is exposed as an MCP tool.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet build samples/Sample.Typed/Sample.Typed.csproj
+samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed greet Ada --times 2 --upper
+samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed greet Ada --style jsonl
+samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed greet --help
+samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed mcp describe</code></pre>
+<p>The project enables <code>PublishAot</code>, and CI publishes it to prove the generated descriptor, binder,
+enum switch, passthrough handling, and MCP projection compile under Native AOT with trim/AOT
+warnings treated as errors. The same binary is the target of the MCP conformance harness; see
+<a href="mcp-conformance.html">MCP conformance</a>.</p>
+<h3 id="samplemcphttp-streamable-http-mcp-host">Sample.McpHttp — Streamable HTTP MCP host</h3>
+<p><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.McpHttp/Program.cs"><code>samples/Sample.McpHttp</code></a> is a minimal ASP.NET Core host
+that registers a Respect application with <code>.AddRespectMcp()</code> and <code>.MapRespectMcp()</code>, binds an
+ephemeral loopback port, and prints the MCP endpoint URL.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet run --project samples/Sample.McpHttp
+# prints: RESPECT_MCP_HTTP_URL=http://127.0.0.1:&lt;port&gt;/mcp</code></pre>
+<p>Use the printed URL from an MCP HTTP client; the server exposes the read-only <code>sample.greet</code> tool
+with a declared output schema and serves JSON/SSE responses, session handling, and the transport
+guards described in <a href="mcp-http.html">MCP over Streamable HTTP</a>. Stop it with Ctrl+C. Package behavior
+is covered by the ASP.NET Core test suite, and the external HTTP conformance harness drives this
+sample over a real loopback endpoint with the official SDK transport and raw modern requests:</p>
+<pre data-lang="sh"><code class="language-sh">bash scripts/mcp-conformance/run-http.sh --strict</code></pre>
+<p>See <a href="mcp-conformance.html#streamable-http-conformance">MCP conformance</a> for coverage and limits.</p>
+<h3 id="sampleaot-native-aot-engine-proof">Sample.Aot — Native AOT engine proof</h3>
+<p><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Aot/Program.cs"><code>samples/Sample.Aot</code></a> is a small registry-based host published
+as a native executable to demonstrate that the engine&#39;s registration, routing, parsing, help,
+<code>--json</code>, and completion paths work under Native AOT.</p>
+<pre data-lang="sh"><code class="language-sh">dotnet publish samples/Sample.Aot -c Release -o aot
+./aot/Sample.Aot echo --upper hello
+./aot/Sample.Aot echo hello --json
+./aot/Sample.Aot echo --help</code></pre>
+<p>On Windows the published executable is <code>aot/Sample.Aot.exe</code>. <code>Sample.Aot</code> pairs with
+<code>Sample.CompletionFrontend</code> for the cached-completion walkthrough in
+<a href="completion-cache.html">Cached completion</a>.</p>
+<h3 id="migration-tooling-respectcommandlinemigration-and-analyzers">Migration tooling — <code>Respect.CommandLine.Migration</code> and analyzers</h3>
+<p>The migration scanner is a <code>dotnet tool</code> that reports concrete Respect equivalents for
+System.CommandLine constructs without modifying source files:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet tool install --global Respect.CommandLine.Migration
+respect-migrate scan src --format markdown
+respect-migrate scan . --json --fail-on blockers</code></pre>
+<p>For in-IDE diagnostics and safe code fixes, add the analyzer package to the project being
+migrated:</p>
+<pre data-lang="sh"><code class="language-sh">dotnet add package Respect.CommandLine.Analyzers</code></pre>
+<p>The scanner and analyzers complement each other: the scanner inventories a tree without building
+it, while the analyzer uses the compiler&#39;s semantic model for <code>RCLM001</code>–<code>RCLM024</code> diagnostics and
+code fixes where a direct conversion is well defined. See <a href="migration.html">Migration tool</a> and
+<a href="analyzers.html">Analyzers</a> for rules, limitations, and exit codes.</p>
+<h2 id="other-first-party-samples">Other first-party samples</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>Sample</th><th>What it demonstrates</th></tr></thead>
+<tbody>
+<tr><td><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Cli/Program.cs"><code>Sample.Cli</code></a></td><td>Static CLI host (<code>acme</code>) with grouped commands, completion, and plugin discovery.</td></tr>
+<tr><td><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Plugin/SamplePlugin.cs"><code>Sample.Plugin</code></a></td><td>A plugin referencing only <code>Respect.CommandLine.Abstractions</code>.</td></tr>
+<tr><td><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Worker/Program.cs"><code>Sample.Worker</code></a></td><td>Out-of-process worker over the stdio protocol.</td></tr>
+<tr><td><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.CompletionFrontend/Program.cs"><code>Sample.CompletionFrontend</code></a></td><td>AOT-published completion frontend for cached completion.</td></tr>
+</tbody>
+</table></div>
+<h2 id="criteria-for-listing-real-users">Criteria for listing real users</h2>
+<p>Third-party entries are added only when all of these are true:</p>
+<ol>
+<li><p>A real organization or project uses a published Respect.CommandLine package in production or
+in an actively maintained project.</p></li>
+<li><p>The use is publicly verifiable through a repository, product page, or public case study, and
+the organization has given permission to be listed.</p></li>
+<li><p>A maintainer has verified the description and that it refers to actual usage, not an
+evaluation or a dependency without integration.</p></li>
+<li><p>The listing is a short factual description with a link; it is not a paid endorsement.</p></li>
+</ol>
+<p>Entries are removed on request. To nominate a project, open an issue with the link and a short
+description of how it uses Respect.CommandLine.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="cookbook.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Cookbook</span></a>
+<a class="page-nav-link page-nav-next" href="mcp.html"><span class="page-nav-label">Next</span><span class="page-nav-title">MCP server</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

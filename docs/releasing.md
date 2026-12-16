@@ -27,7 +27,7 @@ files), `sbom.spdx.json`, and creates GitHub build provenance attestations for e
 
 ## Triggers, modes, and jobs
 
-- **Push of a `v*` tag** (for example `v1.0.0`) runs the full publish path: format check, tests,
+- **Push of a `v*` tag** (for example `v1.1.0`) runs the full publish path: format check, tests,
   `scripts/verify-pack.sh`, `dotnet pack`, mandatory signing, preflight, SBOM, provenance,
   artifacts, NuGet push, and GitHub release.
 - **`workflow_dispatch`** defaults to `mode: dry-run`. Dry-run runs the same format/test/pack gates,
@@ -43,7 +43,7 @@ combined into one job:
 
 | Job | Runs when | Permissions | Holds secrets | Purpose |
 |---|---|---|---|---|
-| `verify` | always | `contents: read` | none | Format, tests, `verify-pack.sh`, `dotnet pack`, preflight/checksums, SBOM; uploads `release-unsigned`. |
+| `verify` | always | `contents: read` | none | Format, tests, `verify-pack.sh`, `dotnet pack`, clean-cache install smoke, preflight/checksums, SBOM; uploads `release-unsigned`. |
 | `dry-run-attest` | dry-run only | `contents: read`, `id-token: write`, `attestations: write` | none | Downloads `release-unsigned`, checks `SHA256SUMS`, creates build provenance attestations, prints dry-run summary. |
 | `publish-nuget` | publish only | `contents: read`, `id-token: write` | signing certificate secrets, `NUGET_USER` | Downloads `release-unsigned`, verifies checksums, signs all packages/symbols, refreshes checksums, regenerates SBOM for signed artifacts, uploads `release-signed`, verifies signatures and pushes to NuGet. |
 | `attest` | publish only, after `publish-nuget` | `contents: read`, `id-token: write`, `attestations: write` | none | Downloads `release-signed`, checks `SHA256SUMS`, attests build provenance for the signed artifacts. |
@@ -54,7 +54,7 @@ every action is pinned to a full-length commit SHA with a `# vX` comment. Dry-ru
 that holds signing or NuGet secrets.
 
 For a dispatch dry-run on a branch, `tag` defaults to `v` plus the version in
-`Directory.Build.props`; you can pass an explicit tag (`v1.0.0`) and preflight will fail if it does
+`Directory.Build.props`; you can pass an explicit tag (`v1.1.0`) and preflight will fail if it does
 not match the repository and packed versions. On a tag ref, the checked-out tag is authoritative
 and a conflicting `tag` input fails.
 
@@ -129,21 +129,31 @@ The top-level workflow permission is `contents: read`.
    rm -rf artifacts
    dotnet restore Respect.CommandLine.slnx
    dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
-   bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.0.0
+   bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.1.0
    ```
 
-   Replace `v1.0.0` with the release tag. `--tag` may be omitted locally: it defaults to the version
+   Replace `v1.1.0` with the release tag. `--tag` may be omitted locally: it defaults to the version
    in `Directory.Build.props` (`v<VersionPrefix>[-<VersionSuffix>]`). Expected output ends with:
 
    ```text
-   preflight: tag v1.0.0 matches version 1.0.0 from Directory.Build.props.
+   preflight: tag v1.1.0 matches version 1.1.0 from Directory.Build.props.
    preflight: README.md embedded unchanged in 11 packages.
    preflight: verified 11 packages and 9 symbol packages.
    preflight: wrote .../artifacts/SHA256SUMS (20 SHA-256 entries).
    ```
 
    Check the checksums with `(cd artifacts && sha256sum -c SHA256SUMS)` (or `shasum -a 256 -c`).
-   `scripts/release-preflight.sh --help` documents all options.
+   `scripts/release-preflight.sh --help` documents all options. Also run the clean-cache install
+   smoke (the same step CI and release dry-runs execute):
+
+   ```sh
+   bash scripts/smoke-install.sh --packages-dir artifacts
+   ```
+
+   It installs the template and `respect-migrate` tool, restores projects for the core, testing,
+   HTTP MCP, and analyzer packages (with PackageSourceMapping pinning every `Respect.*` id to the
+   local feed while allowing missing SDK targeting packs from nuget.org), and runs the generated
+   template and testing smoke programs with an isolated NuGet cache and CLI home.
 4. Optional locally only: test the signing script against a throwaway certificate with
    `NUGET_SIGNING_CERT_PATH=... NUGET_SIGNING_CERT_PASSWORD=... bash scripts/release-sign.sh --packages-dir artifacts`
    (never commit or upload a certificate or password; NuGet.org rejects self-signed certificates).
@@ -152,9 +162,9 @@ The top-level workflow permission is `contents: read`.
    (format/test/pack/preflight/SBOM/upload, then checksum check/provenance/summary). Confirm the
    summary says nothing was signed, pushed, or released.
 6. Publish:
-   - Preferred: push the tag (`git tag v1.0.0 && git push origin v1.0.0`). The tag must point at the
-     commit whose `Directory.Build.props` version is `1.0.0`; preflight fails otherwise.
-   - Or run Actions → Release from the `v1.0.0` tag ref with `mode: publish` (on a branch this fails
+   - Preferred: push the tag (`git tag v1.1.0 && git push origin v1.1.0`). The tag must point at the
+     commit whose `Directory.Build.props` version is `1.1.0`; preflight fails otherwise.
+   - Or run Actions → Release from the `v1.1.0` tag ref with `mode: publish` (on a branch this fails
      by design).
 7. Verify the published release (see below) and, if anything is wrong, follow the rollback notes.
 
@@ -183,11 +193,11 @@ After a publish completes, verify independently:
 
 ```sh
 (cd artifacts && sha256sum -c SHA256SUMS)
-dotnet nuget verify --all Respect.CommandLine.1.0.0.nupkg
-dotnet tool install --global Respect.CommandLine.Migration --version 1.0.0
+dotnet nuget verify --all Respect.CommandLine.1.1.0.nupkg
+dotnet tool install --global Respect.CommandLine.Migration --version 1.1.0
 respect-migrate --help
-dotnet new install Respect.CommandLine.Templates::1.0.0
-dotnet add package Respect.CommandLine --version 1.0.0
+dotnet new install Respect.CommandLine.Templates::1.1.0
+dotnet add package Respect.CommandLine --version 1.1.0
 ```
 
 Also check the package page on nuget.org (signed badge, README, dependencies), the symbols index
@@ -207,7 +217,7 @@ artifacts.
   `.snupkg`, `SHA256SUMS`, and `sbom.spdx.json` using GitHub OIDC. Verify a downloaded asset with:
 
   ```sh
-  gh attestation verify Respect.CommandLine.1.0.0.nupkg --repo Hoxiee/Respect.CommandLine
+  gh attestation verify Respect.CommandLine.1.1.0.nupkg --repo Hoxiee/Respect.CommandLine
   ```
 
   Provenance attests the exact artifact bytes; if someone re-uploads a different file under the

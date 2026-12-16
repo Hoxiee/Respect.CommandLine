@@ -15,7 +15,8 @@ dotnet new respect-cli -n MyCli
 ```
 
 Pass `--Framework net8.0` to target .NET 8 instead of the default `net10.0` (both LTS frameworks
-are supported). The template creates `Program.cs` and `MyCli.csproj` with a `greet` command, an output schema,
+are supported), and `--RespectVersion X.Y.Z` to select a different Respect package version (the
+template defaults to the version it ships with). The template creates `Program.cs` and `MyCli.csproj` with a `greet` command, an output schema,
 `--help`/`--json`, and `.AddMcp()` already wired. Run `dotnet run -- greet --name Ada` or
 `dotnet run -- mcp describe`; publish with `dotnet publish -c Release -p:PublishAot=true` if you
 need a native binary. Continue with the manual setup below to add your own commands.

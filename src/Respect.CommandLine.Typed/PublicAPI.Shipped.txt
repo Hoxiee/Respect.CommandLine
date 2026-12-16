@@ -152,3 +152,5 @@ Respect.CommandLine.Typed.ValueAttribute.ValueAttribute(string! value) -> void
 Respect.CommandLine.Typed.ValueConverterAttribute
 Respect.CommandLine.Typed.ValueConverterAttribute.ConverterType.get -> System.Type!
 Respect.CommandLine.Typed.ValueConverterAttribute.ValueConverterAttribute(System.Type! converterType) -> void
+Respect.CommandLine.Typed.CommandAttribute.OutputType.get -> System.Type?
+Respect.CommandLine.Typed.CommandAttribute.OutputType.set -> void

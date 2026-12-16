@@ -7,6 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE)
 [![.NET 8 | 10](https://img.shields.io/badge/net-8.0%20%7C%2010.0-512BD4.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/Directory.Build.props)
 [![Native AOT ready](https://img.shields.io/badge/Native%20AOT-ready-brightgreen.svg)](https://github.com/Hoxiee/Respect.CommandLine/tree/master/samples/Sample.Aot)
+[![Docs](https://img.shields.io/badge/docs-hoxiee.github.io-2ea44f.svg)](https://hoxiee.github.io/Respect.CommandLine/)
 
 Respect.CommandLine is a small, dependency-free CLI framework for .NET 8 and .NET 10. Describe each command
 once with `CommandBuilder`; that immutable declaration drives routing, POSIX/GNU parsing, typed
@@ -283,47 +284,52 @@ remains Native AOT compatible.
 
 ## Performance
 
-Representative results from the repository's benchmarks on .NET 10.0.13, against
-System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2. Each comparison builds the same command
-shape for every framework, including 1-command and 1000-command cases, and discards handler
-output.
+Representative results from the repository's 1.1.0 optimization snapshot on .NET 10.0.13, against
+System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2, on a shared 12-logical-core host. Each
+comparison builds the same command shape for every framework, including 1-command and 1000-command
+cases, and discards handler output. Allocation counts are deterministic; timings vary with load.
 
-**In-process** (time / allocations, median of three runs pinned to one core):
+**In-process** (time / allocations):
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
-| Cold, 1 command + invoke | 0.012 ms / 6.9 KB | 0.008 ms / 8.7 KB | 0.130 ms / 110.0 KB |
-| Cold, 1000 commands + invoke | 1.65 ms / 1.35 MB | 1.23 ms / 2.42 MB | 20.0 ms / 10.47 MB |
-| Warm invoke, 1000 commands | 0.005 ms / 1.88 KB | 0.059 ms / 146 KB | 19.5 ms / 9.98 MB |
-| Root `--help`, 1000 commands | 0.174 ms / 518 KB | 2.19 ms / 2.51 MB | 47.8 ms / 21.19 MB |
+| Cold, 1 command + invoke | 0.014 ms / 8.52 KB | 0.008 ms / 8.68 KB | 0.141 ms / 110.9 KB |
+| Cold, 1000 commands + invoke | 2.74 ms / 2.46 MB | 1.50 ms / 2.42 MB | 24.85 ms / 10.49 MB |
+| Warm invoke, 1000 commands | 0.007 ms / 2.38 KB | 0.081 ms / 146.1 KB | 28.34 ms / 9.99 MB |
+| Root `--help`, 1000 commands | 2.62 ms / 2.01 MB | 2.34 ms / 2.51 MB | 49.84 ms / 21.18 MB |
 
 **Real process startup** (fresh OS process per sample, ordinary Release apphosts):
 
 | Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
 |---|---:|---:|---:|
-| Startup + 1 command + invoke | 54.4 ms | 33.1 ms | 75.3 ms |
-| Startup + 1000 commands + invoke | 58.2 ms | 36.0 ms | 99.8 ms |
-| Startup + 1000 commands + `--help` | 60.3 ms | 61.8 ms | 180.5 ms |
+| Startup + 1 command + invoke | 63.7 ms | 35.6 ms | 77.0 ms |
+| Startup + 1000 commands + invoke | 67.1 ms | 37.6 ms | 101.3 ms |
+| Startup + 1000 commands + `--help` | 78.0 ms | 63.0 ms | 183.0 ms |
 
-On the 1000-command cold path Respect is 1.34x System.CommandLine and allocates less; warm
-invocation and help are faster with far fewer allocations. Process startup is dominated by the
-.NET host and runtime/JIT: plain invocation is about 1.6x System.CommandLine in this
-framework-dependent deployment, while 1000-command root help is at parity or slightly faster.
+Warm invocation is dramatically faster with far fewer allocations; cold model construction,
+validation, and catalog building remain the gap to System.CommandLine (about 1.8x on the 1000-command
+cold path). The 1.1.0 work cut plain process startup for 1/1000 commands from 73.7/78.6 ms to
+63.7/67.1 ms and made the MCP 1000-tool `tools/list` hot path serve cached UTF-8 from ~20 ms /
+25.9 MB per request to ~0.004 ms / 4.1 KB. See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md)
+for the full methodology, MCP results, and caveats.
 
 For a latency-sensitive CLI, publish with ReadyToRun (`-p:PublishReadyToRun=true`, optionally with
-`--self-contained false` and a target RID). On the single-command scenario it cuts Respect's process
-startup from 55.5 ms to 32.8 ms, System.CommandLine's from 34.4 ms to 22.6 ms, and
-Spectre.Console.Cli's from 78.3 ms to 45.7 ms. Native AOT removes host/JIT startup almost entirely
-(the `Sample.Aot` binary starts in about 2–3 ms), with the restriction that dynamic plugin loading
-requires a JIT runtime.
+`--self-contained false` and a target RID). A paired 1000-command ReadyToRun run on the shared host
+measured **39.5 ms for Respect vs 24.7 ms for System.CommandLine** (an earlier quieter run measured
+32.8 ms vs 22.6 ms). Native AOT removes host/JIT startup almost entirely (the `Sample.Aot` binary
+starts in about 2–3 ms), with the restriction that dynamic plugin loading requires a JIT runtime.
 
 See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) for
 the full methodology, deployment guidance, caveats, and reproduction commands.
 
 ## Documentation
 
+The guides are also published as a static site at <https://hoxiee.github.io/Respect.CommandLine/>.
+
 | Guide | What it covers |
 |---|---|
+| [Showcase](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/showcase.md) | Runnable first-party examples, what each demonstrates, and how real users can be listed. |
+| [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) | Current release preparation, adoption status, and planned directions. |
 | [Getting started](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/getting-started.md) | Build a CLI, add subcommands, validate input, use configuration, enable completion, and declare typed commands. |
 | [System.CommandLine compatibility](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/system-command-line-compatibility.md) | Concept mapping, covered features, safety differences, and deliberate CLI-syntax deviations for teams migrating from System.CommandLine. |
 | [Migration tool](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/migration-tool.md) | `respect-migrate scan`: install, options, rule map, report shape, and limitations. |
@@ -350,10 +356,14 @@ the full methodology, deployment guidance, caveats, and reproduction commands.
 
 ## Project status
 
-`1.0.0` is the current stable release. The engine is covered by unit, conformance, completion,
-integration, and Native AOT build tests. The public API, plugin ABI, JSON envelope and diagnostic
-codes follow the versioning policy: compatible additions require a minor release, breaking changes
-a major release, and every change is recorded in the changelog.
+`1.0.0` is the latest published stable release. This tree is prepared for `1.1.0` — version,
+shipped public API baselines, changelog, package gates, and dry-run release automation are in
+place; publishing requires the signing secrets and NuGet Trusted Publishing policy described in
+[Releasing](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/releasing.md). The
+engine is covered by unit, conformance, completion, integration, .NET 8, and Native AOT build
+tests. The public API, plugin ABI, JSON envelope and diagnostic codes follow the versioning
+policy: compatible additions require a minor release, breaking changes a major release, and every
+change is recorded in the changelog.
 
 Current limits:
 

@@ -140,6 +140,9 @@ jobs:
           mkdir -p artifacts
           dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --no-restore --output artifacts
 
+      - name: Smoke-test clean package installs
+        run: bash scripts/smoke-install.sh --packages-dir artifacts
+
       # Validates tag/version, the 11 packages + 9 symbol packages, root README in every package,
       # package payloads, and writes SHA256SUMS over the packed files. Signing happens later, in the
       # publish-only job, which re-validates and refreshes the checksums.

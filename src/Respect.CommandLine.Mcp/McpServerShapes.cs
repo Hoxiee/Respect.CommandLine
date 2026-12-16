@@ -12,6 +12,9 @@ internal sealed record McpServerIdentity(
 internal static class McpServerShapes
 {
     internal static JsonObject Capabilities(McpOptions options, bool toolsListChanged)
+        => Capabilities(options.ExposeResources, toolsListChanged);
+
+    internal static JsonObject Capabilities(bool exposeResources, bool toolsListChanged)
     {
         var tools = new JsonObject();
 
@@ -25,7 +28,7 @@ internal static class McpServerShapes
             ["tools"] = tools,
         };
 
-        if (options.ExposeResources)
+        if (exposeResources)
         {
             capabilities["resources"] = new JsonObject();
         }
@@ -52,34 +55,6 @@ internal static class McpServerShapes
         }
 
         return info;
-    }
-
-    internal static JsonObject Tool(McpTool tool, McpProtocolContext context)
-    {
-        var json = new JsonObject
-        {
-            ["name"] = tool.Name,
-        };
-
-        if (context.SupportsTitles && !string.IsNullOrWhiteSpace(tool.Title))
-        {
-            json["title"] = tool.Title;
-        }
-
-        json["description"] = tool.Description;
-        json["inputSchema"] = tool.InputSchema.DeepClone();
-
-        if (context.SupportsOutputSchema)
-        {
-            json["outputSchema"] = McpSchema.CreateOutputSchema(tool.OutputSchema);
-        }
-
-        if (context.Modern || string.CompareOrdinal(context.Version, "2025-03-26") >= 0)
-        {
-            json["annotations"] = tool.BuildAnnotations();
-        }
-
-        return json;
     }
 
     internal static JsonObject FinishResult(

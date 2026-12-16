@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Roadmap · Respect.CommandLine</title>
+<meta name="description" content="This page describes the current direction of Respect.CommandLine. It is not a date-based commitment: priorities follow user feedback, compatibility obligatio...">
+<link rel="stylesheet" href="assets/site.css">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<script>
+(() => {
+  try {
+    const theme = localStorage.getItem("respect-docs-theme");
+    if (theme === "light" || theme === "dark") {
+      document.documentElement.dataset.theme = theme;
+    }
+  } catch {
+  }
+})();
+</script>
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="index.html">
+    <span class="brand-mark" aria-hidden="true">R</span>
+    <span>Respect.CommandLine <span class="brand-subtitle">Documentation</span></span>
+  </a>
+  <div class="header-actions">
+    <a class="header-link" href="https://github.com/Hoxiee/Respect.CommandLine">GitHub</a>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Theme</button>
+  </div>
+</header>
+<div class="site-layout">
+  <aside class="sidebar" aria-label="Documentation navigation">
+    <nav class="site-nav">
+<div class="nav-group">
+<h2 class="nav-group-title">Start here</h2>
+<ul class="nav-links">
+<li><a href="index.html">Overview</a></li>
+<li><a href="getting-started.html">Getting started</a></li>
+<li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">AI &amp; integration</h2>
+<ul class="nav-links">
+<li><a href="mcp.html">MCP server</a></li>
+<li><a href="mcp-http.html">MCP over HTTP</a></li>
+<li><a href="mcp-conformance.html">MCP conformance</a></li>
+<li><a href="completion.html">Shell completion</a></li>
+<li><a href="completion-cache.html">Cached completion</a></li>
+<li><a href="completion-internals.html">Completion internals</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Extensibility &amp; migration</h2>
+<ul class="nav-links">
+<li><a href="plugins.html">Plugins</a></li>
+<li><a href="out-of-process.html">Out-of-process</a></li>
+<li><a href="migration.html">Migration</a></li>
+<li><a href="analyzers.html">Analyzers</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Output &amp; runtime</h2>
+<ul class="nav-links">
+<li><a href="json-output.html">JSON output</a></li>
+<li><a href="diagnostics.html">Diagnostics</a></li>
+<li><a href="help-output.html">Help output</a></li>
+<li><a href="testing.html">Testing</a></li>
+<li><a href="observability.html">Observability</a></li>
+</ul>
+</div>
+<div class="nav-group">
+<h2 class="nav-group-title">Project reference</h2>
+<ul class="nav-links">
+<li><a href="architecture.html">Architecture</a></li>
+<li><a href="schema/index.html">JSON Schema</a></li>
+<li><a href="benchmarks.html">Benchmarks</a></li>
+<li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
+<li><a href="versioning.html">Versioning</a></li>
+<li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html" aria-current="page">Roadmap</a></li>
+</ul>
+</div>
+    </nav>
+<div class="toc">
+<h2 class="toc-title">On this page</h2>
+<ul class="toc-links">
+<li><a class="toc-depth-2" href="#recently-completed">Recently completed</a></li>
+<li><a class="toc-depth-2" href="#now">Now</a></li>
+<li><a class="toc-depth-2" href="#next">Next</a></li>
+<li><a class="toc-depth-2" href="#later">Later</a></li>
+</ul>
+</div>
+  </aside>
+  <main id="main" class="content">
+    <article class="prose">
+<h1 id="roadmap">Roadmap</h1>
+<p>This page describes the current direction of Respect.CommandLine. It is not a date-based
+commitment: priorities follow user feedback, compatibility obligations in
+<a href="versioning.html">Versioning</a>, and what can be verified with runnable tests and benchmarks.
+Released changes are recorded in <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md">CHANGELOG.md</a>; the current stable release and known
+limits are in <a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/README.md">README.md</a>.</p>
+<h2 id="recently-completed">Recently completed</h2>
+<ul>
+<li><p><strong>1.0.0 stable foundation.</strong> Immutable command descriptors, dynamic catalog registration, parsing,
+binding, help, <code>--json</code> output, diagnostics, shell completion, plugins, out-of-process workers,
+testing helpers, and observability.</p></li>
+<li><p><strong>MCP server and conformance harness.</strong> <code>Respect.CommandLine.Mcp</code> projects the catalog over
+stdio with generated tool schemas, resources, security policy, confirmation, and audit. The
+external harness in <code>scripts/mcp-conformance/</code> drives <code>samples/Sample.Typed</code> with the pinned
+official TypeScript SDK and raw modern/legacy frames, and runs in CI; see
+<a href="mcp-conformance.html">MCP conformance</a>.</p></li>
+<li><p><strong>MCP over Streamable HTTP.</strong> <code>Respect.CommandLine.Mcp.AspNetCore</code> serves the same projection
+over ASP.NET Core minimal APIs, with a minimal loopback host in <code>samples/Sample.McpHttp</code>,
+package tests, and a loopback conformance harness (<code>scripts/mcp-conformance/run-http.sh</code>); see
+<a href="mcp-http.html">MCP over Streamable HTTP</a>.</p></li>
+<li><p><strong>Migration path.</strong> <code>Respect.CommandLine.Migration</code> (<code>respect-migrate scan</code>) inventories
+System.CommandLine source trees without building them, and <code>Respect.CommandLine.Analyzers</code>
+provides Roslyn diagnostics and safe code fixes; see <a href="migration.html">Migration tool</a> and
+<a href="analyzers.html">Analyzers</a>.</p></li>
+<li><p><strong>Documentation and benchmarks.</strong> The dependency-free docs site, runnable cookbook and samples,
+and reproducible MCP/startup benchmarks; see <a href="showcase.html">Showcase</a> and
+<a href="benchmarks.html">Benchmarks</a>.</p></li>
+</ul>
+<h2 id="now">Now</h2>
+<ul>
+<li><p><strong>1.1.0 release (prepared; signed publish pending).</strong> The release changes include the HTTP MCP
+transport, migration tooling and analyzers, conformance harnesses, benchmarks, release
+automation, docs deployment, performance work, and docs site. The repository version and shipped
+public API baselines are updated for <code>1.1.0</code>, the changelog is finalized, and the release
+dry-run verifies format, tests, packages, SBOM, provenance attestations, and clean-cache package
+installs. Publishing to NuGet still requires the repository signing secrets
+(<code>NUGET_SIGNING_CERT_BASE64</code>, <code>NUGET_SIGNING_CERT_PASSWORD</code>) and the NuGet Trusted Publishing
+policy; until maintainers complete that step, the latest published stable version remains
+<code>1.0.0</code>.</p></li>
+<li><p><strong>GitHub Pages docs deployment.</strong> <code>scripts/build-docs-site.mjs</code> builds the Markdown guides into a
+static site, <code>.github/workflows/docs.yml</code> builds and deploys it on pushes to <code>master</code>, and the
+repository&#39;s GitHub Pages source is set to GitHub Actions at
+<a href="https://hoxiee.github.io/Respect.CommandLine/" target="_blank" rel="noopener noreferrer">https://hoxiee.github.io/Respect.CommandLine/</a>.</p></li>
+<li><p><strong>External adoption (pending).</strong> There are no verified third-party production users listed yet.
+We are looking for early adopters and will add entries to <a href="showcase.html">Showcase</a> only when
+they meet the stated criteria.</p></li>
+</ul>
+<h2 id="next">Next</h2>
+<ul>
+<li><p><strong>Learn from real 1.1.0 adopters.</strong> Collect feedback from applications using the published
+packages, especially migration tooling, MCP integration, and Native AOT scenarios; turn
+reproducible defects and adoption blockers into fixes and docs.</p></li>
+<li><p><strong>Keep MCP conformance current.</strong> Run the HTTP conformance harness in CI alongside the stdio
+job, re-run both harnesses against MCP protocol revisions, and update the documented client
+matrix (Claude Desktop, Cursor, VS Code) as clients and the specification change. Automated
+config-shape checks are not a substitute for manual client runs.</p></li>
+<li><p><strong>Improve the documented limits where justified.</strong> Known gaps are listed in
+<a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/README.md">README.md</a>, including single-worker out-of-process invocation, host-owned HTTP
+concerns (TLS termination, CORS, rate limiting, distributed sessions), JSON Schema covering the
+wire shape rather than runtime validation, and MCP features not implemented (prompts,
+completions, resource subscriptions, logging, tasks).</p></li>
+</ul>
+<h2 id="later">Later</h2>
+<ul>
+<li><p><strong>Evaluate deeper process and MCP capabilities only with demonstrated demand</strong>, such as worker
+reuse/pooling or additional MCP protocol features, without weakening the descriptor data model,
+diagnostics, or security boundaries.</p></li>
+<li><p><strong>Broaden performance and platform coverage</strong> as real workloads appear, guided by reproducible
+benchmarks rather than unverified claims.</p></li>
+</ul>
+<p>Have a concrete need or a production example that fits the criteria? Open an issue using the
+repository templates or start a discussion via the issue tracker.</p>
+    </article>
+    <nav class="page-nav" aria-label="Page navigation">
+<a class="page-nav-link page-nav-prev" href="releasing.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Releasing</span></a>
+    </nav>
+  </main>
+</div>
+<footer class="site-footer">
+  <p><a href="https://github.com/Hoxiee/Respect.CommandLine">Respect.CommandLine</a> documentation · MIT License · Built from the repository's Markdown guides.</p>
+</footer>
+</body>
+</html>

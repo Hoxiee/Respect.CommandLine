@@ -15,7 +15,7 @@
     released together under this version (see docs/versioning.md).
   -->
   <PropertyGroup>
-    <VersionPrefix>1.0.0</VersionPrefix>
+    <VersionPrefix>1.1.0</VersionPrefix>
 
     <!--
       A build that needs a pre-release label passes

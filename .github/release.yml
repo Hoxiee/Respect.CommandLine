@@ -1,0 +1,28 @@
+changelog:
+  exclude:
+    labels:
+      - chore
+      - internal
+      - skip-changelog
+  categories:
+    - title: Features
+      labels:
+        - feature
+        - enhancement
+    - title: Fixes
+      labels:
+        - bug
+        - fix
+    - title: Performance
+      labels:
+        - performance
+    - title: Documentation and infrastructure
+      labels:
+        - documentation
+        - docs
+        - infrastructure
+        - build
+        - ci
+    - title: Other changes
+      labels:
+        - "*"

@@ -16,6 +16,7 @@ namespace Respect.CommandLine;
 internal static class McpSchema
 {
     private static readonly JsonObject OutputSchema = BuildOutputSchema();
+    internal static readonly byte[] DefaultOutputSchemaJson = McpJson.SerializeUtf8(OutputSchema);
 
     internal static JsonObject CreateOutputSchema(JsonObject? payloadSchema = null)
     {
@@ -48,6 +49,9 @@ internal static class McpSchema
 
         return schema;
     }
+
+    internal static byte[] CreateOutputSchemaJson(JsonObject payloadSchema)
+        => McpJson.SerializeUtf8(CreateOutputSchema(payloadSchema));
 
     internal static JsonObject? TryParsePayloadSchema(string? schemaJson)
     {

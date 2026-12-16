@@ -10,13 +10,22 @@
 #
 # Usage:
 #   scripts/test.sh [Debug|Release] [--no-build]
+#
+# Set TEST_TARGET_FRAMEWORK=net8.0 to build and run the test executables against .NET 8
+# instead of the default net10.0.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 configuration=${1:-Debug}
+framework=${TEST_TARGET_FRAMEWORK:-net10.0}
+build_args=()
+if [[ "$framework" != "net10.0" ]]; then
+    build_args+=("-p:TestTargetFramework=$framework")
+fi
+
 if [[ "${2:-}" != "--no-build" ]]; then
-    dotnet build Respect.CommandLine.slnx --configuration "$configuration" --nologo
+    dotnet build Respect.CommandLine.slnx --configuration "$configuration" --nologo "${build_args[@]}"
 fi
 
 projects=(
@@ -35,7 +44,7 @@ projects=(
 
 total=0
 for project in "${projects[@]}"; do
-    executable="tests/$project/bin/$configuration/net10.0/$project"
+    executable="tests/$project/bin/$configuration/$framework/$project"
     [[ -f "$executable" ]] || executable="$executable.exe"
     [[ -f "$executable" ]] || {
         echo "test: missing test executable for $project (build $configuration first)" >&2

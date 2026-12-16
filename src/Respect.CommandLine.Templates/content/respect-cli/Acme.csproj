@@ -9,8 +9,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Respect.CommandLine" Version="1.0.0" />
-    <PackageReference Include="Respect.CommandLine.Mcp" Version="1.0.0" />
+    <PackageReference Include="Respect.CommandLine" Version="RESPECT_PACKAGE_VERSION" />
+    <PackageReference Include="Respect.CommandLine.Mcp" Version="RESPECT_PACKAGE_VERSION" />
   </ItemGroup>
 
 </Project>

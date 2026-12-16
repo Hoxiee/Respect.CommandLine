@@ -149,12 +149,56 @@ public static class CommandRouter
     {
         ArgumentNullException.ThrowIfNull(catalog);
 
+        var input = tokens.IsDefault ? [] : tokens;
+
+        if (TryFastLeafRoute(catalog, input, out var fast))
+        {
+            return fast;
+        }
+
+        return RouteSlow(catalog, input, options);
+    }
+
+    private static bool TryFastLeafRoute(
+        CommandCatalog catalog,
+        ImmutableArray<InputToken> input,
+        out RouteResult result)
+    {
+        result = null!;
+
+        if (input.IsEmpty)
+        {
+            return false;
+        }
+
+        var text = input[0].Text;
+
+        if (text.Length == 0
+            || text[0] == '-'
+            || !catalog.TryGetRoot(text, out var command)
+            || command is null
+            || command.HasChildren
+            || command.Descriptor.Visibility == CommandVisibility.Deprecated
+            || command.Descriptor.DeprecationMessage is { Length: > 0 })
+        {
+            return false;
+        }
+
+        var remaining = input.Length == 1 ? [] : input.Slice(1, input.Length - 1);
+        result = new RouteResult(command, [text], remaining, []);
+        return true;
+    }
+
+    private static RouteResult RouteSlow(
+        CommandCatalog catalog,
+        ImmutableArray<InputToken> input,
+        ParserOptions? options)
+    {
         var effective = options ?? ParserOptions.Default;
         string? singlePath = null;
         ImmutableArray<string>.Builder? pathBuilder = null;
         ImmutableArray<InputToken>.Builder? remainingBuilder = null;
         ImmutableArray<Diagnostic>.Builder? diagnostics = null;
-        var input = tokens.IsDefault ? [] : tokens;
 
         CatalogCommand? current = null;
         CommandSyntax? syntax = null;

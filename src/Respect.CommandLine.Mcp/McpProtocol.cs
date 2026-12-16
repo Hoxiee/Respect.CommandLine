@@ -105,12 +105,14 @@ internal sealed class McpLineReader(Stream stream, int maxFrameBytes)
         new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private readonly byte[] _buffer = new byte[4096];
+    private byte[] _line = new byte[256];
+    private int _lineLength;
     private int _offset;
     private int _count;
 
     internal async ValueTask<McpLineReadResult> ReadLineAsync(CancellationToken cancellationToken)
     {
-        using var line = new MemoryStream();
+        _lineLength = 0;
         var tooLong = false;
 
         while (true)
@@ -127,12 +129,12 @@ internal sealed class McpLineReader(Stream stream, int maxFrameBytes)
                         return new McpLineReadResult(McpLineKind.TooLarge, null);
                     }
 
-                    if (line.Length == 0)
+                    if (_lineLength == 0)
                     {
                         return new McpLineReadResult(McpLineKind.EndOfStream, null);
                     }
 
-                    return Decode(line);
+                    return Decode();
                 }
             }
 
@@ -141,14 +143,17 @@ internal sealed class McpLineReader(Stream stream, int maxFrameBytes)
 
             if (newline >= 0)
             {
-                if (!tooLong && line.Length + newline > maxFrameBytes)
-                {
-                    tooLong = true;
-                }
-
                 if (!tooLong)
                 {
-                    line.Write(available[..newline]);
+                    if (_lineLength + newline > maxFrameBytes)
+                    {
+                        tooLong = true;
+                        _lineLength = 0;
+                    }
+                    else
+                    {
+                        Append(available[..newline]);
+                    }
                 }
 
                 _offset += newline + 1;
@@ -158,41 +163,63 @@ internal sealed class McpLineReader(Stream stream, int maxFrameBytes)
                     return new McpLineReadResult(McpLineKind.TooLarge, null);
                 }
 
-                return Decode(line);
-            }
-
-            if (!tooLong && line.Length + available.Length > maxFrameBytes)
-            {
-                tooLong = true;
-                line.SetLength(0);
+                return Decode();
             }
 
             if (!tooLong)
             {
-                line.Write(available);
+                if (_lineLength + available.Length > maxFrameBytes)
+                {
+                    tooLong = true;
+                    _lineLength = 0;
+                }
+                else
+                {
+                    Append(available);
+                }
             }
 
             _offset += available.Length;
         }
     }
 
-    private static McpLineReadResult Decode(MemoryStream line)
+    private void Append(ReadOnlySpan<byte> bytes)
     {
-        var bytes = line.GetBuffer().AsSpan(0, checked((int)line.Length));
-
-        if (bytes.Length > 0 && bytes[^1] == (byte)'\r')
+        if (bytes.IsEmpty)
         {
-            bytes = bytes[..^1];
+            return;
         }
 
-        if (bytes.Length == 0)
+        var required = _lineLength + bytes.Length;
+
+        if (required > _line.Length)
+        {
+            var doubled = _line.Length <= int.MaxValue / 2 ? _line.Length * 2 : maxFrameBytes;
+            var newSize = Math.Max(required, Math.Min(maxFrameBytes, doubled));
+            Array.Resize(ref _line, newSize);
+        }
+
+        bytes.CopyTo(_line.AsSpan(_lineLength));
+        _lineLength = required;
+    }
+
+    private McpLineReadResult Decode()
+    {
+        var length = _lineLength;
+
+        if (length > 0 && _line[length - 1] == (byte)'\r')
+        {
+            length--;
+        }
+
+        if (length == 0)
         {
             return new McpLineReadResult(McpLineKind.Empty, null);
         }
 
         try
         {
-            return new McpLineReadResult(McpLineKind.Line, Utf8.GetString(bytes));
+            return new McpLineReadResult(McpLineKind.Line, Utf8.GetString(_line, 0, length));
         }
         catch (DecoderFallbackException)
         {
@@ -213,24 +240,22 @@ internal sealed class McpFrameWriter(Stream stream) : IDisposable
 
     public void Dispose() => _gate.Dispose();
 
-    internal async ValueTask<bool> TryWriteAsync(JsonNode message, CancellationToken cancellationToken = default)
+    internal ValueTask<bool> TryWriteAsync(JsonNode message, CancellationToken cancellationToken = default)
+        => WriteCoreAsync(message, default, writeResponse: false, cancellationToken);
+
+    internal ValueTask<bool> TryWriteAsync(McpResponseMessage response, CancellationToken cancellationToken = default)
+        => WriteCoreAsync(null, response, writeResponse: true, cancellationToken);
+
+    private async ValueTask<bool> WriteCoreAsync(
+        JsonNode? message,
+        McpResponseMessage response,
+        bool writeResponse,
+        CancellationToken cancellationToken)
     {
         if (Faulted)
         {
             return false;
         }
-
-        var text = message.ToJsonString();
-
-        // One frame is one line. JSON escapes raw CR/LF inside strings already; this check is a
-        // guard against a future node type or custom encoder accidentally reintroducing one.
-        if (text.AsSpan().IndexOfAny('\n', '\r') >= 0)
-        {
-            text = text.Replace("\r", "\\r", StringComparison.Ordinal)
-                .Replace("\n", "\\n", StringComparison.Ordinal);
-        }
-
-        var bytes = Encoding.UTF8.GetBytes(text + "\n");
 
         try
         {
@@ -247,7 +272,25 @@ internal sealed class McpFrameWriter(Stream stream) : IDisposable
 
         try
         {
-            await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(false);
+            if (writeResponse)
+            {
+                await McpResponseWire.WriteAsync(
+                    stream,
+                    response,
+                    default,
+                    McpResponseWire.Newline,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await McpResponseWire.WriteNodeAsync(
+                    stream,
+                    message!,
+                    default,
+                    McpResponseWire.Newline,
+                    cancellationToken).ConfigureAwait(false);
+            }
+
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             return true;
         }

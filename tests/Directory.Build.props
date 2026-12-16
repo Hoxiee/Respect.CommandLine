@@ -4,6 +4,7 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <TargetFramework Condition="'$(TestTargetFramework)' != ''">$(TestTargetFramework)</TargetFramework>
     <!-- xunit.v3 test projects are self-contained Microsoft.Testing.Platform executables.
          `dotnet test` is pointed at that runner by the "test" section of global.json. -->
     <OutputType>Exe</OutputType>

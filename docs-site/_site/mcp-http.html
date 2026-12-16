@@ -42,6 +42,7 @@
 <li><a href="index.html">Overview</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
 </ul>
 </div>
 <div class="nav-group">
@@ -83,6 +84,7 @@
 <li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
 <li><a href="versioning.html">Versioning</a></li>
 <li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
 </ul>
 </div>
     </nav>
@@ -96,6 +98,7 @@
 <li><a class="toc-depth-2" href="#configuration">Configuration</a></li>
 <li><a class="toc-depth-3" href="#security-confirmation-progress-and-audit">Security, confirmation, progress, and audit</a></li>
 <li><a class="toc-depth-2" href="#limitations">Limitations</a></li>
+<li><a class="toc-depth-2" href="#conformance">Conformance</a></li>
 <li><a class="toc-depth-2" href="#smoke-commands">Smoke commands</a></li>
 </ul>
 </div>
@@ -273,6 +276,12 @@ limits apply to the request body read by the endpoint; configure Kestrel&#39;s l
 <li><p>Only one <code>McpHttpEndpoint</code> registration is resolved by parameterless <code>MapRespectMcp()</code>. Pass the
 server or application explicitly if you need multiple endpoints in one process.</p></li>
 </ul>
+<h2 id="conformance">Conformance</h2>
+<p><code>scripts/mcp-conformance/run-http.sh --strict</code> builds and drives <code>samples/Sample.McpHttp</code> with the
+official TypeScript SDK&#39;s <code>StreamableHTTPClientTransport</code> plus raw HTTP checks for the
+<code>2026-07-28</code> revision, session behavior, and default Host/Origin guards. See
+<a href="mcp-conformance.html#streamable-http-conformance">MCP conformance verification</a> for coverage and
+limitations.</p>
 <h2 id="smoke-commands">Smoke commands</h2>
 <p>Build and test the package directly from the repository:</p>
 <pre data-lang="sh"><code class="language-sh">dotnet build src/Respect.CommandLine.Mcp.AspNetCore/Respect.CommandLine.Mcp.AspNetCore.csproj -f net10.0

@@ -403,13 +403,14 @@ public sealed class ProcessInvokerTests
             StringComparison.Ordinal)
             ? "Release"
             : "Debug";
+        var framework = Path.GetFileName(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
         var executable = Path.Combine(
             root,
             "samples",
             "Sample.Worker",
             "bin",
             configuration,
-            "net10.0",
+            framework,
             OperatingSystem.IsWindows() ? "Sample.Worker.exe" : "Sample.Worker");
 
         return File.Exists(executable) ? executable : null;

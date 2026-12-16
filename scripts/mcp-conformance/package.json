@@ -8,7 +8,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node conformance.mjs"
+    "test": "node conformance.mjs",
+    "test:http": "node http-conformance.mjs --server ../../samples/Sample.McpHttp/bin/Debug/net10.0/Sample.McpHttp"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2"

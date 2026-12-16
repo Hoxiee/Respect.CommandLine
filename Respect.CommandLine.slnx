@@ -27,6 +27,7 @@
     <Project Path="samples/Sample.Cli/Sample.Cli.csproj" />
     <Project Path="samples/Sample.CompletionFrontend/Sample.CompletionFrontend.csproj" />
     <Project Path="samples/Sample.Cookbook/Sample.Cookbook.csproj" />
+    <Project Path="samples/Sample.McpHttp/Sample.McpHttp.csproj" />
     <Project Path="samples/Sample.Plugin/Sample.Plugin.csproj" />
     <Project Path="samples/Sample.Typed/Sample.Typed.csproj" />
     <Project Path="samples/Sample.Worker/Sample.Worker.csproj" />

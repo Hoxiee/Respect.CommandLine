@@ -29,6 +29,7 @@ const pageMetadata = {
   index: { label: "Overview", group: "Start here", order: 0 },
   "getting-started": { label: "Getting started", group: "Start here", order: 10 },
   cookbook: { label: "Cookbook", group: "Start here", order: 20 },
+  showcase: { label: "Showcase", group: "Start here", order: 25 },
   mcp: { label: "MCP server", group: "AI & integration", order: 30 },
   "mcp-http": { label: "MCP over HTTP", group: "AI & integration", order: 32 },
   "mcp-conformance": { label: "MCP conformance", group: "AI & integration", order: 34 },
@@ -55,7 +56,10 @@ const pageMetadata = {
   },
   versioning: { label: "Versioning", group: "Project reference", order: 78 },
   releasing: { label: "Releasing", group: "Project reference", order: 80 },
+  roadmap: { label: "Roadmap", group: "Project reference", order: 82 },
 };
+
+const rootPages = [{ file: "ROADMAP.md", key: "roadmap", outputPath: "roadmap.html", fallbackTitle: "Roadmap" }];
 
 function toPosix(value) {
   return value.split(path.sep).join("/");
@@ -268,6 +272,27 @@ function readPageSources() {
     title: extractTitle(indexMarkdown, "Overview"),
     description: extractDescription(indexMarkdown),
   });
+
+  for (const rootPage of rootPages) {
+    const sourcePath = path.join(repoRoot, rootPage.file);
+
+    if (!fs.existsSync(sourcePath)) {
+      continue;
+    }
+
+    const markdown = fs.readFileSync(sourcePath, "utf8");
+    pages.push({
+      sourcePath,
+      repoRel: rootPage.file,
+      sourceRel: rootPage.file,
+      key: rootPage.key,
+      isIndex: false,
+      outputPath: rootPage.outputPath,
+      markdown,
+      title: extractTitle(markdown, rootPage.fallbackTitle),
+      description: extractDescription(markdown),
+    });
+  }
 
   for (const docRel of docFiles) {
     const sourcePath = path.join(docsDir, ...docRel.split("/"));

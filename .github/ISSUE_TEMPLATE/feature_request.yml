@@ -1,0 +1,56 @@
+name: Feature request
+description: Propose a new capability or improvement to Respect.CommandLine.
+title: "feature: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem and the behavior you need. Respect.CommandLine favors commands as
+        immutable data, dynamic catalogs, stable diagnostics, and optional packages; explain how
+        the request fits those constraints.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what blocks you today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should happen? Include API sketches, command-line examples, or expected output if helpful.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds, other packages or tools, or why they are not sufficient.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: false
+      options:
+        - Core parsing, routing, binding, or help
+        - Output, diagnostics, or testing
+        - Completion
+        - Plugins or out-of-process execution
+        - Typed commands or source generation
+        - MCP server (stdio or Streamable HTTP)
+        - Migration tooling or analyzers
+        - Documentation or samples
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and did not find an existing request.
+          required: true

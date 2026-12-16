@@ -41,7 +41,19 @@ public sealed class ValueConverterRegistry
     /// <summary>
     /// Gets the registry holding every built-in converter and nothing else.
     /// </summary>
-    public static ValueConverterRegistry Default { get; } = Empty.With(BuiltInConverters.All);
+    public static ValueConverterRegistry Default { get; } = CreateDefault();
+
+    private static ValueConverterRegistry CreateDefault()
+    {
+        var builder = ImmutableDictionary.CreateBuilder<string, IValueConverter>(StringComparer.Ordinal);
+
+        foreach (var converter in BuiltInConverters.All)
+        {
+            builder[converter.TypeName] = converter;
+        }
+
+        return new ValueConverterRegistry(builder.ToImmutable());
+    }
 
     /// <summary>Gets the registered type names, in no particular order.</summary>
     public ImmutableArray<string> TypeNames => [.. _converters.Keys];

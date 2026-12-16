@@ -42,6 +42,7 @@
 <li><a href="index.html">Overview</a></li>
 <li><a href="getting-started.html" aria-current="page">Getting started</a></li>
 <li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
 </ul>
 </div>
 <div class="nav-group">
@@ -83,6 +84,7 @@
 <li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
 <li><a href="versioning.html">Versioning</a></li>
 <li><a href="releasing.html">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
 </ul>
 </div>
     </nav>
@@ -120,7 +122,8 @@ deliberate differences, see
 <pre data-lang="sh"><code class="language-sh">dotnet new install Respect.CommandLine.Templates
 dotnet new respect-cli -n MyCli</code></pre>
 <p>Pass <code>--Framework net8.0</code> to target .NET 8 instead of the default <code>net10.0</code> (both LTS frameworks
-are supported). The template creates <code>Program.cs</code> and <code>MyCli.csproj</code> with a <code>greet</code> command, an output schema,
+are supported), and <code>--RespectVersion X.Y.Z</code> to select a different Respect package version (the
+template defaults to the version it ships with). The template creates <code>Program.cs</code> and <code>MyCli.csproj</code> with a <code>greet</code> command, an output schema,
 <code>--help</code>/<code>--json</code>, and <code>.AddMcp()</code> already wired. Run <code>dotnet run -- greet --name Ada</code> or
 <code>dotnet run -- mcp describe</code>; publish with <code>dotnet publish -c Release -p:PublishAot=true</code> if you
 need a native binary. Continue with the manual setup below to add your own commands.</p>

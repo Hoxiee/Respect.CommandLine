@@ -33,6 +33,13 @@
           "description": ".NET 8 (LTS)"
         }
       ]
+    },
+    "RespectVersion": {
+      "type": "parameter",
+      "datatype": "text",
+      "description": "Version of the Respect.CommandLine packages referenced by the generated project.",
+      "defaultValue": "1.1.0",
+      "replaces": "RESPECT_PACKAGE_VERSION"
     }
   }
 }

@@ -196,6 +196,14 @@ duration exactly as described in [MCP server](mcp.md).
 - Only one `McpHttpEndpoint` registration is resolved by parameterless `MapRespectMcp()`. Pass the
   server or application explicitly if you need multiple endpoints in one process.
 
+## Conformance
+
+`scripts/mcp-conformance/run-http.sh --strict` builds and drives `samples/Sample.McpHttp` with the
+official TypeScript SDK's `StreamableHTTPClientTransport` plus raw HTTP checks for the
+`2026-07-28` revision, session behavior, and default Host/Origin guards. See
+[MCP conformance verification](mcp-conformance.md#streamable-http-conformance) for coverage and
+limitations.
+
 ## Smoke commands
 
 Build and test the package directly from the repository:

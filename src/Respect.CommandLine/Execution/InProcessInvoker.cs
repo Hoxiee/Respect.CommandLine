@@ -49,7 +49,7 @@ public sealed class InProcessInvoker : ICommandInvoker
 
     /// <inheritdoc/>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> is <see langword="null"/>.</exception>
-    public async ValueTask<CommandResult> InvokeAsync(CommandContext context, CancellationToken cancellationToken)
+    public ValueTask<CommandResult> InvokeAsync(CommandContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -59,50 +59,81 @@ public sealed class InProcessInvoker : ICommandInvoker
         {
             if (!_resolver.TryResolve(context.Descriptor.Id, out handler) || handler is null)
             {
-                return CommandResult.Failure(
+                return ValueTask.FromResult(CommandResult.Failure(
                     Diagnostic.Error(
                         DiagnosticCodes.NoHandler,
                         $"No handler is registered for '{context.Descriptor.Id.Value}'.",
-                        context.Descriptor.Name));
+                        context.Descriptor.Name)));
             }
         }
         catch (Exception exception) when (!RethrowExceptions)
         {
-            return CommandResult.Failure(
+            return ValueTask.FromResult(CommandResult.Failure(
                 Diagnostic.Error(
                     DiagnosticCodes.HandlerFailed,
                     $"Resolving a handler for '{context.Descriptor.Name}' failed: " +
                     $"{exception.GetType().Name}: {exception.Message}",
-                    context.Descriptor.Name));
+                    context.Descriptor.Name)));
         }
 
         try
         {
-            return await handler.ExecuteAsync(context, cancellationToken).ConfigureAwait(false);
+            var execution = handler.ExecuteAsync(context, cancellationToken);
+
+            if (execution.IsCompletedSuccessfully)
+            {
+                return execution;
+            }
+
+            return AwaitHandlerAsync(execution, context.Descriptor.Name);
         }
         catch (OperationCanceledException)
         {
-            return new CommandResult
-            {
-                ExitCode = ExitCodes.Cancelled,
-                Diagnostics =
-                [
-                    Diagnostic.Error(
-                        DiagnosticCodes.Cancelled,
-                        "The command was interrupted before it finished.",
-                        context.Descriptor.Name),
-                ],
-            };
+            return ValueTask.FromResult(Cancelled(context.Descriptor.Name));
         }
         catch (Exception exception) when (!RethrowExceptions)
         {
-            // The type name is in the message because "Object reference not set" without it is
-            // unactionable, and a stack trace on standard error is not this layer's decision.
-            return CommandResult.Failure(
-                Diagnostic.Error(
-                    DiagnosticCodes.HandlerFailed,
-                    $"{context.Descriptor.Name} failed: {exception.GetType().Name}: {exception.Message}",
-                    context.Descriptor.Name));
+            return ValueTask.FromResult(Failed(context.Descriptor.Name, exception));
         }
     }
+
+    private async ValueTask<CommandResult> AwaitHandlerAsync(
+        ValueTask<CommandResult> execution,
+        string commandName)
+    {
+        try
+        {
+            return await execution.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return Cancelled(commandName);
+        }
+        catch (Exception exception) when (!RethrowExceptions)
+        {
+            return Failed(commandName, exception);
+        }
+    }
+
+    private static CommandResult Cancelled(string commandName)
+        => new()
+        {
+            ExitCode = ExitCodes.Cancelled,
+            Diagnostics =
+            [
+                Diagnostic.Error(
+                    DiagnosticCodes.Cancelled,
+                    "The command was interrupted before it finished.",
+                    commandName),
+            ],
+        };
+
+    private static CommandResult Failed(string commandName, Exception exception)
+        => CommandResult.Failure(
+            Diagnostic.Error(
+                DiagnosticCodes.HandlerFailed,
+                // The type name is in the message because "Object reference not set" without it is
+                // unactionable, and a stack trace on standard error is not this layer's decision.
+                $"{commandName} failed: {exception.GetType().Name}: {exception.Message}",
+                commandName));
 }

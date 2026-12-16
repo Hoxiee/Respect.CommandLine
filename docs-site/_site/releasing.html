@@ -42,6 +42,7 @@
 <li><a href="index.html">Overview</a></li>
 <li><a href="getting-started.html">Getting started</a></li>
 <li><a href="cookbook.html">Cookbook</a></li>
+<li><a href="showcase.html">Showcase</a></li>
 </ul>
 </div>
 <div class="nav-group">
@@ -83,6 +84,7 @@
 <li><a href="system-command-line-compatibility.html">System.CommandLine compatibility</a></li>
 <li><a href="versioning.html">Versioning</a></li>
 <li><a href="releasing.html" aria-current="page">Releasing</a></li>
+<li><a href="roadmap.html">Roadmap</a></li>
 </ul>
 </div>
     </nav>
@@ -129,7 +131,7 @@ files), <code>sbom.spdx.json</code>, and creates GitHub build provenance attesta
 <code>.snupkg</code>, <code>SHA256SUMS</code>, and the SBOM.</p>
 <h2 id="triggers-modes-and-jobs">Triggers, modes, and jobs</h2>
 <ul>
-<li><p><strong>Push of a <code>v*</code> tag</strong> (for example <code>v1.0.0</code>) runs the full publish path: format check, tests,
+<li><p><strong>Push of a <code>v*</code> tag</strong> (for example <code>v1.1.0</code>) runs the full publish path: format check, tests,
 <code>scripts/verify-pack.sh</code>, <code>dotnet pack</code>, mandatory signing, preflight, SBOM, provenance,
 artifacts, NuGet push, and GitHub release.</p></li>
 <li><p><strong><code>workflow_dispatch</code></strong> defaults to <code>mode: dry-run</code>. Dry-run runs the same format/test/pack gates,
@@ -145,7 +147,7 @@ combined into one job:</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Job</th><th>Runs when</th><th>Permissions</th><th>Holds secrets</th><th>Purpose</th></tr></thead>
 <tbody>
-<tr><td><code>verify</code></td><td>always</td><td><code>contents: read</code></td><td>none</td><td>Format, tests, <code>verify-pack.sh</code>, <code>dotnet pack</code>, preflight/checksums, SBOM; uploads <code>release-unsigned</code>.</td></tr>
+<tr><td><code>verify</code></td><td>always</td><td><code>contents: read</code></td><td>none</td><td>Format, tests, <code>verify-pack.sh</code>, <code>dotnet pack</code>, clean-cache install smoke, preflight/checksums, SBOM; uploads <code>release-unsigned</code>.</td></tr>
 <tr><td><code>dry-run-attest</code></td><td>dry-run only</td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-unsigned</code>, checks <code>SHA256SUMS</code>, creates build provenance attestations, prints dry-run summary.</td></tr>
 <tr><td><code>publish-nuget</code></td><td>publish only</td><td><code>contents: read</code>, <code>id-token: write</code></td><td>signing certificate secrets, <code>NUGET_USER</code></td><td>Downloads <code>release-unsigned</code>, verifies checksums, signs all packages/symbols, refreshes checksums, regenerates SBOM for signed artifacts, uploads <code>release-signed</code>, verifies signatures and pushes to NuGet.</td></tr>
 <tr><td><code>attest</code></td><td>publish only, after <code>publish-nuget</code></td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-signed</code>, checks <code>SHA256SUMS</code>, attests build provenance for the signed artifacts.</td></tr>
@@ -156,7 +158,7 @@ combined into one job:</p>
 every action is pinned to a full-length commit SHA with a <code># vX</code> comment. Dry-run never enters a job
 that holds signing or NuGet secrets.</p>
 <p>For a dispatch dry-run on a branch, <code>tag</code> defaults to <code>v</code> plus the version in
-<code>Directory.Build.props</code>; you can pass an explicit tag (<code>v1.0.0</code>) and preflight will fail if it does
+<code>Directory.Build.props</code>; you can pass an explicit tag (<code>v1.1.0</code>) and preflight will fail if it does
 not match the repository and packed versions. On a tag ref, the checked-out tag is authoritative
 and a conflicting <code>tag</code> input fails.</p>
 <h2 id="required-repository-configuration-and-secrets">Required repository configuration and secrets</h2>
@@ -230,15 +232,21 @@ publishing):</p>
 <pre data-lang="sh"><code class="language-sh"> rm -rf artifacts
  dotnet restore Respect.CommandLine.slnx
  dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
- bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.0.0</code></pre>
-<p>Replace <code>v1.0.0</code> with the release tag. <code>--tag</code> may be omitted locally: it defaults to the version
+ bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.1.0</code></pre>
+<p>Replace <code>v1.1.0</code> with the release tag. <code>--tag</code> may be omitted locally: it defaults to the version
 in <code>Directory.Build.props</code> (<code>v&lt;VersionPrefix&gt;[-&lt;VersionSuffix&gt;]</code>). Expected output ends with:</p>
-<pre data-lang="text"><code class="language-text"> preflight: tag v1.0.0 matches version 1.0.0 from Directory.Build.props.
+<pre data-lang="text"><code class="language-text"> preflight: tag v1.1.0 matches version 1.1.0 from Directory.Build.props.
  preflight: README.md embedded unchanged in 11 packages.
  preflight: verified 11 packages and 9 symbol packages.
  preflight: wrote .../artifacts/SHA256SUMS (20 SHA-256 entries).</code></pre>
 <p>Check the checksums with <code>(cd artifacts &amp;&amp; sha256sum -c SHA256SUMS)</code> (or <code>shasum -a 256 -c</code>).
-<code>scripts/release-preflight.sh --help</code> documents all options.</p></li>
+<code>scripts/release-preflight.sh --help</code> documents all options. Also run the clean-cache install
+smoke (the same step CI and release dry-runs execute):</p>
+<pre data-lang="sh"><code class="language-sh"> bash scripts/smoke-install.sh --packages-dir artifacts</code></pre>
+<p>It installs the template and <code>respect-migrate</code> tool, restores projects for the core, testing,
+HTTP MCP, and analyzer packages (with PackageSourceMapping pinning every <code>Respect.*</code> id to the
+local feed while allowing missing SDK targeting packs from nuget.org), and runs the generated
+template and testing smoke programs with an isolated NuGet cache and CLI home.</p></li>
 <li><p>Optional locally only: test the signing script against a throwaway certificate with
 <code>NUGET_SIGNING_CERT_PATH=... NUGET_SIGNING_CERT_PASSWORD=... bash scripts/release-sign.sh --packages-dir artifacts</code>
 (never commit or upload a certificate or password; NuGet.org rejects self-signed certificates).</p></li>
@@ -248,9 +256,9 @@ optionally enter the tag, and wait for the <code>verify</code> and <code>dry-run
 summary says nothing was signed, pushed, or released.</p></li>
 <li><p>Publish:</p>
 <ul>
-<li><p>Preferred: push the tag (<code>git tag v1.0.0 &amp;&amp; git push origin v1.0.0</code>). The tag must point at the
-commit whose <code>Directory.Build.props</code> version is <code>1.0.0</code>; preflight fails otherwise.</p></li>
-<li><p>Or run Actions → Release from the <code>v1.0.0</code> tag ref with <code>mode: publish</code> (on a branch this fails
+<li><p>Preferred: push the tag (<code>git tag v1.1.0 &amp;&amp; git push origin v1.1.0</code>). The tag must point at the
+commit whose <code>Directory.Build.props</code> version is <code>1.1.0</code>; preflight fails otherwise.</p></li>
+<li><p>Or run Actions → Release from the <code>v1.1.0</code> tag ref with <code>mode: publish</code> (on a branch this fails
 by design).</p></li>
 </ul></li>
 <li><p>Verify the published release (see below) and, if anything is wrong, follow the rollback notes.</p></li>
@@ -276,11 +284,11 @@ step immediately before <code>dotnet nuget push</code>, and again inside the rel
 <code>gh release create</code>.</p>
 <p>After a publish completes, verify independently:</p>
 <pre data-lang="sh"><code class="language-sh">(cd artifacts &amp;&amp; sha256sum -c SHA256SUMS)
-dotnet nuget verify --all Respect.CommandLine.1.0.0.nupkg
-dotnet tool install --global Respect.CommandLine.Migration --version 1.0.0
+dotnet nuget verify --all Respect.CommandLine.1.1.0.nupkg
+dotnet tool install --global Respect.CommandLine.Migration --version 1.1.0
 respect-migrate --help
-dotnet new install Respect.CommandLine.Templates::1.0.0
-dotnet add package Respect.CommandLine --version 1.0.0</code></pre>
+dotnet new install Respect.CommandLine.Templates::1.1.0
+dotnet add package Respect.CommandLine --version 1.1.0</code></pre>
 <p>Also check the package page on nuget.org (signed badge, README, dependencies), the symbols index
 (<code>https://symbols.nuget.org/download/symbols</code>), the GitHub release assets, and the workflow run
 artifacts.</p>
@@ -295,7 +303,7 @@ so it describes the signed package set; it is uploaded as a workflow artifact an
 GitHub release.</p></li>
 <li><p><strong>Build provenance</strong>: <code>actions/attest-build-provenance@v2</code> attests the digests of every <code>.nupkg</code>,
 <code>.snupkg</code>, <code>SHA256SUMS</code>, and <code>sbom.spdx.json</code> using GitHub OIDC. Verify a downloaded asset with:</p>
-<pre data-lang="sh"><code class="language-sh">gh attestation verify Respect.CommandLine.1.0.0.nupkg --repo Hoxiee/Respect.CommandLine</code></pre>
+<pre data-lang="sh"><code class="language-sh">gh attestation verify Respect.CommandLine.1.1.0.nupkg --repo Hoxiee/Respect.CommandLine</code></pre>
 <p>Provenance attests the exact artifact bytes; if someone re-uploads a different file under the
 same name, verification fails. Reproduce a build from the attested tag/commit with the pinned
 <code>global.json</code> SDK.</p></li>
@@ -331,6 +339,7 @@ attestations for its own artifact digests, which are safe to ignore after the ru
     </article>
     <nav class="page-nav" aria-label="Page navigation">
 <a class="page-nav-link page-nav-prev" href="versioning.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Versioning</span></a>
+<a class="page-nav-link page-nav-next" href="roadmap.html"><span class="page-nav-label">Next</span><span class="page-nav-title">Roadmap</span></a>
     </nav>
   </main>
 </div>

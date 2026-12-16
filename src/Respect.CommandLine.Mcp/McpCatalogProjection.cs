@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -32,7 +33,11 @@ internal sealed class McpTool
 
     internal required string Description { get; init; }
 
-    internal required JsonObject InputSchema { get; init; }
+    internal required byte[] InputSchemaJson { get; init; }
+
+    internal required byte[] OutputSchemaJson { get; init; }
+
+    internal required byte[] AnnotationsJson { get; init; }
 
     internal required ImmutableArray<OptionDescriptor> Options { get; init; }
 
@@ -46,35 +51,8 @@ internal sealed class McpTool
 
     internal required bool ReadOnly { get; init; }
 
-    internal JsonObject? OutputSchema { get; init; }
-
     internal bool Destructive
         => !ReadOnly && (Effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) != 0;
-
-    internal JsonObject BuildAnnotations()
-    {
-        var annotations = new JsonObject
-        {
-            ["readOnlyHint"] = ReadOnly,
-        };
-
-        if (ReadOnly)
-        {
-            annotations["destructiveHint"] = false;
-            annotations["idempotentHint"] = true;
-        }
-        else if (Destructive)
-        {
-            annotations["destructiveHint"] = true;
-        }
-
-        if ((Effects & (CommandEffect.Network | CommandEffect.Process)) != 0)
-        {
-            annotations["openWorldHint"] = true;
-        }
-
-        return annotations;
-    }
 }
 
 internal sealed record McpDeniedTool(McpTool Tool, string Reason);
@@ -84,13 +62,25 @@ internal sealed record McpDeniedTool(McpTool Tool, string Reason);
 /// </summary>
 internal sealed class McpCatalogProjection
 {
+    private readonly McpServerIdentity _identity;
+    private readonly bool _exposeResources;
+    private readonly bool _supportsCatalogChanges;
+    private readonly object _cacheGate = new();
+    private readonly McpSerializedJson?[] _toolsArrays = new McpSerializedJson?[3];
+    private readonly McpSerializedJson?[] _toolsListResults = new McpSerializedJson?[4];
+    private McpSerializedJson? _manifestJson;
+    private int _manifestObserved;
+
     internal McpCatalogProjection(
         CommandCatalog catalog,
         ImmutableArray<McpTool> tools,
         ImmutableDictionary<string, McpTool> toolsByName,
         ImmutableDictionary<string, McpDeniedTool> deniedToolsByName,
         ImmutableDictionary<string, McpTool> toolsByCommandId,
-        int maxSuggestions)
+        int maxSuggestions,
+        McpServerIdentity identity,
+        bool exposeResources,
+        bool supportsCatalogChanges)
     {
         Catalog = catalog;
         Tools = tools;
@@ -98,6 +88,9 @@ internal sealed class McpCatalogProjection
         DeniedToolsByName = deniedToolsByName;
         ToolsByCommandId = toolsByCommandId;
         MaxSuggestions = maxSuggestions;
+        _identity = identity;
+        _exposeResources = exposeResources;
+        _supportsCatalogChanges = supportsCatalogChanges;
     }
 
     internal CommandCatalog Catalog { get; }
@@ -119,7 +112,9 @@ internal sealed class McpCatalogProjection
         CommandCatalog catalog,
         ApplicationOptions applicationOptions,
         McpOptions options,
-        McpSecurityPolicy security)
+        McpSecurityPolicy security,
+        McpServerIdentity identity,
+        bool supportsCatalogChanges)
     {
         var tools = ImmutableArray.CreateBuilder<McpTool>();
         var byName = ImmutableDictionary.CreateBuilder<string, McpTool>(StringComparer.Ordinal);
@@ -127,6 +122,10 @@ internal sealed class McpCatalogProjection
         var byCommandId = ImmutableDictionary.CreateBuilder<string, McpTool>(StringComparer.Ordinal);
         var usedNames = new HashSet<string>(StringComparer.Ordinal);
         var maxSuggestions = Math.Max(0, applicationOptions.Parser.MaxSuggestions);
+        var outputSchemas = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var annotationsCache = new Dictionary<(bool ReadOnly, bool Destructive, CommandEffect Effects), byte[]>();
+        var schemaBuffer = new McpBufferWriter(512);
+        using var schemaWriter = new Utf8JsonWriter(schemaBuffer);
 
         foreach (var command in catalog.EnumerateAll())
         {
@@ -135,7 +134,16 @@ internal sealed class McpCatalogProjection
                 continue;
             }
 
-            var tool = BuildTool(catalog, command, applicationOptions, options, usedNames);
+            var tool = BuildTool(
+                catalog,
+                command,
+                applicationOptions,
+                options,
+                usedNames,
+                outputSchemas,
+                annotationsCache,
+                schemaBuffer,
+                schemaWriter);
             var access = security.Evaluate(tool);
 
             if (!access.Allowed)
@@ -155,7 +163,10 @@ internal sealed class McpCatalogProjection
             byName.ToImmutable(),
             deniedByName.ToImmutable(),
             byCommandId.ToImmutable(),
-            maxSuggestions);
+            maxSuggestions,
+            identity,
+            options.ExposeResources,
+            supportsCatalogChanges);
     }
 
     private static bool ShouldExpose(CatalogCommand command, McpOptions options)
@@ -195,7 +206,11 @@ internal sealed class McpCatalogProjection
         CatalogCommand command,
         ApplicationOptions applicationOptions,
         McpOptions options,
-        HashSet<string> usedNames)
+        HashSet<string> usedNames,
+        Dictionary<string, byte[]> outputSchemas,
+        Dictionary<(bool ReadOnly, bool Destructive, CommandEffect Effects), byte[]> annotationsCache,
+        McpBufferWriter schemaBuffer,
+        Utf8JsonWriter schemaWriter)
     {
         var descriptor = command.Descriptor;
         var arguments = descriptor.Arguments;
@@ -344,8 +359,23 @@ internal sealed class McpCatalogProjection
 
         var readOnly = descriptor.Execution == CommandExecutionMode.ReadOnly
             && (effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) == 0;
+        var destructive = !readOnly
+            && (effects & (CommandEffect.FileWrite | CommandEffect.FileDelete)) != 0;
+        var outputSchemaJson = GetOutputSchemaJson(descriptor.OutputSchema, outputSchemas);
+        var annotationsKey = (readOnly, destructive, effects);
+
+        if (!annotationsCache.TryGetValue(annotationsKey, out var annotationsJson))
+        {
+            annotationsJson = BuildAnnotationsJson(readOnly, destructive, effects);
+            annotationsCache[annotationsKey] = annotationsJson;
+        }
 
         var name = MakeToolName(descriptor.Id, usedNames);
+        schemaBuffer.Clear();
+        schemaWriter.Reset(schemaBuffer);
+        inputSchema.WriteTo(schemaWriter);
+        schemaWriter.Flush();
+        var inputSchemaJson = schemaBuffer.ToArray();
 
         var tool = new McpTool
         {
@@ -353,14 +383,15 @@ internal sealed class McpCatalogProjection
             Name = name,
             Title = title,
             Description = BuildCommandDescription(descriptor, pathText),
-            InputSchema = inputSchema,
+            InputSchemaJson = inputSchemaJson,
+            OutputSchemaJson = outputSchemaJson,
+            AnnotationsJson = annotationsJson,
             Options = [.. visibleOptions],
             Arguments = arguments,
             PassthroughName = passthroughName,
             Parameters = parameters.ToImmutable(),
             Effects = effects,
             ReadOnly = readOnly,
-            OutputSchema = McpSchema.TryParsePayloadSchema(descriptor.OutputSchema),
         };
 
         usedNames.Add(name);
@@ -805,4 +836,361 @@ internal sealed class McpCatalogProjection
 
     private static string? NullIfWhiteSpace(string? value)
         => string.IsNullOrWhiteSpace(value) ? null : value;
+
+    private static byte[] GetOutputSchemaJson(string? payloadSchemaJson, Dictionary<string, byte[]> cache)
+    {
+        if (string.IsNullOrWhiteSpace(payloadSchemaJson))
+        {
+            return McpSchema.DefaultOutputSchemaJson;
+        }
+
+        if (cache.TryGetValue(payloadSchemaJson, out var cached))
+        {
+            return cached;
+        }
+
+        var payloadSchema = McpSchema.TryParsePayloadSchema(payloadSchemaJson);
+        var schemaJson = payloadSchema is null
+            ? McpSchema.DefaultOutputSchemaJson
+            : McpSchema.CreateOutputSchemaJson(payloadSchema);
+
+        cache[payloadSchemaJson] = schemaJson;
+        return schemaJson;
+    }
+
+    private static byte[] BuildAnnotationsJson(bool readOnly, bool destructive, CommandEffect effects)
+    {
+        var buffer = new McpBufferWriter(64);
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteBoolean("readOnlyHint", readOnly);
+
+            if (readOnly)
+            {
+                writer.WriteBoolean("destructiveHint", false);
+                writer.WriteBoolean("idempotentHint", true);
+            }
+            else if (destructive)
+            {
+                writer.WriteBoolean("destructiveHint", true);
+            }
+
+            if ((effects & (CommandEffect.Network | CommandEffect.Process)) != 0)
+            {
+                writer.WriteBoolean("openWorldHint", true);
+            }
+
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+
+        return buffer.ToArray();
+    }
+
+    internal McpSerializedJson GetToolsListResultJson(McpProtocolContext context)
+    {
+        var slot = ResultSlot(context);
+        var cached = Volatile.Read(ref _toolsListResults[slot]);
+
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        lock (_cacheGate)
+        {
+            cached = _toolsListResults[slot];
+
+            if (cached is null)
+            {
+                cached = BuildToolsListResultJsonLocked(slot);
+                Volatile.Write(ref _toolsListResults[slot], cached);
+            }
+
+            return cached;
+        }
+    }
+
+    internal JsonObject GetManifestJsonObject()
+    {
+        var cached = Volatile.Read(ref _manifestJson);
+
+        if (cached is not null)
+        {
+            return JsonNode.Parse(cached.Span)!.AsObject();
+        }
+
+        lock (_cacheGate)
+        {
+            cached = _manifestJson;
+
+            if (cached is not null)
+            {
+                return JsonNode.Parse(cached.Span)!.AsObject();
+            }
+
+            var manifest = BuildManifestNode();
+
+            // A one-shot `mcp describe` process calls this once: serializing into the warm cache
+            // would only add work and allocations. Repeated calls (embedded hosts, tests) cache
+            // the UTF-8 manifest on the second call and parse fresh copies afterwards.
+            if (Interlocked.Exchange(ref _manifestObserved, 1) == 0)
+            {
+                return manifest;
+            }
+
+            var buffer = new McpBufferWriter(EstimateManifestCapacity());
+
+            using (var writer = new Utf8JsonWriter(buffer))
+            {
+                manifest.WriteTo(writer);
+                writer.Flush();
+            }
+
+            Volatile.Write(ref _manifestJson, buffer.ToSerializedJson());
+            return manifest;
+        }
+    }
+
+    private static int ResultSlot(McpProtocolContext context)
+    {
+        if (context.Modern)
+        {
+            return 0;
+        }
+
+        if (context.SupportsOutputSchema)
+        {
+            return 1;
+        }
+
+        return string.CompareOrdinal(context.Version, "2025-03-26") >= 0 ? 2 : 3;
+    }
+
+    private enum ToolJsonShape
+    {
+        Full,
+        AnnotationsOnly,
+        Minimal,
+    }
+
+    private static ToolJsonShape ShapeForSlot(int slot)
+        => slot switch
+        {
+            0 or 1 => ToolJsonShape.Full,
+            2 => ToolJsonShape.AnnotationsOnly,
+            _ => ToolJsonShape.Minimal,
+        };
+
+    private McpSerializedJson BuildToolsListResultJsonLocked(int slot)
+    {
+        var toolsJson = GetToolsArrayJsonLocked(ShapeForSlot(slot));
+        var buffer = new McpBufferWriter(toolsJson.Span.Length + 256);
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("tools");
+            writer.WriteRawValue(toolsJson.Span, skipInputValidation: true);
+
+            if (slot == 0)
+            {
+                var context = new McpProtocolContext(true, McpVersions.Modern);
+                writer.WriteNumber("ttlMs", 0);
+                writer.WriteString("cacheScope", "public");
+                writer.WriteString("resultType", "complete");
+                writer.WritePropertyName("_meta");
+                writer.WriteStartObject();
+                writer.WritePropertyName("io.modelcontextprotocol/serverInfo");
+                WriteServerInfo(writer, _identity, context);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+
+        return buffer.ToSerializedJson();
+    }
+
+    private JsonObject BuildManifestNode()
+    {
+        var context = new McpProtocolContext(true, McpVersions.Modern);
+        var tools = new JsonArray();
+
+        foreach (var tool in Tools)
+        {
+            tools.Add((JsonNode?)BuildToolNode(tool));
+        }
+
+        return new JsonObject
+        {
+            ["server"] = McpServerShapes.ServerInfo(_identity, context),
+            ["protocolVersions"] = McpJson.StringArray([McpVersions.Modern]),
+            ["legacyProtocolVersions"] = McpJson.StringArray(McpVersions.Legacy),
+            ["capabilities"] = McpServerShapes.Capabilities(_exposeResources, _supportsCatalogChanges),
+            ["instructions"] = _identity.Instructions,
+            ["tools"] = tools,
+            ["resources"] = _exposeResources
+                ? McpResources.ListResources(context, _identity.Name)
+                : new JsonArray(),
+            ["resourceTemplates"] = _exposeResources
+                ? McpResources.ListResourceTemplates(context)
+                : new JsonArray(),
+        };
+    }
+
+    private static JsonObject BuildToolNode(McpTool tool)
+    {
+        var json = new JsonObject
+        {
+            ["name"] = tool.Name,
+        };
+
+        if (!string.IsNullOrWhiteSpace(tool.Title))
+        {
+            json["title"] = tool.Title;
+        }
+
+        json["description"] = tool.Description;
+        json["inputSchema"] = JsonNode.Parse(tool.InputSchemaJson)!;
+        json["outputSchema"] = JsonNode.Parse(tool.OutputSchemaJson)!;
+        json["annotations"] = BuildAnnotationsNode(tool);
+        return json;
+    }
+
+    private static JsonObject BuildAnnotationsNode(McpTool tool)
+    {
+        var annotations = new JsonObject
+        {
+            ["readOnlyHint"] = tool.ReadOnly,
+        };
+
+        if (tool.ReadOnly)
+        {
+            annotations["destructiveHint"] = false;
+            annotations["idempotentHint"] = true;
+        }
+        else if (tool.Destructive)
+        {
+            annotations["destructiveHint"] = true;
+        }
+
+        if ((tool.Effects & (CommandEffect.Network | CommandEffect.Process)) != 0)
+        {
+            annotations["openWorldHint"] = true;
+        }
+
+        return annotations;
+    }
+
+    private int EstimateManifestCapacity()
+    {
+        long estimate = 4096;
+
+        foreach (var tool in Tools)
+        {
+            estimate += 48 + tool.Name.Length + tool.Description.Length + tool.InputSchemaJson.Length;
+            estimate += 24 + tool.Title.Length + tool.OutputSchemaJson.Length;
+            estimate += 16 + tool.AnnotationsJson.Length;
+        }
+
+        return estimate is > 0 and < int.MaxValue ? (int)estimate : 4096;
+    }
+
+    private McpSerializedJson GetToolsArrayJsonLocked(ToolJsonShape shape)
+    {
+        var index = (int)shape;
+        var cached = _toolsArrays[index];
+
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        long estimate = 2;
+
+        foreach (var tool in Tools)
+        {
+            estimate += 48 + tool.Name.Length + tool.Description.Length + tool.InputSchemaJson.Length;
+            estimate += shape == ToolJsonShape.Full
+                ? 24 + tool.Title.Length + tool.OutputSchemaJson.Length
+                : 0;
+            estimate += shape == ToolJsonShape.Minimal ? 0 : 16 + tool.AnnotationsJson.Length;
+        }
+
+        var capacity = estimate is > 0 and < int.MaxValue ? (int)estimate : 4096;
+        var buffer = new McpBufferWriter(capacity);
+
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartArray();
+
+            foreach (var tool in Tools)
+            {
+                WriteToolJson(writer, tool, shape);
+            }
+
+            writer.WriteEndArray();
+            writer.Flush();
+        }
+
+        cached = buffer.ToSerializedJson();
+        _toolsArrays[index] = cached;
+        return cached;
+    }
+
+    private static void WriteToolJson(Utf8JsonWriter writer, McpTool tool, ToolJsonShape shape)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", tool.Name);
+
+        if (shape == ToolJsonShape.Full && !string.IsNullOrWhiteSpace(tool.Title))
+        {
+            writer.WriteString("title", tool.Title);
+        }
+
+        writer.WriteString("description", tool.Description);
+        writer.WritePropertyName("inputSchema");
+        writer.WriteRawValue(tool.InputSchemaJson, skipInputValidation: true);
+
+        if (shape == ToolJsonShape.Full)
+        {
+            writer.WritePropertyName("outputSchema");
+            writer.WriteRawValue(tool.OutputSchemaJson, skipInputValidation: true);
+        }
+
+        if (shape != ToolJsonShape.Minimal)
+        {
+            writer.WritePropertyName("annotations");
+            writer.WriteRawValue(tool.AnnotationsJson, skipInputValidation: true);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteServerInfo(
+        Utf8JsonWriter writer,
+        McpServerIdentity identity,
+        McpProtocolContext context)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("name", identity.Name);
+        writer.WriteString("version", identity.Version);
+
+        if (context.SupportsTitles && !string.IsNullOrWhiteSpace(identity.Title))
+        {
+            writer.WriteString("title", identity.Title);
+        }
+
+        if (context.Modern && !string.IsNullOrWhiteSpace(identity.Description))
+        {
+            writer.WriteString("description", identity.Description);
+        }
+
+        writer.WriteEndObject();
+    }
+
 }

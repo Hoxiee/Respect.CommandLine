@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -653,18 +654,11 @@ internal sealed class McpHttpEndpoint : IDisposable
 
             if (isBatch)
             {
-                var array = new JsonArray();
-
-                foreach (var response in responses)
-                {
-                    array.Add((JsonNode?)response);
-                }
-
-                await WriteJsonAsync(context, array, StatusCodes.Status200OK).ConfigureAwait(false);
+                await WriteJsonResponsesAsync(context, responses, StatusCodes.Status200OK).ConfigureAwait(false);
             }
             else
             {
-                await WriteJsonAsync(context, responses[0], StatusCodes.Status200OK).ConfigureAwait(false);
+                await WriteJsonResponseAsync(context, responses[0], StatusCodes.Status200OK).ConfigureAwait(false);
             }
         }
         finally
@@ -700,7 +694,7 @@ internal sealed class McpHttpEndpoint : IDisposable
             activeSession is not null ? activeSession.NextServerRequestId : NextServerRequestId,
             () => CancelQuietly(connection));
 
-        List<JsonObject> responses;
+        List<McpResponseMessage> responses;
 
         try
         {
@@ -730,22 +724,15 @@ internal sealed class McpHttpEndpoint : IDisposable
                 return;
             }
 
-            var array = new JsonArray();
-
-            foreach (var response in responses)
-            {
-                array.Add((JsonNode?)response);
-            }
-
-            await outbound.WriteAsync(array, connection.Token).ConfigureAwait(false);
+            await outbound.WriteResponsesAsync(responses, connection.Token).ConfigureAwait(false);
         }
         else if (responses.Count > 0)
         {
-            await outbound.WriteAsync(responses[0], connection.Token).ConfigureAwait(false);
+            await outbound.WriteResponseAsync(responses[0], connection.Token).ConfigureAwait(false);
         }
     }
 
-    private async ValueTask<List<JsonObject>> ExecuteMessagesAsync(
+    private async ValueTask<List<McpResponseMessage>> ExecuteMessagesAsync(
         HttpContext context,
         IReadOnlyList<McpInboundMessage> messages,
         McpHttpSession? activeSession,
@@ -754,7 +741,7 @@ internal sealed class McpHttpEndpoint : IDisposable
         Action onInitializeSucceeded,
         CancellationToken connectionToken)
     {
-        var responses = new List<JsonObject>();
+        var responses = new List<McpResponseMessage>();
         var requestAborted = context.RequestAborted;
 
         foreach (var message in messages)
@@ -775,7 +762,7 @@ internal sealed class McpHttpEndpoint : IDisposable
                 case McpInboundKind.Error:
                     if (message.ErrorResponse is not null)
                     {
-                        responses.Add(message.ErrorResponse);
+                        responses.Add(new McpResponseMessage(message.ErrorResponse));
                     }
 
                     break;
@@ -799,7 +786,7 @@ internal sealed class McpHttpEndpoint : IDisposable
                             {
                                 responses.Add(response);
 
-                                if (isInitialize && !response.ContainsKey("error"))
+                                if (isInitialize && !response.IsError)
                                 {
                                     onInitializeSucceeded();
                                 }
@@ -1038,34 +1025,68 @@ internal sealed class McpHttpEndpoint : IDisposable
         HttpContext context,
         CancellationToken cancellationToken)
     {
-        if (context.Request.ContentLength is { } length && length > _bodyLimit)
+        if (context.Request.ContentLength is { } declaredLength && declaredLength > _bodyLimit)
         {
             return new McpBodyReadResult(McpBodyStatus.TooLarge, null);
         }
 
-        using var buffer = new MemoryStream();
-        var chunk = new byte[16 * 1024];
-
-        int read;
-
-        while ((read = await context.Request.Body.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false)) > 0)
-        {
-            if (buffer.Length + read > _bodyLimit)
-            {
-                return new McpBodyReadResult(McpBodyStatus.TooLarge, null);
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
+        var maxCapacity = Math.Min((long)_bodyLimit + 1, int.MaxValue);
+        var initialCapacity = context.Request.ContentLength is { } contentLength && contentLength > 0
+            ? contentLength
+            : 16 * 1024;
+        var capacity = (int)Math.Min(Math.Max(initialCapacity, 256), maxCapacity);
+        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        var length = 0;
 
         try
         {
-            var text = StrictUtf8.GetString(buffer.GetBuffer(), 0, checked((int)buffer.Length));
-            return new McpBodyReadResult(McpBodyStatus.Ok, text);
+            while (true)
+            {
+                if (length == buffer.Length)
+                {
+                    var target = Math.Min((long)buffer.Length * 2, maxCapacity);
+
+                    if (target <= buffer.Length)
+                    {
+                        return new McpBodyReadResult(McpBodyStatus.TooLarge, null);
+                    }
+
+                    var next = ArrayPool<byte>.Shared.Rent((int)target);
+                    Buffer.BlockCopy(buffer, 0, next, 0, length);
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = next;
+                }
+
+                var read = await context.Request.Body.ReadAsync(
+                    buffer.AsMemory(length),
+                    cancellationToken).ConfigureAwait(false);
+
+                if (read == 0)
+                {
+                    break;
+                }
+
+                length += read;
+
+                if (length > _bodyLimit)
+                {
+                    return new McpBodyReadResult(McpBodyStatus.TooLarge, null);
+                }
+            }
+
+            try
+            {
+                var text = StrictUtf8.GetString(buffer, 0, length);
+                return new McpBodyReadResult(McpBodyStatus.Ok, text);
+            }
+            catch (DecoderFallbackException)
+            {
+                return new McpBodyReadResult(McpBodyStatus.InvalidEncoding, null);
+            }
         }
-        catch (DecoderFallbackException)
+        finally
         {
-            return new McpBodyReadResult(McpBodyStatus.InvalidEncoding, null);
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 
@@ -1211,12 +1232,50 @@ internal sealed class McpHttpEndpoint : IDisposable
         context.Response.Headers["X-Accel-Buffering"] = "no";
     }
 
-    private static async Task WriteJsonAsync(HttpContext context, JsonNode node, int statusCode)
+    private static void PrepareJsonResponse(HttpContext context, int statusCode)
     {
         context.Response.StatusCode = statusCode;
         context.Response.ContentType = "application/json; charset=utf-8";
         context.Response.Headers.CacheControl = "no-store";
-        await context.Response.WriteAsync(node.ToJsonString(), context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static async Task WriteJsonAsync(HttpContext context, JsonNode node, int statusCode)
+    {
+        PrepareJsonResponse(context, statusCode);
+        await McpResponseWire.WriteNodeAsync(
+            context.Response.Body,
+            node,
+            default,
+            default,
+            context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static async Task WriteJsonResponseAsync(
+        HttpContext context,
+        McpResponseMessage response,
+        int statusCode)
+    {
+        PrepareJsonResponse(context, statusCode);
+        await McpResponseWire.WriteAsync(
+            context.Response.Body,
+            response,
+            default,
+            default,
+            context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static async Task WriteJsonResponsesAsync(
+        HttpContext context,
+        IReadOnlyList<McpResponseMessage> responses,
+        int statusCode)
+    {
+        PrepareJsonResponse(context, statusCode);
+        await McpResponseWire.WriteBatchAsync(
+            context.Response.Body,
+            responses,
+            default,
+            default,
+            context.RequestAborted).ConfigureAwait(false);
     }
 
     private static Task WriteErrorAsync(HttpContext context, int statusCode, int code, string message)

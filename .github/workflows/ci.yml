@@ -88,6 +88,42 @@ jobs:
 
       - run: bash scripts/test.sh Release --no-build
 
+  test-net8:
+    name: Test (.NET 8 runtime)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+
+      - name: Install .NET 8 runtime beside the SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet_root="$(dirname "$(readlink -f "$(command -v dotnet)")")"
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o "$RUNNER_TEMP/dotnet-install.sh"
+          bash "$RUNNER_TEMP/dotnet-install.sh" --runtime dotnet --channel 8.0 \
+            --install-dir "$dotnet_root" --no-path
+          bash "$RUNNER_TEMP/dotnet-install.sh" --runtime aspnetcore --channel 8.0 \
+            --install-dir "$dotnet_root" --no-path
+          dotnet --list-runtimes
+
+      - name: Run tests on .NET 8
+        env:
+          TEST_TARGET_FRAMEWORK: net8.0
+        run: bash scripts/test.sh Release
+
+  performance:
+    name: MCP benchmark guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          global-json-file: global.json
+      - run: bash scripts/benchmark-guard.sh
+
   format:
     name: Format and API surface
     runs-on: ubuntu-latest
@@ -194,6 +230,9 @@ jobs:
         run: bash scripts/verify-pack.sh -p:ContinuousIntegrationBuild=true
 
       - run: dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --no-restore --output artifacts
+
+      - name: Smoke-test clean package installs
+        run: bash scripts/smoke-install.sh --packages-dir artifacts
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
