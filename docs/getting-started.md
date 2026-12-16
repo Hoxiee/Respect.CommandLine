@@ -401,6 +401,25 @@ var app = StaticCommandLineApplication.Create("acme", "1.0.0")
     .Build();
 ```
 
+For a fixed typed-only CLI, let the generator assemble the host instead. Add
+`[TypedHandler(typeof(GreetHandler))]` to the command and declare a partial application class:
+
+```csharp
+[TypedApplication("acme", Version = "1.0.0", Summary = "Acme developer tools.")]
+public static partial class AcmeHost
+{
+}
+
+// Program.cs
+return await AcmeHost.RunAsync(args);
+```
+
+The generated `AcmeHost` exposes `CreateBuilder()`, `Build()`, and `RunAsync(args)` with every
+`[Command]` type in the compilation. Simple invocations take a compiled route table and direct
+fast path without constructing the full catalog; help, `--json`, MCP, validation failures, and
+complex declarations fall back to the complete `StaticCommandLineApplication`. Use
+`AcmeHost.CreateBuilder().AddMcp().Build()` when the process needs MCP or other builder extensions.
+
 Attributes map to the same descriptor fields: `Requires`-style dependencies via `DependsOn`,
 `[Completion]`/`[CompletionProvider]` hints, `[ValueConverter]` custom types, `Secret`,
 `Effects`, `Group`/`Order`, `PayloadType`, `ReadOnly`, recursive options, passthrough and

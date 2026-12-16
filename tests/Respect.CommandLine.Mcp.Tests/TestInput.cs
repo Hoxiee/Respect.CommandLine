@@ -184,7 +184,25 @@ internal sealed class ObservableOutputStream : Stream
 
         lock (_gate)
         {
-            lines = Encoding.UTF8.GetString(_buffer.ToArray())
+            var length = (int)_buffer.Length;
+            var bytes = _buffer.GetBuffer();
+            var lastNewline = -1;
+
+            for (var index = length - 1; index >= 0; index--)
+            {
+                if (bytes[index] == (byte)'\n')
+                {
+                    lastNewline = index;
+                    break;
+                }
+            }
+
+            if (lastNewline < 0)
+            {
+                return Array.Empty<JsonObject>();
+            }
+
+            lines = Encoding.UTF8.GetString(bytes, 0, lastNewline + 1)
                 .Split('\n', StringSplitOptions.RemoveEmptyEntries);
         }
 

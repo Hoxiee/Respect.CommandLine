@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using ConsoleAppFramework;
 using Respect.CommandLine;
+using Respect.CommandLine.Benchmarks.Shared;
 using Spectre.Console;
 using Spectre.Console.Cli;
 using Scl = System.CommandLine;
@@ -14,7 +16,7 @@ internal static class Program
     private const double TargetMilliseconds = 200;
     private const int MaxIterations = 20_000;
 
-    private static readonly string[] InvokeArgs = ["cmd-999", "--kind=fast", "target"];
+    private static readonly string[] InvokeArgs = ["cmd-999", "--kind", "fast", "target"];
     private static readonly string[] HelpArgs = ["--help"];
 
     private static void Main()
@@ -22,7 +24,7 @@ internal static class Program
         Console.WriteLine("Respect.CommandLine cross-framework benchmark");
         Console.WriteLine(
             $"Respect {typeof(CommandLineApplication).Assembly.GetName().Version}, " +
-            "System.CommandLine 3.0.1, Spectre.Console.Cli 0.57.2");
+            "Respect.Typed (generated), ConsoleAppFramework 5.8.1, System.CommandLine 3.0.1, Spectre.Console.Cli 0.57.2");
         Console.WriteLine(
             $"{Environment.MachineName}, {Environment.ProcessorCount} logical cores, " +
             $"{System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
@@ -33,14 +35,14 @@ internal static class Program
             () =>
             {
                 var (app, _) = BuildRespect(1);
-                return RunRespect(app, ["cmd-0", "--kind=fast", "target"]);
+                return RunRespect(app, ["cmd-0", "--kind", "fast", "target"]);
             },
             () =>
             {
                 var (root, configuration) = BuildScl(1);
-                return RunScl(root, configuration, ["cmd-0", "--kind=fast", "target"]);
+                return RunScl(root, configuration, ["cmd-0", "--kind", "fast", "target"]);
             },
-            () => BuildSpectre(1).Run(["cmd-0", "--kind=fast", "target"]));
+            () => BuildSpectre(1).Run(["cmd-0", "--kind", "fast", "target"]));
 
         Measure(
             "cold 1000 commands + invoke",
@@ -54,20 +56,35 @@ internal static class Program
                 var (root, configuration) = BuildScl(LargeCount);
                 return RunScl(root, configuration, InvokeArgs);
             },
-            () => BuildSpectre(LargeCount).Run(InvokeArgs));
+            () => BuildSpectre(LargeCount).Run(InvokeArgs),
+            () => RunTyped(InvokeArgs),
+            () =>
+            {
+                var app = ConsoleApp.Create();
+                app.Run(InvokeArgs);
+                return 0;
+            });
 
         var (respectApp, _) = BuildRespect(LargeCount);
         var (sclRoot, sclConfiguration) = BuildScl(LargeCount);
         var spectreApp = BuildSpectre(LargeCount);
+        var cafApp = ConsoleApp.Create();
         EnsureRunning(respectApp.RunAsync(InvokeArgs).AsTask().GetAwaiter().GetResult(), "respect warmup");
         EnsureRunning(RunScl(sclRoot, sclConfiguration, InvokeArgs), "scl warmup");
         EnsureRunning(spectreApp.Run(InvokeArgs), "spectre warmup");
+        cafApp.Run(InvokeArgs);
 
         Measure(
             "warm invoke, 1000 commands",
             () => RunRespect(respectApp, InvokeArgs),
             () => RunScl(sclRoot, sclConfiguration, InvokeArgs),
-            () => spectreApp.Run(InvokeArgs));
+            () => spectreApp.Run(InvokeArgs),
+            () => RunTyped(InvokeArgs),
+            () =>
+            {
+                cafApp.Run(InvokeArgs);
+                return 0;
+            });
 
         Measure(
             "root --help, 1000 commands",
@@ -80,10 +97,23 @@ internal static class Program
         string name,
         Func<int> respect,
         Func<int> systemCommandLine,
-        Func<int> spectre)
+        Func<int> spectre,
+        Func<int>? typed = null,
+        Func<int>? consoleAppFramework = null)
     {
         Console.WriteLine($"== {name}");
         WriteResult("Respect.CommandLine", MeasureOne(respect, "Respect warmup"));
+
+        if (typed is not null)
+        {
+            WriteResult("Respect.Typed (gen)", MeasureOne(typed, "Respect.Typed warmup"));
+        }
+
+        if (consoleAppFramework is not null)
+        {
+            WriteResult("ConsoleAppFramework", MeasureOne(consoleAppFramework, "ConsoleAppFramework warmup"));
+        }
+
         WriteResult("System.CommandLine", MeasureOne(systemCommandLine, "System.CommandLine warmup"));
         WriteResult("Spectre.Console.Cli", MeasureOne(spectre, "Spectre warmup"));
         Console.WriteLine();
@@ -151,6 +181,9 @@ internal static class Program
 
     private static int RunRespect(CommandLineApplication app, string[] args)
         => app.RunAsync(args).AsTask().GetAwaiter().GetResult();
+
+    private static int RunTyped(string[] args)
+        => TypedBenchHost.RunAsync(args).AsTask().GetAwaiter().GetResult();
 
     private static (CommandLineApplication App, CommandRegistry Registry) BuildRespect(int count)
     {

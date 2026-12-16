@@ -124,8 +124,9 @@ samples/Sample.Cookbook/bin/Debug/net10.0/cookbook self-check</code></pre>
 execution, and observability in process. See the <a href="cookbook.html">Cookbook</a> guide for the recipes.</p>
 <h3 id="sampletyped-attributes-source-generation-and-aot">Sample.Typed — attributes, source generation, and AOT</h3>
 <p><a href="https://github.com/Hoxiee/Respect.CommandLine/blob/master/samples/Sample.Typed/Program.cs"><code>samples/Sample.Typed</code></a> declares a command with attributes
-and <code>[Command]</code>/<code>[Option]</code>/<code>[Argument]</code>/<code>[Flag]</code>/<code>[Passthrough]</code>; the source generator produces the
-descriptor, binder, and enum mapping, and the same command is exposed as an MCP tool.</p>
+and <code>[Command]</code>/<code>[Option]</code>/<code>[Argument]</code>/<code>[Flag]</code>/<code>[Passthrough]</code> plus <code>[TypedHandler]</code> and a
+<code>[TypedApplication]</code> host; the source generator produces the descriptor, binder, enum mapping,
+generated <code>CreateBuilder()</code>/<code>Build()</code> host, and the same command is exposed as an MCP tool.</p>
 <pre data-lang="sh"><code class="language-sh">dotnet build samples/Sample.Typed/Sample.Typed.csproj
 samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed greet Ada --times 2 --upper
 samples/Sample.Typed/bin/Debug/net10.0/Sample.Typed greet Ada --style jsonl

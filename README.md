@@ -227,7 +227,7 @@ the ownership rules.
 | `Respect.CommandLine` | `dotnet add package Respect.CommandLine` | Applications and hosts: registration, parsing, binding, help, diagnostics, output, and execution. |
 | `Respect.CommandLine.Completion` | `dotnet add package Respect.CommandLine.Completion` | Optional bash, zsh, fish, and PowerShell completion. |
 | `Respect.CommandLine.Process` | `dotnet add package Respect.CommandLine.Process` | Optional out-of-process command transport over stdio. |
-| `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping and completion provider registration. |
+| `Respect.CommandLine.Typed` | `dotnet add package Respect.CommandLine.Typed` | Optional attribute-declared typed command contracts with a trim/AOT-safe source-generated descriptor, binder, enum/converter mapping, completion providers, and a `[TypedApplication]` host with a direct fast invocation path and full static-app fallback. |
 | `Respect.CommandLine.Mcp` | `dotnet add package Respect.CommandLine.Mcp` | Optional Model Context Protocol server generation: `mcp serve` over stdio, generated tool schemas/annotations, progress, dynamic tool lists, `respect://` resources, structured results and diagnostics, security policy/confirmation/audit, and runtime security flags. |
 | `Respect.CommandLine.Mcp.AspNetCore` | `dotnet add package Respect.CommandLine.Mcp.AspNetCore` | Optional Streamable HTTP MCP transport for ASP.NET Core minimal APIs: `POST`/`GET`/`DELETE`, JSON or SSE responses, modern stateless requests, legacy `Mcp-Session-Id`, origin/Host checks, authorization hooks, and the same policy/progress/audit engine. |
 | `Respect.CommandLine.Analyzers` | `dotnet add package Respect.CommandLine.Analyzers` | Optional Roslyn analyzer and code-fix package for in-IDE System.CommandLine migration guidance (`RCLM001`–`RCLM024`) and safe code fixes. |
@@ -284,43 +284,40 @@ remains Native AOT compatible.
 
 ## Performance
 
-Representative results from the repository's 1.1.0 optimization snapshot on .NET 10.0.13, against
-System.CommandLine 3.0.1 and Spectre.Console.Cli 0.57.2, on a shared 12-logical-core host. Each
-comparison builds the same command shape for every framework, including 1-command and 1000-command
-cases, and discards handler output. Allocation counts are deterministic; timings vary with load.
+Representative results from the typed-generator optimization pass on .NET 10.0.13, against
+ConsoleAppFramework 5.8.1, System.CommandLine 3.0.1, and Spectre.Console.Cli 0.57.2, on a shared
+12-logical-core host. Each comparison builds the same command shape and discards handler output.
+Allocation counts are deterministic; timings vary with host load. The generated rows use 1000
+compile-time commands from `[TypedApplication]`, execute through `TypedCommandFastPath` for simple
+invocations, and fall back to the full static application for help, MCP, diagnostics, and complex
+declarations.
 
-**In-process** (time / allocations):
+**In-process, 1000 commands** (time / allocations):
 
-| Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
-|---|---:|---:|---:|
-| Cold, 1 command + invoke | 0.014 ms / 8.52 KB | 0.008 ms / 8.68 KB | 0.141 ms / 110.9 KB |
-| Cold, 1000 commands + invoke | 2.74 ms / 2.46 MB | 1.50 ms / 2.42 MB | 24.85 ms / 10.49 MB |
-| Warm invoke, 1000 commands | 0.007 ms / 2.38 KB | 0.081 ms / 146.1 KB | 28.34 ms / 9.99 MB |
-| Root `--help`, 1000 commands | 2.62 ms / 2.01 MB | 2.34 ms / 2.51 MB | 49.84 ms / 21.18 MB |
+| Scenario | Respect.CommandLine | Respect.Typed (gen) | ConsoleAppFramework | System.CommandLine | Spectre.Console.Cli |
+|---|---:|---:|---:|---:|---:|
+| Cold build + invoke | 6.103 ms / 2.50 MB | **0.003 ms / 744 B** | **<0.001 ms / 56 B** | 2.692 ms / 2.47 MB | 43.942 ms / 10.47 MB |
+| Warm invoke | 0.027 ms / 2.34 KB | **0.003 ms / 744 B** | **<0.001 ms / 24 B** | 0.134 ms / 146 KB | 32.811 ms / 9.99 MB |
 
-**Real process startup** (fresh OS process per sample, ordinary Release apphosts):
+**Real process startup, 1000 commands + invoke** (fresh OS process, ordinary Release apphosts):
 
-| Scenario | Respect.CommandLine | System.CommandLine | Spectre.Console.Cli |
-|---|---:|---:|---:|
-| Startup + 1 command + invoke | 63.7 ms | 35.6 ms | 77.0 ms |
-| Startup + 1000 commands + invoke | 67.1 ms | 37.6 ms | 101.3 ms |
-| Startup + 1000 commands + `--help` | 78.0 ms | 63.0 ms | 183.0 ms |
+| Respect.CommandLine | Respect.Typed (gen) | ConsoleAppFramework | System.CommandLine | Spectre.Console.Cli |
+|---:|---:|---:|---:|---:|
+| 66.2 ms | **27.6 ms** | **24.6 ms** | 37.0 ms | 100.3 ms |
 
-Warm invocation is dramatically faster with far fewer allocations; cold model construction,
-validation, and catalog building remain the gap to System.CommandLine (about 1.8x on the 1000-command
-cold path). The 1.1.0 work cut plain process startup for 1/1000 commands from 73.7/78.6 ms to
-63.7/67.1 ms and made the MCP 1000-tool `tools/list` hot path serve cached UTF-8 from ~20 ms /
-25.9 MB per request to ~0.004 ms / 4.1 KB. See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md)
-for the full methodology, MCP results, and caveats.
+The generated typed host removes catalog construction and the heavy invocation JIT path for
+ordinary commands: 1000-command process startup drops from 66.2 ms to 27.6 ms, ahead of
+System.CommandLine (37.0 ms) and close to ConsoleAppFramework (24.6 ms), while keeping descriptors,
+diagnostics, dynamic catalogs, shell completion, and MCP. Full `--help`/`mcp` paths intentionally
+stay on the complete static application. The earlier dynamic baseline remains available for hosts
+that register commands at runtime; MCP `tools/list` allocations dropped from ~25.9 MB per request
+to ~4.1 KB. See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md)
+for the full methodology, caveats, and reproduction commands.
 
 For a latency-sensitive CLI, publish with ReadyToRun (`-p:PublishReadyToRun=true`, optionally with
-`--self-contained false` and a target RID). A paired 1000-command ReadyToRun run on the shared host
-measured **39.5 ms for Respect vs 24.7 ms for System.CommandLine** (an earlier quieter run measured
-32.8 ms vs 22.6 ms). Native AOT removes host/JIT startup almost entirely (the `Sample.Aot` binary
-starts in about 2–3 ms), with the restriction that dynamic plugin loading requires a JIT runtime.
-
-See [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) for
-the full methodology, deployment guidance, caveats, and reproduction commands.
+`--self-contained false` and a target RID) or Native AOT. Native AOT removes host/JIT startup
+almost entirely (the `Sample.Aot` binary starts in about 2–3 ms), with the restriction that dynamic
+plugin loading requires a JIT runtime.
 
 ## Documentation
 

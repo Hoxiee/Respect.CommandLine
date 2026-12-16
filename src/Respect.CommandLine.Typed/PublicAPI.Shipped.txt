@@ -154,3 +154,23 @@ Respect.CommandLine.Typed.ValueConverterAttribute.ConverterType.get -> System.Ty
 Respect.CommandLine.Typed.ValueConverterAttribute.ValueConverterAttribute(System.Type! converterType) -> void
 Respect.CommandLine.Typed.CommandAttribute.OutputType.get -> System.Type?
 Respect.CommandLine.Typed.CommandAttribute.OutputType.set -> void
+Respect.CommandLine.Typed.TypedApplicationAttribute
+Respect.CommandLine.Typed.TypedApplicationAttribute.Description.get -> string?
+Respect.CommandLine.Typed.TypedApplicationAttribute.Description.set -> void
+Respect.CommandLine.Typed.TypedApplicationAttribute.Name.get -> string!
+Respect.CommandLine.Typed.TypedApplicationAttribute.Summary.get -> string?
+Respect.CommandLine.Typed.TypedApplicationAttribute.Summary.set -> void
+Respect.CommandLine.Typed.TypedApplicationAttribute.TypedApplicationAttribute(string! name) -> void
+Respect.CommandLine.Typed.TypedApplicationAttribute.Version.get -> string?
+Respect.CommandLine.Typed.TypedApplicationAttribute.Version.set -> void
+Respect.CommandLine.Typed.TypedApplicationExtensions
+Respect.CommandLine.Typed.TypedCommandFastPath
+Respect.CommandLine.Typed.TypedCommandRunner
+Respect.CommandLine.Typed.TypedHandlerAttribute
+Respect.CommandLine.Typed.TypedHandlerAttribute.HandlerType.get -> System.Type!
+Respect.CommandLine.Typed.TypedHandlerAttribute.TypedHandlerAttribute(System.Type! handlerType) -> void
+static Respect.CommandLine.Typed.TypedApplicationExtensions.AddTypedCommand<TArgs>(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, Respect.CommandLine.Typed.ITypedCommandHandler<TArgs!>! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+static Respect.CommandLine.Typed.TypedApplicationExtensions.AddTypedCommand(this Respect.CommandLine.StaticCommandLineApplicationBuilder! builder, Respect.CommandLine.CommandDescriptor! descriptor, System.Collections.Immutable.ImmutableArray<Respect.CommandLine.IValueConverter!> converters, Respect.CommandLine.ICommandHandler! handler) -> Respect.CommandLine.StaticCommandLineApplicationBuilder!
+static Respect.CommandLine.Typed.TypedCommandRunner.RunAsync<TArgs>(System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.ApplicationOptions! options, Respect.CommandLine.Typed.ITypedCommandHandler<TArgs!>! handler, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<int>
+static Respect.CommandLine.Typed.TypedCommandRunner.Create<TArgs>(Respect.CommandLine.ApplicationOptions! options, Respect.CommandLine.Typed.ITypedCommandHandler<TArgs!>! handler) -> Respect.CommandLine.StaticCommandLineApplication!
+static Respect.CommandLine.Typed.TypedCommandFastPath.TryRun<TArgs>(Respect.CommandLine.CommandDescriptor! descriptor, System.Collections.Generic.IReadOnlyList<string!>! arguments, Respect.CommandLine.Typed.ITypedCommandHandler<TArgs!>! handler, System.Threading.CancellationToken cancellationToken, out System.Threading.Tasks.ValueTask<int> result) -> bool

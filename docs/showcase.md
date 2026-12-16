@@ -29,8 +29,9 @@ execution, and observability in process. See the [Cookbook](cookbook.md) guide f
 ### Sample.Typed — attributes, source generation, and AOT
 
 [`samples/Sample.Typed`](../samples/Sample.Typed/Program.cs) declares a command with attributes
-and `[Command]`/`[Option]`/`[Argument]`/`[Flag]`/`[Passthrough]`; the source generator produces the
-descriptor, binder, and enum mapping, and the same command is exposed as an MCP tool.
+and `[Command]`/`[Option]`/`[Argument]`/`[Flag]`/`[Passthrough]` plus `[TypedHandler]` and a
+`[TypedApplication]` host; the source generator produces the descriptor, binder, enum mapping,
+generated `CreateBuilder()`/`Build()` host, and the same command is exposed as an MCP tool.
 
 ```sh
 dotnet build samples/Sample.Typed/Sample.Typed.csproj

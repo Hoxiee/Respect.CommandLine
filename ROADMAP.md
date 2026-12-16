@@ -30,6 +30,12 @@ limits are in [README.md](README.md).
 
 ## Now
 
+- **Typed generator fast path.** `[TypedApplication]` + `[TypedHandler]` now generate a packed
+  route table and direct fast invocation layer for fixed typed CLIs while retaining the full static
+  application for help, MCP, diagnostics, and complex declarations. Benchmarks show 1000-command
+  process startup at 27.6 ms and in-process invocation at 0.003 ms / 744 B; see
+  [Benchmarks](docs/benchmarks.md). Next candidates are generated fast help/MCP paths and
+  generator diagnostics for application-level conflicts.
 - **1.1.0 release (prepared; signed publish pending).** The release changes include the HTTP MCP
   transport, migration tooling and analyzers, conformance harnesses, benchmarks, release
   automation, docs deployment, performance work, and docs site. The repository version and shipped

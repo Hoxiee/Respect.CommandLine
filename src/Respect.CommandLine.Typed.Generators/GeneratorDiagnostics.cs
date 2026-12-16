@@ -56,6 +56,21 @@ internal static class GeneratorDiagnostics
         "Invalid typed command output type",
         "Typed command output type is invalid: {0}");
 
+    public static readonly DiagnosticDescriptor InvalidHandler = Create(
+        "RCLT011",
+        "Invalid typed handler declaration",
+        "Typed handler declaration is invalid: {0}");
+
+    public static readonly DiagnosticDescriptor MissingHandler = Create(
+        "RCLT012",
+        "Missing typed handler declaration",
+        "Typed application requires a handler: {0}");
+
+    public static readonly DiagnosticDescriptor InvalidApplication = Create(
+        "RCLT013",
+        "Invalid typed application declaration",
+        "Typed application declaration is invalid: {0}");
+
     private static DiagnosticDescriptor Create(string id, string title, string message)
         => new(id, title, message, Category, DiagnosticSeverity.Error, isEnabledByDefault: true);
 }

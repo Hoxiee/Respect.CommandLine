@@ -3,12 +3,13 @@
   <PropertyGroup>
     <RootNamespace>Respect.CommandLine.Typed</RootNamespace>
     <PackageId>Respect.CommandLine.Typed</PackageId>
-    <Description>Optional typed command contract and Roslyn source generator for Respect.CommandLine. Generates pure descriptors, AOT-safe binders, converters, and completion providers from attributed partial types.</Description>
+    <Description>Optional typed command contract and Roslyn source generator for Respect.CommandLine. Generates pure descriptors, AOT-safe binders, converters, completion providers, and an attributed application host with a compiled fast invocation path from partial types.</Description>
     <PackageTags>cli;command-line;dotnet;typed;source-generator;roslyn;aot;trimming</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../Respect.CommandLine.Abstractions/Respect.CommandLine.Abstractions.csproj" />
+    <ProjectReference Include="../Respect.CommandLine/Respect.CommandLine.csproj" />
 
     <!--
       The generator is an analyzer asset, not a runtime dependency. It is also packed into this

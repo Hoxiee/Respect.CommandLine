@@ -120,7 +120,7 @@ holding a name, options, arguments, help text, and metadata. It holds no delegat
 Respect.CommandLine                the engine. Registry, parser, binder, help, output, execution.
 Respect.CommandLine.Completion     the completion engine and the shell scripts.
 Respect.CommandLine.Process        the optional stdio transport and worker host.
-Respect.CommandLine.Typed          optional attributed contracts + build-time source generator.
+Respect.CommandLine.Typed          optional attributed contracts + build-time source generator + typed application fast path.
 Respect.CommandLine.Mcp            optional MCP server generation over stdio (tools and resources).
 Respect.CommandLine.Mcp.AspNetCore optional Streamable HTTP MCP transport on ASP.NET Core.
 Respect.CommandLine.Analyzers      optional Roslyn analyzer/code fixes for System.CommandLine migration.
@@ -134,7 +134,8 @@ and code-fix package, and the Migration tool lives under <code>tools/</code>, ta
 roll-forward, and is packed as a <code>dotnet tool</code> rather than a library. An ordinary application
 references <code>Respect.CommandLine</code> (which brings in the model transitively); a plugin or shared
 contract project can reference only <code>Respect.CommandLine.Abstractions</code>. The Typed package ships a
-build-time Roslyn generator as an analyzer asset, not a runtime dependency.</p>
+build-time Roslyn generator as an analyzer asset, not a runtime dependency, and references the
+engine for its generated host/fast-path helpers.</p>
 <p>Each project&#39;s public surface is tracked in <code>PublicAPI.Shipped.txt</code> and
 <code>PublicAPI.Unshipped.txt</code>. An analyzer fails the build when the code and baseline differ, keeping
 API changes visible in review.</p>

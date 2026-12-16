@@ -362,6 +362,23 @@ internal sealed class GreetHandler : ITypedCommandHandler&lt;GreetArgs&gt;
     .Configure(options =&gt; options with { Converters = options.Converters.With(GreetArgs.Converters) })
     .Command(GreetArgs.Descriptor, new TypedCommandHandler&lt;GreetArgs&gt;(new GreetHandler()))
     .Build();</code></pre>
+<p>Or generate the application host itself. Mark the command with
+<code>[TypedHandler(typeof(GreetHandler))]</code>, then declare a partial host:</p>
+<pre data-lang="csharp"><code class="language-csharp">[TypedApplication(&quot;acme&quot;, Version = &quot;1.0.0&quot;, Summary = &quot;Acme developer tools.&quot;)]
+public static partial class AcmeHost
+{
+}
+
+var application = AcmeHost.CreateBuilder()
+    .AddMcp()
+    .Build();
+return await application.RunAsync(args);</code></pre>
+<p><code>AcmeHost.RunAsync(args)</code> is the direct invocation entry point for CLIs that do not need MCP on
+the current run. It uses the compile-time route table and fast typed invocation for ordinary
+arguments, and falls back to the full generated static application for help, <code>--json</code>,
+diagnostics, response files, defaults, environment variables, collections, secrets, and other
+complex declarations. <code>CreateBuilder()</code> and <code>Build()</code> always construct the complete application
+with every generated command, converters, and handlers.</p>
 <p><code>OutputType</code> on <code>[Command]</code> emits a JSON Schema for the public properties of <code>GreetResult</code>
 (camelCase names, honoring <code>[JsonPropertyName]</code> and <code>[JsonIgnore]</code>). A non-typed command uses the
 same idea with <code>CommandBuilder.OutputSchema(...)</code>. For an AOT-safe typed payload, build the schema

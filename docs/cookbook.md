@@ -291,6 +291,28 @@ var application = StaticCommandLineApplication.Create("acme", "1.0.0")
     .Build();
 ```
 
+Or generate the application host itself. Mark the command with
+`[TypedHandler(typeof(GreetHandler))]`, then declare a partial host:
+
+```csharp
+[TypedApplication("acme", Version = "1.0.0", Summary = "Acme developer tools.")]
+public static partial class AcmeHost
+{
+}
+
+var application = AcmeHost.CreateBuilder()
+    .AddMcp()
+    .Build();
+return await application.RunAsync(args);
+```
+
+`AcmeHost.RunAsync(args)` is the direct invocation entry point for CLIs that do not need MCP on
+the current run. It uses the compile-time route table and fast typed invocation for ordinary
+arguments, and falls back to the full generated static application for help, `--json`,
+diagnostics, response files, defaults, environment variables, collections, secrets, and other
+complex declarations. `CreateBuilder()` and `Build()` always construct the complete application
+with every generated command, converters, and handlers.
+
 `OutputType` on `[Command]` emits a JSON Schema for the public properties of `GreetResult`
 (camelCase names, honoring `[JsonPropertyName]` and `[JsonIgnore]`). A non-typed command uses the
 same idea with `CommandBuilder.OutputSchema(...)`. For an AOT-safe typed payload, build the schema

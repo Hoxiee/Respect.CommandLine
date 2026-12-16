@@ -7,6 +7,8 @@ namespace Respect.CommandLine.ProcessBenchmarks;
 internal static class Program
 {
     private const string Respect = "Respect.CommandLine";
+    private const string RespectTyped = "Respect.Typed (gen)";
+    private const string ConsoleAppFramework = "ConsoleAppFramework";
     private const string SystemCommandLine = "System.CommandLine";
     private const string Spectre = "Spectre.Console.Cli";
 
@@ -37,6 +39,8 @@ internal static class Program
         var frameworks = new[]
         {
             new Framework(Respect, Executable(root, configuration, "Cli.Respect")),
+            new Framework(RespectTyped, Executable(root, configuration, "Cli.RespectTyped")),
+            new Framework(ConsoleAppFramework, Executable(root, configuration, "Cli.ConsoleAppFramework")),
             new Framework(SystemCommandLine, Executable(root, configuration, "Cli.SystemCommandLine")),
             new Framework(Spectre, Executable(root, configuration, "Cli.Spectre")),
         };
@@ -44,7 +48,7 @@ internal static class Program
         Console.WriteLine("Respect.CommandLine real process-start benchmark");
         Console.WriteLine(
             $"Respect {typeof(Respect.CommandLine.CommandLineApplication).Assembly.GetName().Version}, " +
-            "System.CommandLine 3.0.1, Spectre.Console.Cli 0.57.2");
+            "Respect.Typed (generated), ConsoleAppFramework 5.8.1, System.CommandLine 3.0.1, Spectre.Console.Cli 0.57.2");
         Console.WriteLine(
             $"{Environment.MachineName}, {Environment.ProcessorCount} logical cores, " +
             $"{RuntimeInformation.FrameworkDescription}");
@@ -52,14 +56,26 @@ internal static class Program
 
         var scenarios = new[]
         {
-            new Scenario("startup + 1 command + invoke", 1, ["cmd-0", "--kind=fast", "target"]),
-            new Scenario("startup + 1000 commands + invoke", 1000, ["cmd-999", "--kind=fast", "target"]),
+            new Scenario("startup + 1 command + invoke", 1, ["cmd-0", "--kind", "fast", "target"]),
+            new Scenario("startup + 1000 commands + invoke", 1000, ["cmd-999", "--kind", "fast", "target"]),
             new Scenario("startup + 1000 commands + --help", 1000, ["--help"]),
         };
 
         foreach (var scenario in scenarios)
         {
-            MeasureScenario(scenario, frameworks, iterations, warmup);
+            // The generated fast path is an invocation optimization; help materializes the full
+            // catalog. The 1-command fixture does not have equivalent 1000-command generated
+            // metadata, so generated/CAF rows appear on the 1000-command invoke scenario.
+            var activeFrameworks = scenario.Count == 1000
+                && scenario.Arguments.Length > 0
+                && !string.Equals(scenario.Arguments[0], "--help", StringComparison.Ordinal)
+                ? frameworks
+                : frameworks
+                    .Where(static framework => !string.Equals(framework.Name, RespectTyped, StringComparison.Ordinal)
+                        && !string.Equals(framework.Name, ConsoleAppFramework, StringComparison.Ordinal))
+                    .ToArray();
+
+            MeasureScenario(scenario, activeFrameworks, iterations, warmup);
         }
 
         return 0;

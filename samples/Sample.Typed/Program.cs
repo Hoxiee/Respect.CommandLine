@@ -6,9 +6,7 @@ using Respect.CommandLine;
 using Respect.CommandLine.Typed;
 using Sample.Typed;
 
-var application = StaticCommandLineApplication.Create("typed", "1.0.0", "Proof that typed commands run under native AOT.")
-    .Configure(options => options with { Converters = options.Converters.With(GreetArgs.Converters) })
-    .Command(GreetArgs.Descriptor, new TypedCommandHandler<GreetArgs>(new GreetHandler()))
+var application = TypedHost.CreateBuilder()
     .AddMcp()
     .Build();
 
@@ -16,6 +14,11 @@ return await application.RunAsync(args).ConfigureAwait(false);
 
 namespace Sample.Typed
 {
+    [TypedApplication("typed", Version = "1.0.0", Summary = "Proof that typed commands run under native AOT.")]
+    public static partial class TypedHost
+    {
+    }
+
     public enum GreetingStyle
     {
         Plain,
@@ -39,6 +42,7 @@ namespace Sample.Typed
         Summary = "Greet someone.",
         AllowUnmatchedTokens = true,
         OutputType = typeof(GreetResult))]
+    [TypedHandler(typeof(GreetHandler))]
     [Example("typed greet Ada --times 2")]
     public sealed partial class GreetArgs
     {

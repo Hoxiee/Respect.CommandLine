@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Respect.CommandLine.ProcessBenchmarks.CliConsoleAppFramework</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ConsoleAppFramework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../../Shared/CafBenchCommands.cs" Link="CafBenchCommands.cs" />
+  </ItemGroup>
+
+</Project>

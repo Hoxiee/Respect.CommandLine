@@ -112,6 +112,15 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   `net8.0` target; the MCP conformance workflow also runs the Streamable HTTP harness; the pack and
   release verification jobs run `scripts/smoke-install.sh` against only the packed packages with an
   isolated NuGet cache and CLI home.
+- **Generated typed application host (`Respect.CommandLine.Typed`).** `[TypedHandler]` names the
+  parameterless (or open generic) handler for a `[Command]` type, and `[TypedApplication]` on a
+  partial class generates `CreateBuilder()`, `Build()`, and `RunAsync()` over every `[Command]`
+  in the compilation. `RunAsync()` resolves a packed compile-time route table, executes simple
+  typed invocations through `TypedCommandFastPath` (no catalog, parser, binder, or invoker
+  pipeline), and falls back to the complete generated static application before a handler runs for
+  help, `--json`, MCP, response files, defaults, environment variables, collections, secrets,
+  negation, duplicates, unknown options, and diagnostics. See `docs/benchmarks.md` and
+  `docs/getting-started.md`.
 
 ### Performance
 
@@ -131,6 +140,14 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   startup for 1/1000 commands improved from 73.7/78.6 ms to 63.7/67.1 ms (~14%) and in-process cold
   1000-command work from 3.54 ms to 2.74 ms, while keeping the dynamic catalog and all diagnostics.
   ReadyToRun/Native AOT guidance remains in `docs/benchmarks.md`.
+- **Generated typed host fast path and cross-framework benchmarks.** The compiled typed host
+  routes 1000 commands without constructing the runtime catalog: in-process cold/warm invocation
+  measures **0.003 ms / 744 B** per operation against **6.103 ms / 2.50 MB** cold and
+  **0.027 ms / 2.34 KB** warm for the dynamic host, and real 1000-command process startup measures
+  **27.6 ms** against **66.2 ms** dynamic Respect, **37.0 ms** System.CommandLine, **24.6 ms**
+  ConsoleAppFramework 5.8.1, and **100.3 ms** Spectre.Console.Cli on the shared host. The
+  benchmark fixtures and comparison rows are reproducible from
+  `scripts/generate-typed-bench-fixture.mjs` and `docs/benchmarks.md`.
 
 ### Fixed
 

@@ -221,6 +221,10 @@ internal sealed class CommandModel
 
     public string TargetTypeFq = string.Empty;
 
+    public Location? TargetLocation;
+
+    public string? HandlerTypeFq;
+
     public string CommandId = string.Empty;
 
     public string CommandName = string.Empty;

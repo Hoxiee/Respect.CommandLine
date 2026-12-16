@@ -73,6 +73,7 @@ internal static partial class CommandModelBuilder
     {
         model.TargetTypeFq = FullyQualified(symbol);
         model.HintName = MakeHintName(symbol);
+        model.TargetLocation = targetLocation;
 
         if (symbol.Arity > 0)
         {
@@ -117,6 +118,8 @@ internal static partial class CommandModelBuilder
         {
             return;
         }
+
+        ReadHandlerAttribute(model, symbol, targetLocation);
 
         model.Namespace = symbol.ContainingNamespace.IsGlobalNamespace
             ? null
@@ -459,6 +462,122 @@ internal static partial class CommandModelBuilder
         }
 
         model.AddInterface = !hasExpected;
+    }
+
+    private static void ReadHandlerAttribute(CommandModel model, INamedTypeSymbol symbol, Location location)
+    {
+        var attribute = symbol.GetAttributes().FirstOrDefault(
+            candidate => IsAttribute(candidate, "TypedHandlerAttribute"));
+
+        if (attribute is null)
+        {
+            return;
+        }
+
+        if (attribute.ConstructorArguments.Length != 1
+            || attribute.ConstructorArguments[0].Kind != TypedConstantKind.Type
+            || attribute.ConstructorArguments[0].Value is not INamedTypeSymbol declaredType)
+        {
+            AddDiagnostic(model, GeneratorDiagnostics.InvalidHandler, location, "[TypedHandler] requires a handler type");
+            return;
+        }
+
+        INamedTypeSymbol handlerType = declaredType;
+
+        if (declaredType.IsUnboundGenericType)
+        {
+            if (declaredType.Arity != 1)
+            {
+                AddDiagnostic(
+                    model,
+                    GeneratorDiagnostics.InvalidHandler,
+                    location,
+                    $"open handler type '{declaredType.ToDisplayString()}' must have exactly one type parameter");
+                return;
+            }
+
+            handlerType = declaredType.OriginalDefinition.Construct(symbol);
+        }
+
+        if (handlerType.TypeKind != TypeKind.Class || handlerType.IsAbstract || handlerType.IsStatic)
+        {
+            AddDiagnostic(
+                model,
+                GeneratorDiagnostics.InvalidHandler,
+                location,
+                $"handler type '{handlerType.ToDisplayString()}' must be a concrete class");
+            return;
+        }
+
+        if (!IsAccessibleHandlerType(handlerType))
+        {
+            AddDiagnostic(
+                model,
+                GeneratorDiagnostics.InvalidHandler,
+                location,
+                $"handler type '{handlerType.ToDisplayString()}' must be accessible to generated code (public or internal)");
+            return;
+        }
+
+        var constructor = handlerType.InstanceConstructors.FirstOrDefault(
+            candidate => candidate.Parameters.Length == 0
+                && candidate.DeclaredAccessibility is Accessibility.Public
+                    or Accessibility.Internal
+                    or Accessibility.ProtectedOrInternal);
+
+        if (constructor is null)
+        {
+            AddDiagnostic(
+                model,
+                GeneratorDiagnostics.InvalidHandler,
+                location,
+                $"handler type '{handlerType.ToDisplayString()}' must have an accessible parameterless constructor");
+            return;
+        }
+
+        var handlesCommand = false;
+
+        foreach (var implemented in handlerType.AllInterfaces)
+        {
+            var definition = implemented.OriginalDefinition;
+
+            if (definition.Name == "ITypedCommandHandler"
+                && definition.ContainingNamespace?.ToDisplayString() == TypedNamespace
+                && definition.Arity == 1
+                && SymbolEqualityComparer.Default.Equals(implemented.TypeArguments[0], symbol))
+            {
+                handlesCommand = true;
+                break;
+            }
+        }
+
+        if (!handlesCommand)
+        {
+            AddDiagnostic(
+                model,
+                GeneratorDiagnostics.InvalidHandler,
+                location,
+                $"handler type '{handlerType.ToDisplayString()}' must implement ITypedCommandHandler<{symbol.Name}>");
+            return;
+        }
+
+        model.HandlerTypeFq = FullyQualifiedForPattern(handlerType);
+    }
+
+    private static bool IsAccessibleHandlerType(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+        {
+            if (current.DeclaredAccessibility is not
+                (Accessibility.Public
+                    or Accessibility.Internal
+                    or Accessibility.ProtectedOrInternal))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool ValidateTypeChain(
@@ -1080,7 +1199,7 @@ internal static partial class CommandModelBuilder
         }
     }
 
-    private static string MakeHintName(INamedTypeSymbol symbol)
+    internal static string MakeHintName(INamedTypeSymbol symbol, string suffix = ".TypedCommand.g.cs")
     {
         // The hint name has to be unique per compiled type, not just per spelling: a namespace
         // A.B containing C and a namespace A containing a nested B.C both render as A.B.C, and
@@ -1141,7 +1260,7 @@ internal static partial class CommandModelBuilder
         }
 
         var hash = StableHash(fullName).ToString("x16", CultureInfo.InvariantCulture);
-        return sanitized.Append('.').Append(hash).Append(".TypedCommand.g.cs").ToString();
+        return sanitized.Append('.').Append(hash).Append(suffix).ToString();
     }
 
     private static ulong StableHash(string text)

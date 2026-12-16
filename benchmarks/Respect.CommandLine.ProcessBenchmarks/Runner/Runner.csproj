@@ -9,6 +9,8 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
     <ProjectReference Include="../Cli.Respect/Cli.Respect.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Cli.RespectTyped/Cli.RespectTyped.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../Cli.ConsoleAppFramework/Cli.ConsoleAppFramework.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Cli.SystemCommandLine/Cli.SystemCommandLine.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../Cli.Spectre/Cli.Spectre.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>

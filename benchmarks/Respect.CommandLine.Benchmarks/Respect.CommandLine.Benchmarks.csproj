@@ -8,8 +8,19 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Respect.CommandLine/Respect.CommandLine.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Typed/Respect.CommandLine.Typed.csproj" />
+    <ProjectReference Include="../../src/Respect.CommandLine.Typed.Generators/Respect.CommandLine.Typed.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false"
+                      PrivateAssets="all" />
+    <PackageReference Include="ConsoleAppFramework" />
     <PackageReference Include="Spectre.Console.Cli" />
     <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/TypedBenchCommands.cs" Link="TypedBenchCommands.cs" />
+    <Compile Include="../Shared/CafBenchCommands.cs" Link="CafBenchCommands.cs" />
   </ItemGroup>
 
 </Project>

@@ -317,6 +317,222 @@ public sealed class GeneratorTests
             item => item.Severity == RoslynDiagnosticSeverity.Error);
     }
 
+    [Fact]
+    public void TypedApplicationGeneratesBuilderAndFastRouteDispatch()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Respect.CommandLine;
+            using Respect.CommandLine.Typed;
+
+            namespace GeneratorCases
+            {
+                [TypedHandler(typeof(Handler))]
+                [Command("app.greet", "greet", Aliases = new[] { "hi" })]
+                public sealed partial class GreetArgs
+                {
+                    [Argument]
+                    public string Name { get; set; } = string.Empty;
+                }
+
+                public sealed class Handler : ITypedCommandHandler<GreetArgs>
+                {
+                    public ValueTask<CommandResult> ExecuteAsync(
+                        GreetArgs arguments,
+                        CommandContext context,
+                        CancellationToken cancellationToken)
+                        => ValueTask.FromResult(CommandResult.Success);
+                }
+
+                [TypedApplication("demo", Version = "1.0", Summary = "Demo.")]
+                public static partial class DemoApp
+                {
+                }
+            }
+            """;
+
+        var run = RunGenerator(source);
+        Assert.DoesNotContain(run.GeneratorDiagnostics, item => item.Severity == RoslynDiagnosticSeverity.Error);
+        Assert.Equal(2, run.GeneratedSources.Length);
+
+        var application = Assert.Single(
+            run.GeneratedSources,
+            sourceResult => sourceResult.HintName.EndsWith(".TypedApplication.g.cs", StringComparison.Ordinal));
+        var text = application.SourceText.ToString();
+        Assert.Contains("__RespectTypedRouteData", text, StringComparison.Ordinal);
+        Assert.Contains("TypedCommandFastPath.TryRun<global::GeneratorCases.GreetArgs>", text, StringComparison.Ordinal);
+        Assert.Contains("AddTypedCommand(builder, global::GeneratorCases.GreetArgs.Descriptor", text, StringComparison.Ordinal);
+        Assert.Contains("new global::GeneratorCases.Handler()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            run.OutputCompilation.GetDiagnostics(TestContext.Current.CancellationToken),
+            item => item.Severity == RoslynDiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void TypedApplicationAcceptsOpenGenericHandler()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Respect.CommandLine;
+            using Respect.CommandLine.Typed;
+
+            namespace GeneratorCases
+            {
+                [TypedHandler(typeof(Handler<>))]
+                [Command("app.greet", "greet")]
+                public sealed partial class GreetArgs
+                {
+                }
+
+                public sealed class Handler<TArgs> : ITypedCommandHandler<TArgs>
+                    where TArgs : class, ITypedCommand<TArgs>
+                {
+                    public ValueTask<CommandResult> ExecuteAsync(
+                        TArgs arguments,
+                        CommandContext context,
+                        CancellationToken cancellationToken)
+                        => ValueTask.FromResult(CommandResult.Success);
+                }
+
+                [TypedApplication("demo")]
+                public static partial class DemoApp
+                {
+                }
+            }
+            """;
+
+        var run = RunGenerator(source);
+        Assert.DoesNotContain(run.GeneratorDiagnostics, item => item.Severity == RoslynDiagnosticSeverity.Error);
+        var application = Assert.Single(
+            run.GeneratedSources,
+            sourceResult => sourceResult.HintName.EndsWith(".TypedApplication.g.cs", StringComparison.Ordinal));
+        Assert.Contains(
+            "new global::GeneratorCases.Handler<global::GeneratorCases.GreetArgs>()",
+            application.SourceText.ToString(),
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            run.OutputCompilation.GetDiagnostics(TestContext.Current.CancellationToken),
+            item => item.Severity == RoslynDiagnosticSeverity.Error);
+    }
+
+    [Fact]
+    public void TypedApplicationReportsMissingHandler()
+    {
+        const string source = """
+            using Respect.CommandLine.Typed;
+
+            namespace GeneratorCases
+            {
+                [Command("app.greet", "greet")]
+                public sealed partial class GreetArgs
+                {
+                }
+
+                [TypedApplication("demo")]
+                public static partial class DemoApp
+                {
+                }
+            }
+            """;
+
+        var run = RunGenerator(source);
+        var diagnostic = Assert.Single(
+            run.GeneratorDiagnostics,
+            item => item.Id == "RCLT012" && item.GetMessage().Contains("GreetArgs", StringComparison.Ordinal));
+
+        Assert.Equal(RoslynDiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.DoesNotContain(run.GeneratedSources, item => item.HintName.EndsWith(".TypedApplication.g.cs", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TypedHandlerMustImplementHandlerContract()
+    {
+        const string source = """
+            using Respect.CommandLine.Typed;
+
+            namespace GeneratorCases
+            {
+                [TypedHandler(typeof(NotAHandler))]
+                [Command("app.greet", "greet")]
+                public sealed partial class GreetArgs
+                {
+                }
+
+                public sealed class NotAHandler
+                {
+                }
+
+                [TypedApplication("demo")]
+                public static partial class DemoApp
+                {
+                }
+            }
+            """;
+
+        var run = RunGenerator(source);
+        var diagnostic = Assert.Single(
+            run.GeneratorDiagnostics,
+            item => item.Id == "RCLT011" && item.GetMessage().Contains("ITypedCommandHandler", StringComparison.Ordinal));
+
+        Assert.Equal(RoslynDiagnosticSeverity.Error, diagnostic.Severity);
+    }
+
+    [Fact]
+    public void TypedApplicationReportsDuplicateRoutes()
+    {
+        const string source = """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Respect.CommandLine;
+            using Respect.CommandLine.Typed;
+
+            namespace GeneratorCases
+            {
+                [TypedHandler(typeof(Handler))]
+                [Command("app.first", "same")]
+                public sealed partial class FirstArgs
+                {
+                }
+
+                [TypedHandler(typeof(Handler))]
+                [Command("app.second", "same")]
+                public sealed partial class SecondArgs
+                {
+                }
+
+                public sealed class Handler :
+                    ITypedCommandHandler<FirstArgs>,
+                    ITypedCommandHandler<SecondArgs>
+                {
+                    ValueTask<CommandResult> ITypedCommandHandler<FirstArgs>.ExecuteAsync(
+                        FirstArgs arguments,
+                        CommandContext context,
+                        CancellationToken cancellationToken)
+                        => ValueTask.FromResult(CommandResult.Success);
+
+                    ValueTask<CommandResult> ITypedCommandHandler<SecondArgs>.ExecuteAsync(
+                        SecondArgs arguments,
+                        CommandContext context,
+                        CancellationToken cancellationToken)
+                        => ValueTask.FromResult(CommandResult.Success);
+                }
+
+                [TypedApplication("demo")]
+                public static partial class DemoApp
+                {
+                }
+            }
+            """;
+
+        var run = RunGenerator(source);
+        Assert.Contains(
+            run.GeneratorDiagnostics,
+            item => item.Id == "RCLT003" && item.GetMessage().Contains("route 'same'", StringComparison.Ordinal));
+        Assert.DoesNotContain(run.GeneratedSources, item => item.HintName.EndsWith(".TypedApplication.g.cs", StringComparison.Ordinal));
+    }
+
     private static GeneratorRun RunGenerator(string source)
     {
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);

@@ -409,6 +409,20 @@ sealed class GreetHandler : ITypedCommandHandler&lt;GreetArgs&gt;
     .Configure(options =&gt; options with { Converters = options.Converters.With(GreetArgs.Converters) })
     .Command(GreetArgs.Descriptor, new TypedCommandHandler&lt;GreetArgs&gt;(new GreetHandler()))
     .Build();</code></pre>
+<p>For a fixed typed-only CLI, let the generator assemble the host instead. Add
+<code>[TypedHandler(typeof(GreetHandler))]</code> to the command and declare a partial application class:</p>
+<pre data-lang="csharp"><code class="language-csharp">[TypedApplication(&quot;acme&quot;, Version = &quot;1.0.0&quot;, Summary = &quot;Acme developer tools.&quot;)]
+public static partial class AcmeHost
+{
+}
+
+// Program.cs
+return await AcmeHost.RunAsync(args);</code></pre>
+<p>The generated <code>AcmeHost</code> exposes <code>CreateBuilder()</code>, <code>Build()</code>, and <code>RunAsync(args)</code> with every
+<code>[Command]</code> type in the compilation. Simple invocations take a compiled route table and direct
+fast path without constructing the full catalog; help, <code>--json</code>, MCP, validation failures, and
+complex declarations fall back to the complete <code>StaticCommandLineApplication</code>. Use
+<code>AcmeHost.CreateBuilder().AddMcp().Build()</code> when the process needs MCP or other builder extensions.</p>
 <p>Attributes map to the same descriptor fields: <code>Requires</code>-style dependencies via <code>DependsOn</code>,
 <code>[Completion]</code>/<code>[CompletionProvider]</code> hints, <code>[ValueConverter]</code> custom types, <code>Secret</code>,
 <code>Effects</code>, <code>Group</code>/<code>Order</code>, <code>PayloadType</code>, <code>ReadOnly</code>, recursive options, passthrough and

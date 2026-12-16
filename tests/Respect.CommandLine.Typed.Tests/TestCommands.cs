@@ -17,6 +17,7 @@ public sealed record KitchenResult
     public string Ignored { get; init; } = string.Empty;
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command(
     "tests.kitchen",
     "kitchen",
@@ -92,6 +93,7 @@ public sealed partial class KitchenArgs
 
 public static partial class NestedCommands
 {
+    [TypedHandler(typeof(TestGeneratedHandlers))]
     [Command("tests.nested", "nested")]
     public sealed partial record NestedArgs(
         [property: Option("count", Default = "2")] int Count,
@@ -101,6 +103,7 @@ public static partial class NestedCommands
         public bool Verbose { get; set; }
     }
 
+    [TypedHandler(typeof(TestGeneratedHandlers))]
     [Command("tests.nested.direct", "direct")]
     public sealed partial record DirectParameterArgs(
         [Option("value", Default = "5")] int Value);
@@ -159,6 +162,7 @@ public sealed class ThemeProvider : ICompletionProvider
     }
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command("tests.enums", "enums")]
 public sealed partial class EnumArgs
 {
@@ -179,6 +183,7 @@ public sealed partial class EnumArgs
     public Duration? Delay { get; set; }
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command("tests.completion", "completion")]
 public sealed partial class CompletionArgs
 {
@@ -207,6 +212,7 @@ public sealed partial class CompletionArgs
     public string InlineProvider { get; set; } = string.Empty;
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command("tests.bind", "bind")]
 public sealed partial class BinderArgs
 {
@@ -247,6 +253,7 @@ public sealed partial class BinderArgs
     public ImmutableArray<string> RawImmutable { get; set; } = ImmutableArray<string>.Empty;
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command("tests.tail", "tail", AllowUnmatchedTokens = true)]
 public sealed partial class TailArgs
 {
@@ -350,6 +357,7 @@ internal sealed class FakeParsedValues : IParsedValues
     }
 }
 
+[TypedHandler(typeof(TestGeneratedHandlers))]
 [Command("tests.nullability", "nullability")]
 public sealed partial class NullabilityArgs
 {
@@ -408,4 +416,81 @@ public sealed class NullReturningConverter : IValueConverter
         error = null;
         return true;
     }
+}
+
+
+[TypedHandler(typeof(TestGeneratedHandlers))]
+[Command("tests.fast", "fast")]
+public sealed partial class FastArgs
+{
+    [Option("count", Required = true)]
+    public int Count { get; set; }
+
+    [Flag("loud")]
+    public bool Loud { get; set; }
+
+    [Argument]
+    public string Target { get; set; } = string.Empty;
+}
+
+public sealed class TestGeneratedHandlers :
+    ITypedCommandHandler<KitchenArgs>,
+    ITypedCommandHandler<NestedCommands.NestedArgs>,
+    ITypedCommandHandler<NestedCommands.DirectParameterArgs>,
+    ITypedCommandHandler<EnumArgs>,
+    ITypedCommandHandler<CompletionArgs>,
+    ITypedCommandHandler<BinderArgs>,
+    ITypedCommandHandler<TailArgs>,
+    ITypedCommandHandler<NullabilityArgs>,
+    ITypedCommandHandler<FastArgs>
+{
+    public TestGeneratedHandlers()
+    {
+    }
+
+    ValueTask<CommandResult> ITypedCommandHandler<FastArgs>.ExecuteAsync(FastArgs arguments, CommandContext context, CancellationToken cancellationToken)
+    {
+        _ = context;
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(CommandResult.FromExitCode(
+            arguments.Count * 100 + (arguments.Loud ? 10 : 0) + arguments.Target.Length));
+    }
+
+    ValueTask<CommandResult> ITypedCommandHandler<KitchenArgs>.ExecuteAsync(KitchenArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<NestedCommands.NestedArgs>.ExecuteAsync(NestedCommands.NestedArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<NestedCommands.DirectParameterArgs>.ExecuteAsync(NestedCommands.DirectParameterArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<EnumArgs>.ExecuteAsync(EnumArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<CompletionArgs>.ExecuteAsync(CompletionArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<BinderArgs>.ExecuteAsync(BinderArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<TailArgs>.ExecuteAsync(TailArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    ValueTask<CommandResult> ITypedCommandHandler<NullabilityArgs>.ExecuteAsync(NullabilityArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        => Execute(arguments, context, cancellationToken);
+
+    private static ValueTask<CommandResult> Execute<TArgs>(TArgs arguments, CommandContext context, CancellationToken cancellationToken)
+        where TArgs : class, ITypedCommand<TArgs>
+    {
+        _ = arguments;
+        _ = context;
+        cancellationToken.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(CommandResult.Success);
+    }
+}
+
+[TypedApplication("tests", Version = "1.0", Summary = "Typed generator application tests.")]
+public static partial class TestTypedHost
+{
 }
