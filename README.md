@@ -1,23 +1,29 @@
+<div align="center">
+
 # Respect.CommandLine
 
-**A declarative command-line framework for .NET where commands are data.**
+**Commands are data. One declaration drives every CLI surface.**
+
+A declarative, dependency-free CLI framework for .NET 8 and .NET 10. Describe each command once with `CommandBuilder`; that immutable declaration drives routing, POSIX/GNU parsing, typed binding, generated help, diagnostics, shell completion, structured `--json` output and an optional MCP server.
+
+`dotnet add package Respect.CommandLine`
 
 [![CI](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml/badge.svg)](https://github.com/Hoxiee/Respect.CommandLine/actions/workflows/ci.yml)
 [![NuGet](https://img.shields.io/nuget/v/Respect.CommandLine?label=nuget)](https://www.nuget.org/packages/Respect.CommandLine)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE)
+[![NuGet downloads](https://img.shields.io/nuget/dt/Respect.CommandLine?label=downloads)](https://www.nuget.org/packages/Respect.CommandLine)
 [![.NET 8 | 10](https://img.shields.io/badge/net-8.0%20%7C%2010.0-512BD4.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/Directory.Build.props)
 [![Native AOT ready](https://img.shields.io/badge/Native%20AOT-ready-brightgreen.svg)](https://github.com/Hoxiee/Respect.CommandLine/tree/master/samples/Sample.Aot)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/Hoxiee/Respect.CommandLine/blob/master/LICENSE)
 [![Docs](https://img.shields.io/badge/docs-hoxiee.github.io-2ea44f.svg)](https://hoxiee.github.io/Respect.CommandLine/)
 
-Respect.CommandLine is a small, dependency-free CLI framework for .NET 8 and .NET 10. Describe each command
-once with `CommandBuilder`; that immutable declaration drives routing, POSIX/GNU parsing, typed
-binding, generated help, diagnostics, shell completion, and `--json` output.
+[Why Respect?](#why-respect) · [Quick start](#quick-start) · [Packages](#packages) · [Benchmarks](#performance) · [Documentation](#documentation)
 
-Start with a conventional static CLI. If the host later needs runtime modules or plugins, the same
-model extends to them without rewriting command declarations or changing how handlers execute.
+</div>
 
-> **One model, every surface.** Parsing, help, completion, JSON introspection, and GUI command
+> **One model, every surface.** Parsing, help, completion, JSON introspection, MCP and GUI command
 > palettes all read the same command tree. Handlers stay separate, keyed by stable `CommandId`.
+> Start with a conventional static CLI; if the host later needs runtime modules or plugins, the same
+> model extends to them without rewriting command declarations or changing how handlers execute.
 
 ## Contents
 
@@ -36,6 +42,18 @@ model extends to them without rewriting command declarations or changing how han
 
 Most CLI frameworks make the command declaration and its execution one object. Respect keeps them
 apart:
+
+```mermaid
+flowchart LR
+    A["CommandBuilder or typed attributes"] --> B["CommandDescriptor<br/>immutable command data"]
+    B --> C["Immutable catalog snapshot"]
+    C --> D["Routing and parsing"]
+    C --> E["Help and diagnostics"]
+    C --> F["Shell completion"]
+    C --> G["JSON envelope"]
+    C --> H["MCP tools and resources"]
+    D --> I["Handlers by CommandId"]
+```
 
 - **Commands are data.** `CommandDescriptor` is immutable and contains no delegates and no
   `System.Type`. It can be serialized, inspected, diffed, and passed across a process boundary.
@@ -381,7 +399,8 @@ compatibility policy and release notes.
 
 ## Contributing and security
 
-Contributions are welcome. See
+Contributions are welcome. If Respect.CommandLine is useful to you, a star on the repository helps
+other .NET developers find it. See
 [CONTRIBUTING.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CONTRIBUTING.md) for
 build, test, and API-baseline rules. For security issues, report privately through GitHub's
 vulnerability reporting flow; see
