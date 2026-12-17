@@ -268,6 +268,58 @@ public sealed class McpAgentFeaturesTests
         }
     }
 
+    [Fact]
+    public async Task DiagnosticDetailsAppearInToolOutputSchemaAndStructuredContent()
+    {
+        var application = StaticCommandLineApplication.Create("acme", "1.0.0")
+            .Command(
+                "acme.check",
+                command => command.Summary("Check a file."),
+                context =>
+                {
+                    using var document = System.Text.Json.JsonDocument.Parse(
+                        """{"path":"src/App.csproj","line":12}""");
+                    context.Output.WriteDiagnostic(new Diagnostic
+                    {
+                        Code = DiagnosticCodes.ValidationFailed,
+                        Severity = DiagnosticSeverity.Warning,
+                        Message = "Check the file.",
+                        Target = "path",
+                        Details = document.RootElement,
+                    });
+                    context.Output.AddData("ok", true);
+                    return 0;
+                })
+            .Build();
+
+        var server = McpServer.Create(application);
+        var (_, _, listMessages) = await McpTestWire.ExchangeAsync(
+            server,
+            McpTestWire.ModernRequest(1, "tools/list"));
+
+        var tool = FindTool(listMessages[0], "acme.check");
+        var diagnosticSchema = tool["outputSchema"]!["properties"]!["diagnostics"]!["items"]!["properties"]!.AsObject();
+        Assert.True(diagnosticSchema.ContainsKey("details"));
+        Assert.NotNull(diagnosticSchema["details"]);
+
+        var (_, _, callMessages) = await McpTestWire.ExchangeAsync(
+            server,
+            McpTestWire.ModernRequest(
+                2,
+                "tools/call",
+                """{"name":"acme.check","arguments":{}}"""));
+
+        var result = McpTestWire.ById(callMessages, 2)["result"]!.AsObject();
+        var structured = result["structuredContent"]!.AsObject();
+        var diagnostic = structured["diagnostics"]!.AsArray()[0]!.AsObject();
+        Assert.Equal("src/App.csproj", (string?)diagnostic["details"]!["path"]);
+        Assert.Equal(12, (int?)diagnostic["details"]!["line"]);
+        var contents = result["content"]!.AsArray();
+        Assert.Contains(contents, node =>
+            node is not null
+            && ((string?)node["text"])?.Contains("\"details\"", StringComparison.Ordinal) == true);
+    }
+
     private sealed class FakeParsedValues : IParsedValues
     {
         private readonly Dictionary<string, List<object?>> _values = new(StringComparer.Ordinal);

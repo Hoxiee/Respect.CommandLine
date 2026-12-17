@@ -85,6 +85,94 @@ Handlers live in `CommandHandlerRegistry`, keyed by `CommandId`, entirely beside
 That separation is what lets a descriptor stay serializable — and it means a declared command with
 no handler is a diagnostic ([`RCL3001`](diagnostics.md)), not a crash.
 
+## Structured invocation
+
+A host that already has a descriptor or catalog snapshot can bind a JSON object directly through
+`StructuredInvocation.Bind` instead of synthesizing argv. The structured converter turns declared
+property names into the same internal parser/binder inputs the command line uses, so flags,
+positional arguments, allowed values, defaults, conflicts, dependencies, passthrough, and stable
+`RCL` diagnostics stay identical; the MCP projection uses the same converter for tool calls.
+Arguments own their property names: an injected, global, or inherited option sharing an argument
+name does not make the command invalid, while a descriptor declaring both on the command itself
+still reports `RCL2001`. Duplicate raw JSON properties follow argv repetition rules, including
+`StrictRepeats` for non-repeatable options and accumulation for repeatable ones.
+`CommandLineApplication.ExecuteAsync` and `StaticCommandLineApplication.ExecuteAsync` also accept a
+command identifier plus a structured object and route through the normal pipeline, returning the
+same `OutputEnvelope` as an equivalent argv invocation, including cancelled results and early
+secret-registration failures.
+
+## Offline catalog snapshots
+
+`CommandCatalogSnapshot` lets a host serialize a resolved command surface and render help or
+completion later without constructing an application or loading handlers. It embeds the visible
+descriptor tree in the canonical `CommandModelJson` shape — the same shape as `--help --json` —
+beside host help metadata and a snapshot format/model version. It is not a second descriptor or
+completion model format.
+
+- `Capture` records a live `CommandLineApplication` catalog (or a sealed
+  `StaticCommandLineApplication`), including the effective parser options that carry injected
+  standard global options and POSIX mode.
+- `Create` builds a snapshot directly from descriptors and `ApplicationOptions` for a host that has
+  no application yet, validating the parser's global options with the same option rules as command
+  descriptors.
+- `Serialize`/`Deserialize`/`TryDeserialize` write and load the JSON. `application.rootCommandId`
+  is required. Loading rebuilds an immutable `CommandCatalog` and validates the descriptors and
+  global options through the normal validator rules; malformed snapshots and invalid global options
+  report `RCL2009`, and invalid descriptors report the usual `RCL2xxx` codes.
+- `CreateHelpRequest` resolves a command path or argv tokens against the snapshot and assembles the
+  same `HelpRequest` a live application builds, including invocation spelling, aliases, recursive
+  options, and hidden handling. A path that routes with errors — including a resolved parent
+  followed by an unknown child — throws `ArgumentException`. Existing `HelpModel`,
+  `TextHelpRenderer`, and `JsonHelpRenderer` do the rendering.
+- Completion uses the rebuilt `Catalog` and the snapshot's effective `Parser` with the existing
+  `CompletionRequest.ForLine` / `CompletionEngine` (or `CompletionService` with host providers).
+  Structured invocation uses `StructuredInvocation.Bind(snapshot, ...)`, which applies the
+  snapshot's effective parser and global options by default; binding `snapshot.Catalog` directly
+  requires passing `Parser = snapshot.Parser` in `StructuredInvocationOptions`.
+
+A snapshot stores descriptors only: no handlers, providers, or invoker bindings, and no host-owned
+scope, catalog generation, build version, trust mode, or freshness policy. Those compatibility and
+security rules stay in the host that stores and selects the snapshot. The completion package's
+`CompletionSnapshot` remains a separate completion-only disposable cache with declared build
+inputs; `CommandCatalogSnapshot` is the full descriptor surface for passive help, completion, and
+structure-aware hosts.
+
+The document shape is fixed around the shared descriptor model:
+
+```json
+{
+  "formatVersion": 1,
+  "modelVersion": 1,
+  "application": {
+    "name": "acme",
+    "summary": "Acme developer tools.",
+    "description": null,
+    "rootCommandId": "root",
+    "parser": {
+      "posixlyCorrect": false,
+      "allowAbbreviations": true,
+      "strictRepeats": false,
+      "enableSuggestions": true,
+      "maxSuggestions": 3,
+      "globalOptions": [{ "name": "help", "short": "h" }]
+    }
+  },
+  "commands": [
+    { "id": "acme.build", "name": "build", "summary": "Compile a project." }
+  ]
+}
+```
+
+Each `commands` entry validates against
+[`command-descriptor.schema.json`](schema/command-descriptor.schema.json), and `globalOptions`
+entries use the schema's option definition. `application.parser` records the effective parser
+options; absent parser members take `ParserOptions` defaults, and host metadata is otherwise just
+`name`, `summary`, `description`, and the required `rootCommandId`.
+
+Because a snapshot serializes the descriptor projection, dynamically shadowed commands (which a
+descriptor cannot represent) are omitted from it; a host that needs collision-qualified passive
+behaviour must keep that policy in its host-owned projection or fall back to the live catalog.
+
 ## Two ways to nest
 
 Both exist because they answer different questions.
@@ -119,8 +207,8 @@ this is reusable by a GUI shell, which is the reason for the rule.
 streams prose writes with bounded lookahead, redacts diagnostics and JSON data/envelopes, and never
 splits a secret across chunk boundaries. `DisplayText` supplies grapheme-aware cell width,
 truncation and wrapping for help and host renderers; `CommandResult.Data`/`NextCommands` and
-`Diagnostic.Remedy`/`NextCommand` carry structured continuations and guidance through text, JSON and
-the process transport without prose scraping.
+`Diagnostic.Remedy`/`NextCommand`/`Details` carry structured continuations, guidance, and
+host-defined JSON evidence through text, JSON and the process transport without prose scraping.
 
 Interactive prompts are deliberately outside the command model. A descriptor says what a command
 accepts; whether a missing value is asked for, how a confirmation is rendered, and where the answer

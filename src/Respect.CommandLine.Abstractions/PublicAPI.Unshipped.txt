@@ -1,1 +1,4 @@
 #nullable enable
+const Respect.CommandLine.DiagnosticCodes.InvalidCatalogSnapshot = "RCL2009" -> string!
+Respect.CommandLine.Diagnostic.Details.get -> System.Text.Json.JsonElement?
+Respect.CommandLine.Diagnostic.Details.init -> void

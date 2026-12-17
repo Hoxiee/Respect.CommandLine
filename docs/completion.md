@@ -115,6 +115,35 @@ the shell.
 Provider names are resolved against the host's table. A descriptor that names a provider the host
 did not register completes to nothing; it cannot spawn an arbitrary command named by a descriptor.
 
+## Completion from a catalog snapshot
+
+A host can complete a line from a serialized `CommandCatalogSnapshot` without constructing an
+application. Load the snapshot, rebuild its catalog, and pass the snapshot's effective parser so
+global options and parser policy match the live host:
+
+```csharp
+var snapshot = CommandCatalogSnapshot.Deserialize(File.ReadAllText("catalog.json"));
+var request = CompletionRequest.ForLine(snapshot.Catalog, line)
+    with { Parser = snapshot.Parser };
+
+var result = CompletionEngine.Complete(request);
+```
+
+`CompletionRequest.ForLine` starts with the program name and drops it, as in the live completion
+command. A descriptor that names a custom provider still returns `PendingProvider`; resolve it with
+`CompletionService` and the host's provider table, exactly as for a live catalog. `snapshot.Parser`
+is the captured effective parser — it includes the framework's injected standard globals, host
+global options, and resolved `PosixlyCorrect`/abbreviation settings — so replacing it with
+`ParserOptions.Default` would lose those candidates.
+
+`CommandCatalogSnapshot` is the full descriptor surface for passive help and completion. It is not
+the completion package's cached frontend: `CompletionSnapshot` (see
+[completion-cache.md](completion-cache.md)) is a completion-only disposable cache bound to declared
+build inputs and never used for help or structured invocation. The catalog snapshot carries no
+handlers, providers, candidate limit, or host freshness/trust rules; those remain host-owned. It
+serializes the visible descriptor tree, so dynamically shadowed collision entries are not part of
+the snapshot; a host that needs them keeps that policy in its own surface.
+
 ## Candidate limit
 
 Completion answers are capped at 1000 candidates by default, so a runaway provider cannot flood a

@@ -404,6 +404,21 @@ internal sealed class BuildHandler : ICommandHandler
 }
 ```
 
+A diagnostic can carry machine-readable evidence for hosts and scripts in `Details`, any
+`JsonElement` value (usually an object); the framework carries it into JSON envelopes and the
+process transport, and text rendering ignores it. The element is cloned when assigned, so it stays
+valid after the source `JsonDocument` is disposed:
+
+```csharp
+using System.Text.Json;
+
+using var document = JsonDocument.Parse("""{"path":"src/App.sln"}""");
+var diagnostic = Diagnostic.Error("ACME0001", "Build a project, not a solution.") with
+{
+    Details = document.RootElement,
+};
+```
+
 For an embedded host, library, or test that needs the outcome without configuring writers, use
 the captured `ExecuteAsync` pair on `StaticCommandLineApplication` / `CommandLineApplication`.
 Arguments are literal tokens: no response-file expansion and no shell splitting.
@@ -441,6 +456,134 @@ var result = await application.ExecuteAsync(
 Inside a handler, report optional progress with `context.Progress?.Report(done, total, message)`.
 Ordinary CLI runs leave `Progress` null; MCP turns updates into `notifications/progress` when a
 `tools/call` request carries a `progressToken`.
+
+## Structured invocation for hosts
+
+A GUI shell, daemon, MCP server, or other embedded host can accept JSON structured input without
+synthesizing argv. Property names are the declared option and argument names without dashes; a
+command with `AllowUnmatchedTokens()` also accepts a `passthrough` array when that name is not
+already declared. Input may be a `JsonElement`, `JsonObject`, or
+`IReadOnlyDictionary<string, JsonNode?>`.
+
+```csharp
+using System.Text.Json;
+using Respect.CommandLine;
+
+using var document = JsonDocument.Parse(
+    """{"configuration":"release","jobs":8,"dry-run":false,"project":"src/App.csproj"}""");
+
+var bound = StructuredInvocation.Bind(build, document.RootElement);
+if (bound.HasErrors)
+{
+    foreach (var diagnostic in bound.Diagnostics)
+    {
+        Console.Error.WriteLine($"{diagnostic.Code}: {diagnostic.Message}");
+    }
+
+    return ExitCodes.UsageError;
+}
+
+var configuration = bound.Values.GetValue<string>("configuration");
+var jobs = bound.Values.GetValue<int>("jobs");
+var dryRun = bound.Values.HasFlag("dry-run");
+```
+
+Conversion uses the same parser and binder as argv, so flags, negatable flags, repeatable
+options, enums expressed as `AllowedValues`, positional arguments, defaults, conflicts,
+dependencies, and passthrough produce the same bound values and stable `RCL` diagnostics as an
+equivalent command line. A non-repeatable option with an optional value (`Arity.ZeroOrOne`) takes
+its attached value as a scalar or one-element array, and an empty array for the bare option
+(`[]` maps to `--pager`); JSON `null` is not accepted. An argument may share a name with an
+injected, global, or inherited option: the argument owns the property, matching argv's separate
+option and operand namespaces and the MCP projection. A descriptor that declares an option and an
+argument with the same name on the command itself reports `RCL2001` instead of silently dropping
+one of them. Duplicate property names in a raw `JsonElement` object follow argv repetition rules:
+repeatable options accumulate their values, a non-repeatable option last-wins or reports
+`RCL1011` under `StrictRepeats`, and duplicate unknown names produce one diagnostic.
+
+A `CommandCatalog` snapshot can be used instead of a single descriptor to resolve inherited
+recursive options and the command path:
+
+```csharp
+var bound = StructuredInvocation.Bind(
+    application.Catalog,
+    new CommandId("acme.build"),
+    new JsonObject { ["jobs"] = 8, ["project"] = "src/App.csproj" });
+```
+
+To run a command through the normal pipeline and receive the same `OutputEnvelope` as `--json`,
+call the structured `ExecuteAsync` overload with the command identifier and structured arguments:
+
+```csharp
+using var document = JsonDocument.Parse("""{"jobs":8,"project":"src/App.csproj"}""");
+var result = await application.ExecuteAsync(
+    new CommandId("acme.build"),
+    document.RootElement,
+    cancellationToken: cancellationToken).ConfigureAwait(false);
+
+var envelopeJson = result.Envelope.ToJsonString(indented: true);
+```
+
+Structured execution reports shape errors and unknown command identifiers as a `UsageError`
+envelope with the same fixed keys as any other failed run. Cancellation before or during catalog
+retrieval returns the cancelled result (`exitCode` 130, `status` `Cancelled`, `RCL3003`, with
+registered host secrets redacted), and an early failure whose secret values cannot all be
+registered fails closed with `RCL1019` without emitting input-derived diagnostics.
+
+## Offline help and completion from a catalog snapshot
+
+A passive host, GUI shell, or second process can render help and completion from a serialized
+`CommandCatalogSnapshot` without constructing or running an application. Capture a live application
+or create a snapshot from descriptors, write it, and load it wherever needed:
+
+```csharp
+using Respect.CommandLine;
+
+// Capture from a built application, or from descriptors with no application:
+var snapshot = CommandCatalogSnapshot.Capture(application);
+// var snapshot = CommandCatalogSnapshot.Create(
+//     new ApplicationOptions { Name = "acme", Summary = "Acme developer tools." },
+//     [buildDescriptor]);
+var json = snapshot.Serialize(indented: true);
+File.WriteAllText("catalog.json", json);
+
+if (!CommandCatalogSnapshot.TryDeserialize(
+        File.ReadAllText("catalog.json"), out var loaded, out var diagnostics))
+{
+    foreach (var diagnostic in diagnostics)
+    {
+        Console.Error.WriteLine($"{diagnostic.Code}: {diagnostic.Message}");
+    }
+
+    return ExitCodes.ConfigurationError;
+}
+
+// Help: empty/omitted path is root help; pass argv tokens for a command path.
+var request = loaded.CreateHelpRequest(["build"]);
+Console.WriteLine(TextHelpRenderer.Render(HelpModel.For(request)));
+var machineHelp = JsonHelpRenderer.Render(loaded.CreateHelpRequest(["build"]), indented: true);
+
+// Completion: use the snapshot's catalog and effective parser.
+// The completion calls require the Respect.CommandLine.Completion package.
+var completion = CompletionEngine.Complete(
+    CompletionRequest.ForLine(loaded.Catalog, "acme build --")
+        with { Parser = loaded.Parser });
+
+// Structured invocation binds against the snapshot with its captured parser and global options.
+var bound = StructuredInvocation.Bind(
+    loaded,
+    new CommandId("acme.build"),
+    new JsonObject { ["jobs"] = 8, ["project"] = "src/App.csproj" });
+```
+
+The snapshot's `commands` are the canonical `CommandModelJson` descriptor shape, including group,
+order, output schema, metadata, aliases, hidden and deprecated declarations; host metadata and
+snapshot format/model versions sit beside them. Descriptors, handlers, and providers are not
+executed by loading; provider-backed completion still returns `PendingProvider` for the host to
+resolve with `CompletionService`. The snapshot does not define product scope, generation, trust, or
+freshness rules — a host that caches it owns those checks. See
+[architecture.md](architecture.md), [help-output.md](help-output.md), and
+[completion.md](completion.md).
 
 ## Shell completion
 

@@ -7,94 +7,22 @@ namespace Respect.CommandLine;
 /// Small JSON access helpers for parsed JSON-RPC input.
 /// </summary>
 /// <remarks>
-/// Input nodes come from <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/>, which backs values with
-/// <see cref="JsonElement"/>. Reading the existing element keeps number token extraction exact —
-/// <c>1</c> stays <c>1</c>, not a locale-formatted string — and avoids re-serializing parsed input
-/// on every lookup. Other value implementations and containers fall back to a parsed clone.
+/// The value-reading helpers live in the core structured-invocation path so both entry points read
+/// nodes identically; the remaining helpers are MCP wire concerns.
 /// </remarks>
 internal static class McpJson
 {
     internal static bool TryGetElement(JsonNode? node, out JsonElement element)
-    {
-        element = default;
-
-        if (node is null)
-        {
-            return false;
-        }
-
-        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var existing))
-        {
-            element = existing;
-            return true;
-        }
-
-        try
-        {
-            using var document = JsonDocument.Parse(node.ToJsonString());
-            element = document.RootElement.Clone();
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
+        => StructuredJson.TryGetElement(node, out element);
 
     internal static bool TryGetString(JsonNode? node, out string? value)
-    {
-        value = null;
-
-        if (!TryGetElement(node, out var element) || element.ValueKind != JsonValueKind.String)
-        {
-            return false;
-        }
-
-        value = element.GetString();
-        return true;
-    }
+        => StructuredJson.TryGetString(node, out value);
 
     internal static bool TryGetBool(JsonNode? node, out bool value)
-    {
-        value = false;
-
-        if (!TryGetElement(node, out var element))
-        {
-            return false;
-        }
-
-        switch (element.ValueKind)
-        {
-            case JsonValueKind.True:
-                value = true;
-                return true;
-            case JsonValueKind.False:
-                value = false;
-                return true;
-            default:
-                return false;
-        }
-    }
+        => StructuredJson.TryGetBool(node, out value);
 
     internal static bool TryGetInt32(JsonNode? node, out int value)
-    {
-        value = 0;
-
-        return TryGetElement(node, out var element)
-            && element.ValueKind == JsonValueKind.Number
-            && element.TryGetInt32(out value);
-    }
-
-    internal static bool TryGetPropertyValue(JsonObject? obj, string name, out JsonNode? value)
-    {
-        if (obj is not null && obj.TryGetPropertyValue(name, out value))
-        {
-            return true;
-        }
-
-        value = null;
-        return false;
-    }
+        => StructuredJson.TryGetInt32(node, out value);
 
     internal static JsonArray StringArray(IEnumerable<string> values)
     {

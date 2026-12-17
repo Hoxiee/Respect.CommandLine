@@ -273,6 +273,282 @@ public sealed class CommandLineApplication
         return ExecuteCapturedAsync(arguments, options.Progress, cancellationToken);
     }
 
+#pragma warning disable RS0026 // Convenience overloads next to the explicit-options forms.
+    /// <summary>
+    /// Runs a command from a structured JSON object and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">
+    /// The structured input object. Property names are the declared option and argument names,
+    /// without dashes; a command with <see cref="CommandDescriptor.AllowUnmatchedTokens"/> also
+    /// accepts a <c>passthrough</c> array when that name is not declared.
+    /// </param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="arguments"/> is not a JSON object.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        JsonElement arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var input = StructuredArgumentInput.FromElement(arguments, nameof(arguments)).CloneElement();
+        return ExecuteStructuredAsync(commandId, input, options?.Progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a command from a structured JSON object and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">The structured input object.</param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        JsonObject arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var input = StructuredArgumentInput.FromObject(arguments);
+        return ExecuteStructuredAsync(commandId, input, options?.Progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs a command from a structured property map and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">The structured input object.</param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        IReadOnlyDictionary<string, JsonNode?> arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var input = StructuredArgumentInput.FromMap(arguments);
+        return ExecuteStructuredAsync(commandId, input, options?.Progress, cancellationToken);
+    }
+#pragma warning restore RS0026
+
+    private async ValueTask<CommandExecutionResult> ExecuteStructuredAsync(
+        CommandId commandId,
+        StructuredArgumentInput input,
+        IProgressReporter? progress,
+        CancellationToken cancellationToken)
+    {
+        var token = BeginConsoleCancellation(cancellationToken, out var cancellation, out var interrupt);
+
+        try
+        {
+            token.ThrowIfCancellationRequested();
+            var catalog = _closedCatalog
+                ?? await _registry!.GetCatalogAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+
+            if (Options.FailOnCatalogErrors && (catalog.HasErrors || HasError(Options.InitialDiagnostics)))
+            {
+                return await ExecuteCapturedAsync(
+                    [], progress, token, attachConsoleCancellation: false).ConfigureAwait(false);
+            }
+
+            if (!catalog.TryGetById(commandId, out var command) || command is null)
+            {
+                return StructuredFailure(
+                    catalog,
+                    [],
+                    null,
+                    syntax: null,
+                    routeWarnings: [],
+                    input: null,
+                    [Diagnostic.Error(DiagnosticCodes.UnknownCommand, $"Unknown command '{commandId.Value}'.", commandId.Value)]);
+            }
+
+            var syntax = GetSyntax(catalog, command);
+            var routeWarnings = StructuredRouteWarnings(catalog, command);
+            var maxSuggestions = _parser.EnableSuggestions ? _parser.MaxSuggestions : 0;
+            var schema = StructuredArgumentSchema.Create(syntax, maxSuggestions, _parser.StrictRepeats);
+
+            if (!schema.Diagnostics.IsEmpty)
+            {
+                return StructuredFailure(
+                    catalog,
+                    command.Path,
+                    command.Id,
+                    syntax,
+                    routeWarnings,
+                    input,
+                    schema.Diagnostics);
+            }
+
+            var plan = StructuredArgumentConverter.Plan(schema, input);
+
+            if (!plan.IsSuccess)
+            {
+                return StructuredFailure(
+                    catalog,
+                    command.Path,
+                    command.Id,
+                    syntax,
+                    routeWarnings,
+                    input,
+                    plan.Diagnostics);
+            }
+
+            var arguments = new List<string>(command.Path.Length + plan.Arguments!.Count);
+            arguments.AddRange(command.Path);
+            arguments.AddRange(plan.Arguments);
+
+            return await ExecuteCapturedAsync(
+                arguments, progress, token, attachConsoleCancellation: false).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return CancelledStructuredResult(progress);
+        }
+        finally
+        {
+            EndConsoleCancellation(cancellation, interrupt);
+        }
+    }
+
+    private ImmutableArray<Diagnostic> StructuredRouteWarnings(CommandCatalog catalog, CatalogCommand command)
+    {
+        var route = CommandRouter.Route(catalog, command.Path, _parser);
+        return route.Command is not null && route.Command.Id == command.Id
+            ? Warnings(route.Diagnostics)
+            : [];
+    }
+
+    private CommandExecutionResult StructuredFailure(
+        CommandCatalog catalog,
+        ImmutableArray<string> path,
+        CommandId? commandId,
+        CommandSyntax? syntax,
+        ImmutableArray<Diagnostic> routeWarnings,
+        StructuredArgumentInput? input,
+        ImmutableArray<Diagnostic> diagnostics)
+    {
+        // Early structured failures still go through the same redaction and diagnostic
+        // composition as an argv run; a bare result object here would bypass host diagnostics,
+        // catalog warnings, route deprecations, and every registered secret.
+        var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
+        var secretsAccepted = SeedStructuredSecrets(syntax, input, redaction);
+        var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
+        var standardError = new StringWriter();
+        var output = new ConsoleOutput(
+            terminal,
+            machineReadable: true,
+            new StringWriter(),
+            standardError,
+            redaction);
+        Report(output, Options.InitialDiagnostics);
+        Report(output, catalog.Diagnostics);
+
+        if (syntax is not null)
+        {
+            Report(output, syntax.Diagnostics);
+        }
+
+        if (!secretsAccepted)
+        {
+            // Registration is atomic: one oversized or over-capacity secret leaves even the
+            // ordinary secrets unregistered, so nothing derived from the input can be printed
+            // safely. Fail closed with the same diagnostic the argv path emits.
+            output.WriteDiagnostic(SecretRejectedDiagnostic(
+                syntax?.Command.Name ?? commandId?.Value ?? Options.Name));
+        }
+        else
+        {
+            Report(output, routeWarnings);
+            Report(output, diagnostics);
+        }
+
+        var exitCode = Complete(output, path, commandId, ExitCodes.UsageError);
+        return CreateResult(path, commandId, output, exitCode, standardError.ToString());
+    }
+
+    private static bool SeedStructuredSecrets(
+        CommandSyntax? syntax,
+        StructuredArgumentInput? input,
+        SecretRedactor redactor)
+    {
+        if (syntax is null || input is not { } arguments)
+        {
+            return true;
+        }
+
+        var occurrences = new List<StructuredArgumentValue>();
+
+        return SeedSecrets(
+            syntax,
+            redactor,
+            (option, secrets) =>
+            {
+                occurrences.Clear();
+                arguments.CollectOccurrences(option.Name, occurrences);
+
+                foreach (var value in occurrences)
+                {
+                    CollectStructuredSecrets(value, secrets);
+                }
+            },
+            (argument, secrets) =>
+            {
+                occurrences.Clear();
+                arguments.CollectOccurrences(argument.Name, occurrences);
+
+                foreach (var value in occurrences)
+                {
+                    CollectStructuredSecrets(value, secrets);
+                }
+            });
+    }
+
+    private static void CollectStructuredSecrets(StructuredArgumentValue value, List<string?> secrets)
+    {
+        if (value.IsNull)
+        {
+            return;
+        }
+
+        if (value.TryGetArray(out var array))
+        {
+            while (array.MoveNext(out var item))
+            {
+                CollectStructuredSecretScalar(item, secrets);
+            }
+
+            return;
+        }
+
+        CollectStructuredSecretScalar(value, secrets);
+    }
+
+    private static void CollectStructuredSecretScalar(StructuredArgumentValue value, List<string?> secrets)
+    {
+        if (value.TryGetElement(out var element))
+        {
+            secrets.Add(element.ValueKind == JsonValueKind.String
+                ? element.GetString()
+                : element.GetRawText());
+        }
+    }
+
     /// <summary>
     /// Splits one command-line string and runs it.
     /// </summary>
@@ -320,7 +596,8 @@ public sealed class CommandLineApplication
     private async ValueTask<CommandExecutionResult> ExecuteCapturedAsync(
         IReadOnlyList<string> arguments,
         IProgressReporter? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool attachConsoleCancellation = true)
     {
         var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
         var prescan = Prescan(arguments);
@@ -336,20 +613,12 @@ public sealed class CommandLineApplication
         var slot = new OutputSlot { Redactor = redaction, Output = output, Progress = progress };
 
         CancellationTokenSource? cancellation = null;
-        var token = cancellationToken;
+        CancellationToken token = cancellationToken;
         ConsoleCancelEventHandler? interrupt = null;
 
-        if (Options.HandleConsoleCancellation)
+        if (attachConsoleCancellation)
         {
-            cancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            token = cancellation.Token;
-            interrupt = (_, e) =>
-            {
-                e.Cancel = true;
-                cancellation.Cancel();
-            };
-
-            Console.CancelKeyPress += interrupt;
+            token = BeginConsoleCancellation(cancellationToken, out cancellation, out interrupt);
         }
 
         int exitCode;
@@ -368,25 +637,101 @@ public sealed class CommandLineApplication
         }
         catch (OperationCanceledException)
         {
-            ReportInitialDiagnostics(slot, output);
-            output.WriteDiagnostic(Diagnostic.Error(
-                DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
-            exitCode = Complete(output, slot.RoutePath, slot.RouteCommandId, ExitCodes.Cancelled);
+            return CancelledResult(slot, output, standardError);
         }
         finally
         {
-            if (interrupt is not null)
-            {
-                Console.CancelKeyPress -= interrupt;
-            }
-
-            cancellation?.Dispose();
+            EndConsoleCancellation(cancellation, interrupt);
         }
 
+        return CreateResult(
+            slot.RoutePath,
+            slot.RouteCommandId,
+            output,
+            exitCode,
+            standardError.ToString());
+    }
+
+    private CancellationToken BeginConsoleCancellation(
+        CancellationToken cancellationToken,
+        out CancellationTokenSource? cancellation,
+        out ConsoleCancelEventHandler? interrupt)
+    {
+        cancellation = null;
+        interrupt = null;
+
+        if (!Options.HandleConsoleCancellation)
+        {
+            return cancellationToken;
+        }
+
+        var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellation = source;
+        interrupt = (_, e) =>
+        {
+            e.Cancel = true;
+            source.Cancel();
+        };
+
+        Console.CancelKeyPress += interrupt;
+        return source.Token;
+    }
+
+    private static void EndConsoleCancellation(
+        CancellationTokenSource? cancellation,
+        ConsoleCancelEventHandler? interrupt)
+    {
+        if (interrupt is not null)
+        {
+            Console.CancelKeyPress -= interrupt;
+        }
+
+        cancellation?.Dispose();
+    }
+
+    private CommandExecutionResult CancelledStructuredResult(IProgressReporter? progress)
+    {
+        var redaction = Options.Redaction?.Clone() ?? new SecretRedactor();
+        var terminal = Options.Terminal ?? TerminalCapabilities.Detect(Options.EnvironmentVariableReader);
+        var standardError = new StringWriter();
+        var output = new ConsoleOutput(
+            terminal,
+            machineReadable: true,
+            new StringWriter(),
+            standardError,
+            redaction);
+        var slot = new OutputSlot { Redactor = redaction, Output = output, Progress = progress };
+        return CancelledResult(slot, output, standardError);
+    }
+
+    private CommandExecutionResult CancelledResult(
+        OutputSlot slot,
+        ConsoleOutput output,
+        StringWriter standardError)
+    {
+        ReportInitialDiagnostics(slot, output);
+        output.WriteDiagnostic(Diagnostic.Error(
+            DiagnosticCodes.Cancelled, "The run was interrupted before it finished."));
+        var exitCode = Complete(output, slot.RoutePath, slot.RouteCommandId, ExitCodes.Cancelled);
+        return CreateResult(
+            slot.RoutePath,
+            slot.RouteCommandId,
+            output,
+            exitCode,
+            standardError.ToString());
+    }
+
+    private static CommandExecutionResult CreateResult(
+        ImmutableArray<string> path,
+        CommandId? commandId,
+        ConsoleOutput output,
+        int exitCode,
+        string text)
+    {
         var envelope = output.WrittenEnvelope ?? new OutputEnvelope
         {
-            Command = slot.RoutePath.IsDefaultOrEmpty ? null : string.Join(' ', slot.RoutePath),
-            CommandId = slot.RouteCommandId,
+            Command = path.IsDefaultOrEmpty ? null : string.Join(' ', path),
+            CommandId = commandId,
             Status = OutputEnvelope.StatusFor(exitCode),
             ExitCode = exitCode,
             Data = output.Data,
@@ -398,7 +743,7 @@ public sealed class CommandLineApplication
         {
             ExitCode = exitCode,
             Envelope = envelope,
-            Text = standardError.ToString(),
+            Text = text,
         };
     }
 
@@ -716,7 +1061,7 @@ public sealed class CommandLineApplication
         Report(output, Warnings(route.Diagnostics));
 
         var helpRequested = flags.Help
-            || (Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name));
+            || (Owns(syntax, HelpOption) && parse.TryGetOption(HelpOption.Name, out _));
 
         // Checked before the parse diagnostics are reported: someone who asked for help while also
         // mistyping something needs the help, and printing both would bury it.
@@ -731,7 +1076,7 @@ public sealed class CommandLineApplication
                     : ExitCodes.Failure);
         }
 
-        if (Owns(syntax, VersionOption) && parse.WasSpecified(VersionOption.Name))
+        if (Owns(syntax, VersionOption) && parse.TryGetOption(VersionOption.Name, out _))
         {
             EmitVersion(output);
             return Complete(output, route.Path, command.Id, ExitCodes.Success);
@@ -1011,10 +1356,10 @@ public sealed class CommandLineApplication
             return false;
         }
 
-        if ((Owns(syntax, HelpOption) && parse.WasSpecified(HelpOption.Name))
-            || (Owns(syntax, VersionOption) && parse.WasSpecified(VersionOption.Name))
-            || (Owns(syntax, NoColorOption) && parse.WasSpecified(NoColorOption.Name))
-            || (Owns(syntax, JsonOption) && parse.WasSpecified(JsonOption.Name)))
+        if ((Owns(syntax, HelpOption) && parse.TryGetOption(HelpOption.Name, out _))
+            || (Owns(syntax, VersionOption) && parse.TryGetOption(VersionOption.Name, out _))
+            || (Owns(syntax, NoColorOption) && parse.TryGetOption(NoColorOption.Name, out _))
+            || (Owns(syntax, JsonOption) && parse.TryGetOption(JsonOption.Name, out _)))
         {
             return false;
         }
@@ -1282,12 +1627,12 @@ public sealed class CommandLineApplication
             // option consumes that `--` as its value, a later --json/--no-color/--help/
             // --version is a real option to the parser even though the prescan never saw it.
             // Adopt those spellings from the actual parse before deciding the output mode.
-            if (Owns(rootSyntax, HelpOption) && rootParse.WasSpecified(HelpOption.Name))
+            if (Owns(rootSyntax, HelpOption) && rootParse.TryGetOption(HelpOption.Name, out _))
             {
                 flags = flags with { HelpLong = true };
             }
 
-            if (Owns(rootSyntax, VersionOption) && rootParse.WasSpecified(VersionOption.Name))
+            if (Owns(rootSyntax, VersionOption) && rootParse.TryGetOption(VersionOption.Name, out _))
             {
                 flags = flags with { Version = true };
             }
@@ -1651,6 +1996,39 @@ public sealed class CommandLineApplication
     }
 
     private static bool SeedSecrets(CommandSyntax syntax, ParseResult parse, SecretRedactor redactor)
+        => SeedSecrets(
+            syntax,
+            redactor,
+            (option, secrets) =>
+            {
+                if (!parse.TryGetOption(option.Name, out var parsed))
+                {
+                    return;
+                }
+
+                foreach (var value in parsed.Values)
+                {
+                    secrets.Add(value.Text);
+                }
+            },
+            (argument, secrets) =>
+            {
+                if (!parse.TryGetArgument(argument.Name, out var parsed))
+                {
+                    return;
+                }
+
+                foreach (var value in parsed.Values)
+                {
+                    secrets.Add(value.Text);
+                }
+            });
+
+    private static bool SeedSecrets(
+        CommandSyntax syntax,
+        SecretRedactor redactor,
+        Action<OptionDescriptor, List<string?>> collectOptionValues,
+        Action<ArgumentDescriptor, List<string?>> collectArgumentValues)
     {
         var secrets = new List<string?>();
 
@@ -1666,15 +2044,7 @@ public sealed class CommandLineApplication
                 secrets.Add(declared);
             }
 
-            if (!parse.TryGetOption(option.Name, out var parsed))
-            {
-                continue;
-            }
-
-            foreach (var value in parsed.Values)
-            {
-                secrets.Add(value.Text);
-            }
+            collectOptionValues(option, secrets);
         }
 
         foreach (var argument in syntax.Arguments)
@@ -1689,15 +2059,7 @@ public sealed class CommandLineApplication
                 secrets.Add(declared);
             }
 
-            if (!parse.TryGetArgument(argument.Name, out var parsed))
-            {
-                continue;
-            }
-
-            foreach (var value in parsed.Values)
-            {
-                secrets.Add(value.Text);
-            }
+            collectArgumentValues(argument, secrets);
         }
 
         return redactor.AddSecrets(secrets);
@@ -2139,7 +2501,7 @@ public sealed class CommandLineApplication
         ParseResult parse,
         SecretRedactor redaction)
     {
-        if (Owns(syntax, NoColorOption) && parse.WasSpecified(NoColorOption.Name))
+        if (Owns(syntax, NoColorOption) && parse.TryGetOption(NoColorOption.Name, out _))
         {
             output.DisableColor();
             terminal = terminal with { SupportsColor = false };
@@ -2147,7 +2509,7 @@ public sealed class CommandLineApplication
 
         if (output.IsMachineReadable
             || !Owns(syntax, JsonOption)
-            || !parse.WasSpecified(JsonOption.Name))
+            || !parse.TryGetOption(JsonOption.Name, out _))
         {
             return;
         }

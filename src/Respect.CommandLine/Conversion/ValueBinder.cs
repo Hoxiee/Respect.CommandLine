@@ -168,6 +168,11 @@ public static class ValueBinder
         {
             foreach (var option in _options)
             {
+                if (IsArgumentName(option.Name))
+                {
+                    continue;
+                }
+
                 BindOption(option);
             }
 
@@ -181,12 +186,34 @@ public static class ValueBinder
             // source has been consulted.
             foreach (var option in _options)
             {
+                if (IsArgumentName(option.Name))
+                {
+                    continue;
+                }
+
                 ValidateOption(option);
             }
 
             var values = new BoundValues(_bound, _parse.UnparsedTokens);
 
             return new BindingResult(values, _diagnostics?.ToImmutable() ?? []);
+        }
+
+        private bool IsArgumentName(string name)
+        {
+            // Options and positional arguments occupy separate namespaces in argv, so a global or
+            // inherited option may share a name with a local argument. Bound values are keyed by
+            // name, and the argument is the declared property the structured schema and MCP
+            // projection expose, so it must win rather than being shadowed by the option's default.
+            foreach (var argument in _parse.Syntax.Arguments)
+            {
+                if (argument is not null && string.Equals(argument.Name, name, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private bool HasValue(string name)

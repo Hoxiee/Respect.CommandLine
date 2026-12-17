@@ -266,13 +266,47 @@ public static class DescriptorValidator
         }
     }
 
+    /// <summary>
+    /// Validates parser-level global option declarations with the same shape rules as a command's
+    /// own options, without the command-only reserved names (<c>help</c> and <c>version</c> are
+    /// standard globals) and without cross-command option references.
+    /// </summary>
+    internal static ImmutableArray<Diagnostic> ValidateGlobalOptions(ImmutableArray<OptionDescriptor> options)
+    {
+        if (options.IsDefaultOrEmpty)
+        {
+            return [];
+        }
+
+        var state = new State();
+        ValidateOptionDeclarations(options, "global options", validateReservedNames: false, ref state);
+        return state.ToResult().Diagnostics;
+    }
+
     private static void ValidateOptions(
         CommandDescriptor descriptor,
         string path,
         ref State state)
     {
-        var options = descriptor.Options;
+        ValidateOptionDeclarations(descriptor.Options, path, validateReservedNames: true, ref state);
 
+        // Cross-references are checked after every name is known, so that order of declaration
+        // does not decide whether a reference resolves.
+        foreach (var option in descriptor.Options)
+        {
+            if (option is not null && (!option.ConflictsWith.IsEmpty || !option.DependsOn.IsEmpty))
+            {
+                ValidateOptionReferences(descriptor, option, path, ref state);
+            }
+        }
+    }
+
+    private static void ValidateOptionDeclarations(
+        ImmutableArray<OptionDescriptor> options,
+        string path,
+        bool validateReservedNames,
+        ref State state)
+    {
         if (options.IsEmpty)
         {
             return;
@@ -306,13 +340,16 @@ public static class DescriptorValidator
                 continue;
             }
 
-            foreach (var reserved in ReservedOptionNames)
+            if (validateReservedNames)
             {
-                if (string.Equals(option.Name, reserved, StringComparison.Ordinal))
+                foreach (var reserved in ReservedOptionNames)
                 {
-                    state.Error(
-                        $"Option '--{reserved}' on '{path}' is reserved by the engine and must not be redeclared.",
-                        option.Name);
+                    if (string.Equals(option.Name, reserved, StringComparison.Ordinal))
+                    {
+                        state.Error(
+                            $"Option '--{reserved}' on '{path}' is reserved by the engine and must not be redeclared.",
+                            option.Name);
+                    }
                 }
             }
 
@@ -395,16 +432,6 @@ public static class DescriptorValidator
                         path,
                         ref state);
                 }
-            }
-        }
-
-        // Cross-references are checked after every name is known, so that order of declaration
-        // does not decide whether a reference resolves.
-        foreach (var option in options)
-        {
-            if (option is not null && (!option.ConflictsWith.IsEmpty || !option.DependsOn.IsEmpty))
-            {
-                ValidateOptionReferences(descriptor, option, path, ref state);
             }
         }
     }

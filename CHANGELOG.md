@@ -3,6 +3,46 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
+## Unreleased
+
+### Added
+
+- **Structured invocation.** `StructuredInvocation.Bind` converts a JSON object to the same
+  parser/binder inputs as argv, preserving flags, negatable flags, repeatable and multi-value
+  options, optional-value options (`Arity.ZeroOrOne`, including an empty array for the bare
+  option), positional arguments, allowed values, defaults, conflicts, dependencies, passthrough,
+  and stable `RCL` diagnostics. An argument may share a name with an injected, global, or
+  inherited option; the argument owns the property and binds the value, matching live argv's
+  separate namespaces and the MCP projection's reserved-name resolution, while a descriptor that
+  declares an option and an argument with the same name itself still reports `RCL2001`. Duplicate
+  properties in raw `JsonElement` input follow argv repetition rules: repeatable options
+  accumulate, a non-repeatable option last-wins or reports `RCL1011` under `StrictRepeats`, and
+  duplicate unknown names are reported once. Repeatable multi-value options check occurrence
+  feasibility before splitting values, so every mathematically valid range partitions.
+  `CommandLineApplication.ExecuteAsync` and `StaticCommandLineApplication.ExecuteAsync` accept a
+  `CommandId` plus structured input and run through the normal pipeline, including redaction and
+  host/catalog/route diagnostics on early failures; cancelled preflight or catalog retrieval
+  returns the same cancelled result as argv (`RCL3003`, exit 130), and failed early secret
+  registration fails closed with `RCL1019` without emitting input-derived diagnostics.
+  `StructuredInvocation.Bind(CommandCatalogSnapshot, ...)` applies a snapshot's captured parser
+  and global options by default. The MCP tool projection shares the same converter.
+- **Diagnostic details.** `Diagnostic.Details` carries optional machine-readable `JsonElement`
+  evidence into JSON envelopes and the process transport without defining a schema. Details are
+  cloned on assignment, recursively redacted alongside diagnostic text (including deep values and
+  duplicate keys), ignored by text rendering, and compared structurally with order-independent
+  object equality and hashing. Redaction, equality, hashing, and envelope JSON serialization walk
+  deep host-parsed details iteratively rather than failing or overflowing at the descriptor model's
+  old depth limit. Process frames retain their 128-level JSON depth bound; details too deep for a
+  frame produce a typed transport failure rather than being truncated.
+- **Offline catalog snapshots (`CommandCatalogSnapshot`).** Capture a live catalog or create one
+  from descriptors and `ApplicationOptions`, serialize it in the canonical descriptor shape with
+  format/model versions and required root metadata, and load it later to rebuild an immutable
+  `CommandCatalog`. Snapshots validate embedded descriptors and parser global options with the
+  normal validator rules, bound hostile command counts before allocation, report malformed or
+  invalid snapshots as `RCL2009`, and support passive help (`CreateHelpRequest`), completion, and
+  structured invocation without loading handlers. See `docs/architecture.md` and
+  `docs/cookbook.md`.
+
 ## 1.1.0 - 2026-12-16
 
 ### Added

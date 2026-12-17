@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace Respect.CommandLine;
 
 /// <summary>
@@ -79,6 +82,9 @@ public sealed class StaticCommandLineApplication
     /// <summary>Gets the immutable options this application was built with.</summary>
     public ApplicationOptions Options => _application.Options;
 
+    /// <summary>Gets the effective parser options the sealed application runs with.</summary>
+    internal ParserOptions EffectiveParser => _application.EffectiveParser;
+
     /// <summary>
     /// Gets the immutable, already validated command tree.
     /// </summary>
@@ -133,6 +139,69 @@ public sealed class StaticCommandLineApplication
         CommandExecutionOptions options,
         CancellationToken cancellationToken)
         => _application.ExecuteAsync(arguments, options, cancellationToken);
+
+#pragma warning disable RS0026 // Convenience overloads next to the explicit-options forms.
+    /// <summary>
+    /// Runs a command from a structured JSON object and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">
+    /// The structured input object. Property names are the declared option and argument names,
+    /// without dashes; a command with <see cref="CommandDescriptor.AllowUnmatchedTokens"/> also
+    /// accepts a <c>passthrough</c> array when that name is not declared.
+    /// </param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentException"><paramref name="arguments"/> is not a JSON object.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        JsonElement arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => _application.ExecuteAsync(commandId, arguments, options, cancellationToken);
+
+    /// <summary>
+    /// Runs a command from a structured JSON object and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">The structured input object.</param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        JsonObject arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => _application.ExecuteAsync(commandId, arguments, options, cancellationToken);
+
+    /// <summary>
+    /// Runs a command from a structured property map and returns its captured outcome.
+    /// </summary>
+    /// <param name="commandId">The stable identifier of the command to run.</param>
+    /// <param name="arguments">The structured input object.</param>
+    /// <param name="options">Optional host services such as a progress reporter.</param>
+    /// <param name="cancellationToken">Cancels the run.</param>
+    /// <returns>
+    /// The exit code, the redacted output envelope, and the human text produced, identical to an
+    /// equivalent argv invocation.
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="arguments"/> is <see langword="null"/>.</exception>
+    public ValueTask<CommandExecutionResult> ExecuteAsync(
+        CommandId commandId,
+        IReadOnlyDictionary<string, JsonNode?> arguments,
+        CommandExecutionOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => _application.ExecuteAsync(commandId, arguments, options, cancellationToken);
+#pragma warning restore RS0026
 
     /// <summary>Splits one command-line string and runs it against the sealed command tree.</summary>
     /// <param name="commandLine">The line to split and run, without the program name.</param>

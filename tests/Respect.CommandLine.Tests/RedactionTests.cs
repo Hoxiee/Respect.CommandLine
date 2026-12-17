@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
 
@@ -275,6 +277,38 @@ public sealed class RedactionTests
     }
 
     [Fact]
+    public void DiagnosticDetailsStringsAndKeysAreRedactedRecursively()
+    {
+        var redactor = new SecretRedactor(["secret"]);
+        var details = ParseJson(
+            """{"secret":"value secret","items":["secret",2,true,null],"nested":{"secret-key":"secret tail"}}""");
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.InvalidValue,
+            Severity = DiagnosticSeverity.Error,
+            Message = "Bad value.",
+            Details = details,
+        };
+
+        var safe = redactor.RedactDiagnostic(diagnostic);
+        var node = JsonNode.Parse(safe.Details!.Value.GetRawText())!.AsObject();
+
+        Assert.Equal("value [REDACTED]", (string?)node["[REDACTED]"]);
+        Assert.Null(node["secret"]);
+        Assert.Equal("[REDACTED]", (string?)node["items"]![0]);
+        Assert.Equal(2, (int?)node["items"]![1]);
+        Assert.True((bool?)node["items"]![2]);
+        Assert.Null(node["items"]![3]);
+        Assert.Equal("[REDACTED] tail", (string?)node["nested"]!["[REDACTED]-key"]);
+        Assert.Contains("secret", diagnostic.Details!.Value.GetRawText(), StringComparison.Ordinal);
+
+        var scalar = redactor.RedactDiagnostic(diagnostic with { Details = ParseJson("\"secret\"") });
+        Assert.Equal("[REDACTED]", scalar.Details!.Value.GetString());
+
+        Assert.Same(diagnostic, new SecretRedactor().RedactDiagnostic(diagnostic));
+    }
+
+    [Fact]
     public async Task SecretValueNeverReachesOutputEnvelopeDiagnosticsOrNextCommands()
     {
         var registry = new CommandRegistry();
@@ -317,6 +351,8 @@ public sealed class RedactionTests
                             Command = "login",
                             Arguments = ["--token", token, "dynamic-secret"],
                         },
+                        Details = ParseJson(
+                            $$"""{"token":"{{token}}","secrets":["dynamic-secret"]}"""),
                     },
                 ],
             });
@@ -339,6 +375,8 @@ public sealed class RedactionTests
         Assert.Equal("rotate [REDACTED]", (string?)diagnostic["remedy"]);
         Assert.Equal("[REDACTED]", (string?)diagnostic["nextCommand"]!["arguments"]![1]);
         Assert.Equal("[REDACTED]", (string?)diagnostic["nextCommand"]!["arguments"]![2]);
+        Assert.Equal("[REDACTED]", (string?)diagnostic["details"]!["token"]);
+        Assert.Equal("[REDACTED]", (string?)diagnostic["details"]!["secrets"]![0]);
     }
 
     [Fact]
@@ -401,5 +439,146 @@ public sealed class RedactionTests
         Assert.DoesNotContain("argument-secret", stderr.ToString(), StringComparison.Ordinal);
         var envelope = JsonNode.Parse(stdout.ToString().Trim())!.AsObject();
         Assert.Equal("[REDACTED]", (string?)envelope["data"]!["token"]!["value"]);
+    }
+
+    [Fact]
+    public void DeepDiagnosticDetailsAreRedactedWithoutHittingTheDefaultParseDepth()
+    {
+        const int depth = 90;
+        var builder = new StringBuilder();
+
+        for (var index = 0; index < depth; index++)
+        {
+            builder.Append("{\"nested\":");
+        }
+
+        builder.Append("\"secret\"");
+
+        for (var index = 0; index < depth; index++)
+        {
+            builder.Append('}');
+        }
+
+        using var document = JsonDocument.Parse(
+            builder.ToString(),
+            new JsonDocumentOptions { MaxDepth = 200 });
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.InvalidValue,
+            Severity = DiagnosticSeverity.Error,
+            Message = "Bad value.",
+            Details = document.RootElement,
+        };
+
+        var safe = new SecretRedactor(["secret"]).RedactDiagnostic(diagnostic);
+
+        Assert.NotNull(safe.Details);
+        Assert.DoesNotContain("\"secret\"", safe.Details!.Value.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", safe.Details!.Value.GetRawText(), StringComparison.Ordinal);
+        var serialized = JsonSerializer.Serialize(safe, CommandModelJson.Options);
+        Assert.DoesNotContain("secret", serialized, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DiagnosticDetailsRedactionPreservesDuplicateKeys()
+    {
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.InvalidValue,
+            Severity = DiagnosticSeverity.Error,
+            Message = "Bad value.",
+            Details = ParseJson("""{"k":"secret","k":"plain"}"""),
+        };
+
+        var safe = new SecretRedactor(["secret"]).RedactDiagnostic(diagnostic);
+
+        Assert.Equal("""{"k":"[REDACTED]","k":"plain"}""", safe.Details!.Value.GetRawText());
+    }
+
+    [Fact]
+    public void DeepDiagnosticDetailsBeyondTheModelDepthAreRedactedIteratively()
+    {
+        const int depth = 256;
+        var builder = new StringBuilder();
+
+        for (var index = 0; index < depth; index++)
+        {
+            builder.Append("{\"nested\":");
+        }
+
+        builder.Append("\"secret\"");
+
+        for (var index = 0; index < depth; index++)
+        {
+            builder.Append('}');
+        }
+
+        var diagnostic = new Diagnostic
+        {
+            Code = DiagnosticCodes.InvalidValue,
+            Severity = DiagnosticSeverity.Error,
+            Message = "Bad value.",
+            Details = ParseJson(builder.ToString(), depth + 16),
+        };
+
+        var safe = new SecretRedactor(["secret"]).RedactDiagnostic(diagnostic);
+
+        Assert.NotNull(safe.Details);
+        Assert.DoesNotContain("secret", safe.Details!.Value.GetRawText(), StringComparison.Ordinal);
+        Assert.Contains("[REDACTED]", safe.Details!.Value.GetRawText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DeepDiagnosticDetailsCompareAndHashWithoutRecursing()
+    {
+        const int depth = 512;
+        static string Nest(string leaf)
+        {
+            var builder = new StringBuilder();
+
+            for (var index = 0; index < depth; index++)
+            {
+                builder.Append("[{\"n\":");
+            }
+
+            builder.Append(leaf);
+
+            for (var index = 0; index < depth; index++)
+            {
+                builder.Append("}]");
+            }
+
+            return builder.ToString();
+        }
+
+        var original = Diagnostic.Error(DiagnosticCodes.InvalidValue, "Bad value.") with
+        {
+            Details = ParseJson(Nest("7"), (depth * 2) + 16),
+        };
+        var same = Diagnostic.Error(DiagnosticCodes.InvalidValue, "Bad value.") with
+        {
+            Details = ParseJson(Nest("7"), (depth * 2) + 16),
+        };
+        var changed = Diagnostic.Error(DiagnosticCodes.InvalidValue, "Bad value.") with
+        {
+            Details = ParseJson(Nest("8"), (depth * 2) + 16),
+        };
+
+        Assert.Equal(original.Details!.Value.GetRawText(), same.Details!.Value.GetRawText());
+        Assert.Equal(original, same);
+        Assert.Equal(original.GetHashCode(), same.GetHashCode());
+        Assert.NotEqual(original, changed);
+    }
+
+    private static JsonElement ParseJson(string json, int maxDepth)
+    {
+        using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = maxDepth });
+        return document.RootElement.Clone();
+    }
+
+    private static JsonElement ParseJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
     }
 }

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Reflection;
+using System.Text.Json;
 using Xunit;
 
 namespace Respect.CommandLine.Tests;
@@ -129,6 +130,7 @@ public sealed class ModelEqualityTests
             Suggestions = ["force"],
             Remedy = "Use --force.",
             NextCommand = new NextCommand { Command = "build", Arguments = ["--force"] },
+            Details = ParseJson("""{"option":"--forse"}"""),
         },
 
         [nameof(NextCommand)] = () => new NextCommand
@@ -361,6 +363,12 @@ public sealed class ModelEqualityTests
         Assert.Equal(new CommandDescriptor { Id = new CommandId("acme.build"), Name = "build" }, descriptor);
     }
 
+    private static JsonElement ParseJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
     private static bool IsReferenceRecord(Type type)
         => type is { IsClass: true, IsAbstract: false }
             && type.GetMethod("<Clone>$", BindingFlags.Instance | BindingFlags.Public) is not null;
@@ -461,6 +469,11 @@ public sealed class ModelEqualityTests
         if (type == typeof(NextCommand))
         {
             return ((NextCommand)current!) with { Command = "changed" };
+        }
+
+        if (type == typeof(JsonElement))
+        {
+            return ParseJson("""{"changed":true}""");
         }
 
         if (type == typeof(System.Text.Json.Nodes.JsonNode))

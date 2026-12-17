@@ -47,6 +47,8 @@ internal sealed class McpTool
 
     internal required ImmutableDictionary<string, McpParameter> Parameters { get; init; }
 
+    internal required ImmutableHashSet<string> ParameterNames { get; init; }
+
     internal required CommandEffect Effects { get; init; }
 
     internal required bool ReadOnly { get; init; }
@@ -390,6 +392,7 @@ internal sealed class McpCatalogProjection
             Arguments = arguments,
             PassthroughName = passthroughName,
             Parameters = parameters.ToImmutable(),
+            ParameterNames = ImmutableHashSet.CreateRange(StringComparer.Ordinal, parameters.Keys),
             Effects = effects,
             ReadOnly = readOnly,
         };

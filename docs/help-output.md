@@ -235,3 +235,33 @@ keys.
 
 Use JSON help when another process, a GUI, or a completion tool needs to inspect the available
 commands. Match on stable IDs and diagnostic codes, not human-facing prose.
+
+## Help from a catalog snapshot
+
+A host that has serialized a `CommandCatalogSnapshot` can render the same root or command help
+without constructing an application. `CreateHelpRequest` resolves the command path (aliases and
+`--help` tokens included) and returns the request a live application would build; render it with
+the existing help model and renderers:
+
+```csharp
+var snapshot = CommandCatalogSnapshot.Deserialize(File.ReadAllText("catalog.json"));
+
+// Root help: empty path or --help.
+var rootRequest = snapshot.CreateHelpRequest();
+var rootText = TextHelpRenderer.Render(HelpModel.For(rootRequest));
+
+// Command help: path tokens after the program name.
+var commandRequest = snapshot.CreateHelpRequest(["build"]);
+var commandText = TextHelpRenderer.Render(HelpModel.For(commandRequest));
+var commandJson = JsonHelpRenderer.Render(commandRequest, indented: true);
+```
+
+The snapshot carries the application name, summary, description, root command identifier, and the
+effective parser options, so invocation paths, global options, recursive options, `includeHidden`,
+group/order sorting, aliases, hidden entries, deprecation text, and output schema metadata match the
+live catalog. Text layout, colour, and section hiding remain host choices passed through
+`TextHelpOptions` or `HelpOptions.Resolve`; the snapshot does not own a theme or renderer.
+
+Use `CommandCatalogSnapshot.TryDeserialize` when the snapshot comes from untrusted or user-editable
+storage: a malformed or unsupported snapshot reports `RCL2009`, and an invalid descriptor tree
+reports the ordinary `RCL2xxx` diagnostics.

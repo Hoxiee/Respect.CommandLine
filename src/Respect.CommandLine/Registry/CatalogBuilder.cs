@@ -43,7 +43,7 @@ internal sealed class CatalogBuilder
     /// validation — pays for all of them. Paired with <c>DescriptorValidator</c>'s identical
     /// literal, which cannot be shared across the package boundary; the two must move together.
     /// </remarks>
-    private const int MaxCommands = 10_000;
+    internal const int MaxCommands = 10_000;
 
     private readonly ImmutableArray<Diagnostic>.Builder _diagnostics;
     private readonly Dictionary<CommandId, Node> _byId;

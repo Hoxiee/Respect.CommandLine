@@ -124,6 +124,12 @@ public static class CommandModelJson
     {
         WriteIndented = writeIndented,
 
+        // Command trees are bounded, but Diagnostic.Details accepts any host-parsed JSON value and
+        // may be deeper than the descriptor model. System.Text.Json reads and writes JsonElement
+        // iteratively, so leave the depth open rather than making a legal diagnostic fail to
+        // render its envelope.
+        MaxDepth = int.MaxValue,
+
         // The generated resolver is wrapped rather than replaced, so the source-generated
         // metadata is still what does the work.
         TypeInfoResolver = CommandModelJsonContext.Default.WithAddedModifier(OmitAbsentMembers),
@@ -198,7 +204,8 @@ public static class CommandModelJson
     // A valid tree may nest 32 commands deep; each level costs an object, a subcommands array and
     // an option/hint object that can sit another few levels down, and the envelope adds wrappers
     // above it. The serializer's default of 64 would turn a legal descriptor into a crash when
-    // help or an envelope was rendered.
+    // help or an envelope was rendered. CreateOptions raises this further because
+    // Diagnostic.Details carries host-parsed JSON of any depth.
     MaxDepth = 128)]
 [JsonSerializable(typeof(CommandDescriptor))]
 [JsonSerializable(typeof(CommandContribution))]

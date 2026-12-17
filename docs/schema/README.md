@@ -16,7 +16,9 @@ commands without loading this assembly.
   option/argument metadata (`secret`, `effects`) use the same camel-cased shape and schema
   definitions; `outputSchema` is JSON text for the command's structured `data` payload, not the
   output envelope;
-- a descriptor received over IPC, or one a host wants to post back, uses the same shape.
+- a descriptor received over IPC, or one a host wants to post back, uses the same shape;
+- a `CommandCatalogSnapshot` stores its `commands` array and its `application.parser.globalOptions`
+  using this same schema, beside its own snapshot format/model version and host metadata.
 
 Any draft-2020-12 validator can load the file; no Respect package is involved. For example:
 

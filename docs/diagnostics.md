@@ -23,6 +23,19 @@ same diagnostic object. Registered secret values and values of options/arguments
 are redacted from diagnostic text before escaping, including binding errors for malformed secret
 values.
 
+A diagnostic may also carry optional machine-readable evidence in `Diagnostic.Details`, any
+`JsonElement` value (usually an object) owned by whatever emitted the diagnostic. The framework
+does not define its schema; it is written as `details` in JSON diagnostics and omitted when absent,
+and text rendering ignores it. The element is cloned when assigned, so disposing the source
+`JsonDocument` does not affect later serialization, comparison, or redaction. Registered secrets
+are redacted recursively from string keys and string values inside details, using the same marker
+and matching rules as other diagnostic text. A JSON `null` or default `JsonElement` is treated as
+absent. Redaction, structural equality, hashing, and in-process envelope JSON serialization
+handle deep host-parsed details iteratively, preserving duplicate keys and raw number tokens.
+The out-of-process protocol enforces a 128-level JSON frame depth including message and diagnostic
+wrappers; `details` nested too deeply to fit fail the frame with `RCL3006` rather than being
+truncated. See [Out-of-process execution](out-of-process.md).
+
 ## The three families
 
 The first digit says which of three things went wrong, and each family fails in its own way.
@@ -88,6 +101,7 @@ reaches the envelope and a host inspecting the run, and goes nowhere else.
 | `RCL2006` | Warning | A command declares an option that a global option also declares. The command's own wins and the global one is unavailable there. | Rename the local option unless the shadowing is deliberate. |
 | `RCL2007` | Error | An `ICommandProvider` threw when the catalog asked it for its commands. None of that source's commands are available; every other source's are. | Fix or remove the provider. It is asked again on the next catalog build, so transient failures can recover. |
 | `RCL2008` | Error | A command tree declares more commands than the engine will walk: 10,000. Descriptors are values, so a graph that shares one subtree between branches describes a command for every path through it, and a few dozen objects can describe millions. Whatever exceeds the bound is dropped; the rest of the catalog is placed and usable. | Flatten the tree. No real CLI is near this, so reaching it means a descriptor was built in a loop, or one subtree was reused where a copy was meant. Validation reports it per tree, the catalog reports it once for the total across every source. |
+| `RCL2009` | Error | A serialized command catalog snapshot could not be loaded: malformed JSON, missing or unsupported format/model version, invalid snapshot metadata or parser options, or a missing required member. | Treat the snapshot as unusable and regenerate it from a live catalog, or render a fallback. Invalid descriptor declarations inside a valid snapshot report their usual `RCL2001`–`RCL2008` codes. |
 | `RCL3001` | Error | A command resolved but no handler or invoker will take it. Exit `1`. | `app.Handlers.Add(id, handler)`, with the id the descriptor declares — a one-character mismatch looks exactly like this. For a plugin, check that its `ICommandHandlerResolver` answers for that id and that its `InvocationTarget` is one an installed invoker accepts. |
 | `RCL3002` | Error | A handler threw, or reported a failure of its own. Exit `1`. | The message carries the exception type and message; no stack trace, because printing one is not that layer's decision. Set `ApplicationOptions.RethrowHandlerExceptions` to let the exception escape and get a trace under a debugger. |
 | `RCL3003` | Error | The run was interrupted before it finished. Exit `130`. | Nothing to fix. Worth telling apart from failure in a script: `130` means somebody pressed Ctrl-C, not that the command is broken. |

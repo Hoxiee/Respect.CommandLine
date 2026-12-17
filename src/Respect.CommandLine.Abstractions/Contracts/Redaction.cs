@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Respect.CommandLine;
@@ -42,6 +43,7 @@ public sealed class SecretRedactor
     public const int MaxSecretLength = 64 * 1024;
     internal const int MaxSecretCount = 65_536;
     internal const int MaxTotalSecretCharacters = 16 * 1024 * 1024;
+
     private readonly object _gate = new();
     private Snapshot _snapshot = Snapshot.Empty;
 
@@ -296,6 +298,7 @@ public sealed class SecretRedactor
             Suggestions = suggestions,
             Remedy = diagnostic.Remedy is null ? null : snapshot.Redact(diagnostic.Remedy),
             NextCommand = Redact(diagnostic.NextCommand, snapshot),
+            Details = RedactDetails(diagnostic.Details, snapshot),
         };
     }
 
@@ -343,6 +346,131 @@ public sealed class SecretRedactor
             Title = command.Title is null ? null : snapshot.Redact(command.Title),
             Reason = command.Reason is null ? null : snapshot.Redact(command.Reason),
         };
+    }
+
+    private static JsonElement? RedactDetails(JsonElement? details, Snapshot snapshot)
+    {
+        if (details is not { } element || element.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+        {
+            return null;
+        }
+
+        // Walk the element iteratively with no artificial depth cap: details may carry any JSON
+        // value the host parsed, and redaction must neither throw nor overflow on deep evidence.
+        // Writing preserves duplicate keys and number tokens exactly as the source had them.
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { MaxDepth = int.MaxValue }))
+        {
+            WriteRedacted(writer, element, snapshot);
+        }
+
+        buffer.Position = 0;
+        using var document = JsonDocument.Parse(buffer, new JsonDocumentOptions { MaxDepth = int.MaxValue });
+        return document.RootElement.Clone();
+    }
+
+    private static void WriteRedacted(Utf8JsonWriter writer, JsonElement element, Snapshot snapshot)
+    {
+        var stack = new Stack<RedactionFrame>();
+        stack.Push(RedactionFrame.Value(element));
+
+        while (stack.Count > 0)
+        {
+            var frame = stack.Pop();
+
+            switch (frame.Kind)
+            {
+                case 0:
+                    {
+                        var current = frame.Element;
+
+                        switch (current.ValueKind)
+                        {
+                            case JsonValueKind.Object:
+                                writer.WriteStartObject();
+                                stack.Push(RedactionFrame.Object(current.EnumerateObject()));
+                                break;
+
+                            case JsonValueKind.Array:
+                                writer.WriteStartArray();
+                                stack.Push(RedactionFrame.Array(current.EnumerateArray()));
+                                break;
+
+                            case JsonValueKind.String:
+                                writer.WriteStringValue(snapshot.Redact(current.GetString() ?? string.Empty));
+                                break;
+
+                            case JsonValueKind.Number:
+                                writer.WriteRawValue(current.GetRawText(), skipInputValidation: true);
+                                break;
+
+                            case JsonValueKind.True:
+                                writer.WriteBooleanValue(true);
+                                break;
+
+                            case JsonValueKind.False:
+                                writer.WriteBooleanValue(false);
+                                break;
+
+                            default:
+                                writer.WriteNullValue();
+                                break;
+                        }
+
+                        break;
+                    }
+
+                case 1:
+                    {
+                        if (frame.ObjectEnumerator.MoveNext())
+                        {
+                            var property = frame.ObjectEnumerator.Current;
+                            stack.Push(frame);
+                            writer.WritePropertyName(snapshot.Redact(property.Name));
+                            stack.Push(RedactionFrame.Value(property.Value));
+                        }
+                        else
+                        {
+                            writer.WriteEndObject();
+                        }
+
+                        break;
+                    }
+
+                default:
+                    {
+                        if (frame.ArrayEnumerator.MoveNext())
+                        {
+                            var item = frame.ArrayEnumerator.Current;
+                            stack.Push(frame);
+                            stack.Push(RedactionFrame.Value(item));
+                        }
+                        else
+                        {
+                            writer.WriteEndArray();
+                        }
+
+                        break;
+                    }
+            }
+        }
+    }
+
+    private struct RedactionFrame
+    {
+        public byte Kind;
+        public JsonElement Element;
+        public JsonElement.ObjectEnumerator ObjectEnumerator;
+        public JsonElement.ArrayEnumerator ArrayEnumerator;
+
+        public static RedactionFrame Value(JsonElement element)
+            => new() { Kind = 0, Element = element };
+
+        public static RedactionFrame Object(JsonElement.ObjectEnumerator enumerator)
+            => new() { Kind = 1, ObjectEnumerator = enumerator };
+
+        public static RedactionFrame Array(JsonElement.ArrayEnumerator enumerator)
+            => new() { Kind = 2, ArrayEnumerator = enumerator };
     }
 
     private static JsonNode? RedactNode(JsonNode? node, Snapshot snapshot)

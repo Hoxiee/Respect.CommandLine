@@ -21,10 +21,28 @@ internal static class ProcessProtocol
     /// <summary>One frame, including its terminating newline, may not exceed this many bytes.</summary>
     internal const int MaxFrameBytes = 1024 * 1024;
 
+    /// <summary>
+    /// The JSON nesting depth bound for one frame, including the message object, diagnostics
+    /// array, diagnostic object, and any details value.
+    /// </summary>
+    internal const int MaxJsonDepth = 128;
+
     internal static byte[] Encode(ProcessMessage message)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(
-            message, ProcessProtocolJsonContext.Default.ProcessMessage);
+        byte[] bytes;
+
+        try
+        {
+            bytes = JsonSerializer.SerializeToUtf8Bytes(
+                message, ProcessProtocolJsonContext.Default.ProcessMessage);
+        }
+        catch (JsonException exception) when (IsDepthLimit(exception))
+        {
+            throw new ProcessProtocolException(
+                $"The protocol frame exceeds the {MaxJsonDepth}-level JSON depth limit; diagnostic " +
+                "details or payload data nested too deeply cannot cross the process boundary.",
+                exception);
+        }
 
         // The limit covers the terminating newline as well, so a frame that would be rejected by
         // the reader is never written by the writer.
@@ -36,6 +54,10 @@ internal static class ProcessProtocol
 
         return bytes;
     }
+
+    private static bool IsDepthLimit(JsonException exception)
+        => exception.InnerException is InvalidOperationException inner
+            && inner.Message.Contains("maximum allowed depth", StringComparison.Ordinal);
 
     internal static string Serialize(ProcessMessage message)
         => Encoding.UTF8.GetString(Encode(message));
@@ -322,6 +344,6 @@ internal sealed class ProcessFrameWriter(Stream stream) : IDisposable
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UseStringEnumConverter = true,
-    MaxDepth = 128)]
+    MaxDepth = ProcessProtocol.MaxJsonDepth)]
 [JsonSerializable(typeof(ProcessMessage))]
 internal sealed partial class ProcessProtocolJsonContext : JsonSerializerContext;

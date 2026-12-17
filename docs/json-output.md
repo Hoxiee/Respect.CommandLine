@@ -73,6 +73,14 @@ A failed run still writes one valid document:
 Diagnostic `code` values are stable; messages are for people and may change. Optional diagnostic
 fields are omitted when they do not apply. See [Diagnostics](diagnostics.md).
 
+A diagnostic may carry an optional `details` JSON value with machine-readable evidence supplied
+by the emitter (usually an object, but any JSON value is valid). It is cloned when assigned and
+written after redaction when present, omitted when absent; text rendering ignores it, so consumers
+that need the evidence read it from the envelope. Deeply nested details are redacted, compared, and
+written iteratively without a model depth cap, preserving duplicate object keys and raw number
+tokens; the out-of-process protocol's 128-level frame bound applies when carrying details across a
+worker boundary.
+
 ## Write structured data
 
 Handlers use `IOutput`, never `Console`:
@@ -94,10 +102,11 @@ applies the payload schema to success envelopes so error results may carry `null
 diagnostic data. It documents the contract for consumers without changing the envelope shape.
 
 Diagnostics may carry `remedy` and `nextCommand`, rendered as extra lines in text mode and carried
-in the envelope's `diagnostics` array. Secret values declared with `Secret()` or registered on
-`context.Redaction` are replaced with `[REDACTED]` (or another marker when that literal itself is a
-secret) in prose, diagnostics, `data`, `nextCommands`, and process output; worker input values stay
-raw so the handler can do its work.
+in the envelope's `diagnostics` array, plus optional `details`, which only appears in JSON.
+Secret values declared with `Secret()` or registered on `context.Redaction` are replaced with
+`[REDACTED]` (or another marker when that literal itself is a secret) in prose, diagnostics
+(including string keys and values inside `details`), `data`, `nextCommands`, and process output;
+worker input values stay raw so the handler can do its work.
 
 The engine does not automatically copy parsed arguments into `data`; a command's payload is its
 own contract. When useful, `context.DescribeValues()` returns every bound value together with its

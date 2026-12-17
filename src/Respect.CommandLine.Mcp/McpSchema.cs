@@ -111,6 +111,7 @@ internal static class McpSchema
                 },
                 ["remedy"] = new JsonObject { ["type"] = "string" },
                 ["nextCommand"] = (JsonNode?)nextCommand.DeepClone(),
+                ["details"] = new JsonObject(),
             },
             ["required"] = McpJson.StringArray(["code", "severity", "message"]),
         };
