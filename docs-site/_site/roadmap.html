@@ -136,22 +136,18 @@ application for help, MCP, diagnostics, and complex declarations. Benchmarks sho
 process startup at 27.6 ms and in-process invocation at 0.003 ms / 744 B; see
 <a href="benchmarks.html">Benchmarks</a>. Next candidates are generated fast help/MCP paths and
 generator diagnostics for application-level conflicts.</p></li>
-<li><p><strong>1.1.0 release (prepared; signed publish pending).</strong> The release changes include the HTTP MCP
-transport, migration tooling and analyzers, conformance harnesses, benchmarks, release
-automation, docs deployment, performance work, and docs site. The repository version and shipped
-public API baselines are updated for <code>1.1.0</code>, the changelog is finalized, and the release
-dry-run verifies format, tests, packages, SBOM, provenance attestations, and clean-cache package
-installs. Publishing to NuGet still requires the repository signing secrets
-(<code>NUGET_SIGNING_CERT_BASE64</code>, <code>NUGET_SIGNING_CERT_PASSWORD</code>) and the NuGet Trusted Publishing
-policy; until maintainers complete that step, the latest published stable version remains
-<code>1.0.0</code>.</p></li>
+<li><p><strong>1.1.0 release line.</strong> The release changes include the HTTP MCP transport, migration tooling
+and analyzers, conformance harnesses, benchmarks, release automation, docs deployment,
+performance work, and docs site. The repository version and shipped public API baselines are
+updated for <code>1.1.0</code>, the changelog is finalized, and release checks verify format, tests,
+packages, SBOM, provenance attestations, and clean-cache package installs. The latest published
+stable version on NuGet is <code>1.1.0</code>.</p></li>
 <li><p><strong>GitHub Pages docs deployment.</strong> <code>scripts/build-docs-site.mjs</code> builds the Markdown guides into a
 static site, <code>.github/workflows/docs.yml</code> builds and deploys it on pushes to <code>master</code>, and the
 repository&#39;s GitHub Pages source is set to GitHub Actions at
 <a href="https://hoxiee.github.io/Respect.CommandLine/" target="_blank" rel="noopener noreferrer">https://hoxiee.github.io/Respect.CommandLine/</a>.</p></li>
-<li><p><strong>External adoption (pending).</strong> There are no verified third-party production users listed yet.
-We are looking for early adopters and will add entries to <a href="showcase.html">Showcase</a> only when
-they meet the stated criteria.</p></li>
+<li><p><strong>External adoption.</strong> We are looking for early adopters; production users are added to
+<a href="showcase.html">Showcase</a> once they meet the stated criteria.</p></li>
 </ul>
 <h2 id="next">Next</h2>
 <ul>

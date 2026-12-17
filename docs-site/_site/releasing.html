@@ -96,7 +96,7 @@
 <li><a class="toc-depth-2" href="#required-repository-configuration-and-secrets">Required repository configuration and secrets</a></li>
 <li><a class="toc-depth-2" href="#supply-chain-hardening">Supply-chain hardening</a></li>
 <li><a class="toc-depth-2" href="#maintainer-checklist">Maintainer checklist</a></li>
-<li><a class="toc-depth-2" href="#signing-and-verification-details">Signing and verification details</a></li>
+<li><a class="toc-depth-2" href="#verification-after-publish">Verification after publish</a></li>
 <li><a class="toc-depth-2" href="#sbom-checksums-and-provenance">SBOM, checksums, and provenance</a></li>
 <li><a class="toc-depth-2" href="#rollback-and-immutability">Rollback and immutability</a></li>
 </ul>
@@ -107,7 +107,9 @@
 <h1 id="releasing">Releasing</h1>
 <p>Respect.CommandLine is released from <code>.github/workflows/release.yml</code>. All shipping packages are
 released together under one version from <code>Directory.Build.props</code> (see
-<a href="versioning.html">versioning.md</a>).</p>
+<a href="versioning.html">versioning.md</a>). Publishing uses NuGet Trusted Publishing over GitHub OIDC, so the
+repository stores no NuGet API key and there is no author-signing certificate to manage; nuget.org
+applies its repository signature to uploaded packages.</p>
 <h2 id="what-a-release-produces">What a release produces</h2>
 <div class="table-wrap"><table>
 <thead><tr><th>Package</th><th>Channel</th><th>Payload</th></tr></thead>
@@ -132,68 +134,49 @@ files), <code>sbom.spdx.json</code>, and creates GitHub build provenance attesta
 <h2 id="triggers-modes-and-jobs">Triggers, modes, and jobs</h2>
 <ul>
 <li><p><strong>Push of a <code>v*</code> tag</strong> (for example <code>v1.1.0</code>) runs the full publish path: format check, tests,
-<code>scripts/verify-pack.sh</code>, <code>dotnet pack</code>, mandatory signing, preflight, SBOM, provenance,
-artifacts, NuGet push, and GitHub release.</p></li>
+<code>scripts/verify-pack.sh</code>, <code>dotnet pack</code>, preflight, SBOM, provenance, artifacts, NuGet push, and
+GitHub release.</p></li>
 <li><p><strong><code>workflow_dispatch</code></strong> defaults to <code>mode: dry-run</code>. Dry-run runs the same format/test/pack gates,
-preflight, SBOM, provenance, and artifact upload, but explicitly <strong>skips package signing</strong> and
-does <strong>not</strong> log in to NuGet, push packages, or create a GitHub release. It needs no certificate
-or NuGet secrets.</p></li>
+preflight, SBOM, provenance, and artifact upload, but does <strong>not</strong> log in to NuGet, push packages,
+or create a GitHub release. It needs no NuGet secrets.</p></li>
 <li><p><strong><code>workflow_dispatch</code> with <code>mode: publish</code></strong> performs the publish path and requires dispatching
 the workflow from a <code>v*</code> tag ref (<code>ref_type == tag</code>). Selecting <code>publish</code> on a branch fails
 early with a clear message rather than publishing from an untagged commit.</p></li>
 </ul>
-<p>The workflow is split into small jobs so repository write, OIDC, signing, and NuGet secrets are not
-combined into one job:</p>
+<p>The workflow is split into small jobs so repository write, OIDC, and NuGet secrets are not combined
+into one job:</p>
 <div class="table-wrap"><table>
 <thead><tr><th>Job</th><th>Runs when</th><th>Permissions</th><th>Holds secrets</th><th>Purpose</th></tr></thead>
 <tbody>
-<tr><td><code>verify</code></td><td>always</td><td><code>contents: read</code></td><td>none</td><td>Format, tests, <code>verify-pack.sh</code>, <code>dotnet pack</code>, clean-cache install smoke, preflight/checksums, SBOM; uploads <code>release-unsigned</code>.</td></tr>
-<tr><td><code>dry-run-attest</code></td><td>dry-run only</td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-unsigned</code>, checks <code>SHA256SUMS</code>, creates build provenance attestations, prints dry-run summary.</td></tr>
-<tr><td><code>publish-nuget</code></td><td>publish only</td><td><code>contents: read</code>, <code>id-token: write</code></td><td>signing certificate secrets, <code>NUGET_USER</code></td><td>Downloads <code>release-unsigned</code>, verifies checksums, signs all packages/symbols, refreshes checksums, regenerates SBOM for signed artifacts, uploads <code>release-signed</code>, verifies signatures and pushes to NuGet.</td></tr>
-<tr><td><code>attest</code></td><td>publish only, after <code>publish-nuget</code></td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-signed</code>, checks <code>SHA256SUMS</code>, attests build provenance for the signed artifacts.</td></tr>
-<tr><td><code>release</code></td><td>publish only, after <code>attest</code></td><td><code>contents: write</code></td><td>automatic <code>GITHUB_TOKEN</code></td><td>Downloads <code>release-signed</code>, re-verifies checksums and signatures immediately before creating the GitHub release.</td></tr>
+<tr><td><code>verify</code></td><td>always</td><td><code>contents: read</code></td><td>none</td><td>Format, tests, <code>verify-pack.sh</code>, <code>dotnet pack</code>, clean-cache install smoke, preflight/checksums, SBOM; uploads <code>release-packages</code>.</td></tr>
+<tr><td><code>dry-run-attest</code></td><td>dry-run only</td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-packages</code>, checks <code>SHA256SUMS</code>, creates build provenance attestations, prints dry-run summary.</td></tr>
+<tr><td><code>publish-nuget</code></td><td>publish only</td><td><code>contents: read</code>, <code>id-token: write</code></td><td><code>NUGET_USER</code></td><td>Downloads <code>release-packages</code>, verifies checksums and package counts, logs in through Trusted Publishing, and pushes the 11 packages and 9 symbol packages to NuGet.</td></tr>
+<tr><td><code>attest</code></td><td>publish only, after <code>publish-nuget</code></td><td><code>contents: read</code>, <code>id-token: write</code>, <code>attestations: write</code></td><td>none</td><td>Downloads <code>release-packages</code>, checks <code>SHA256SUMS</code>, attests build provenance for the release artifacts.</td></tr>
+<tr><td><code>release</code></td><td>publish only, after <code>attest</code></td><td><code>contents: write</code></td><td>automatic <code>GITHUB_TOKEN</code></td><td>Downloads <code>release-packages</code>, re-verifies checksums and package counts immediately before creating the GitHub release.</td></tr>
 </tbody>
 </table></div>
 <p>Every checkout in the release and MCP conformance workflows sets <code>persist-credentials: false</code>, and
 every action is pinned to a full-length commit SHA with a <code># vX</code> comment. Dry-run never enters a job
-that holds signing or NuGet secrets.</p>
+that holds NuGet secrets.</p>
 <p>For a dispatch dry-run on a branch, <code>tag</code> defaults to <code>v</code> plus the version in
 <code>Directory.Build.props</code>; you can pass an explicit tag (<code>v1.1.0</code>) and preflight will fail if it does
 not match the repository and packed versions. On a tag ref, the checked-out tag is authoritative
 and a conflicting <code>tag</code> input fails.</p>
 <h2 id="required-repository-configuration-and-secrets">Required repository configuration and secrets</h2>
-<p>Configure these before the first publish run:</p>
-<ol>
-<li><p><strong>NuGet Trusted Publishing (OIDC).</strong> The workflow uses <code>NuGet/login@v1</code>: no long-lived NuGet API
-key is stored in GitHub. <code>ci.yml</code> no longer publishes on tags; <code>release.yml</code> is the single
+<p>Configure this before the first publish run:</p>
+<p><strong>NuGet Trusted Publishing (OIDC).</strong> The workflow uses <code>NuGet/login@v1</code>: no long-lived NuGet API key
+or signing certificate is stored in GitHub. <code>ci.yml</code> does not publish; <code>release.yml</code> is the single
 release path.</p>
 <ul>
 <li><p>On nuget.org, add a Trusted Publishing policy for repository <code>Hoxiee/Respect.CommandLine</code>
 and workflow file <code>.github/workflows/release.yml</code>.</p></li>
 <li><p>Store the NuGet profile name (not an email address) as the repository secret <code>NUGET_USER</code>.</p></li>
-</ul></li>
-<li><p><strong>Package signing certificate.</strong> <code>scripts/release-sign.sh</code> calls <code>dotnet nuget sign</code> and fails if
-signing secrets are missing on a publish run.</p>
-<ul>
-<li><p><code>NUGET_SIGNING_CERT_BASE64</code>: base64 encoding of a password-protected PKCS#12 (<code>.pfx</code>) code
-signing certificate that includes the private key (<code>base64 -w0 cert.pfx</code> or
-<code>base64 &lt; cert.pfx | tr -d &#39;\n&#39;</code>). The workflow decodes it into a private temporary directory
-and deletes it on exit.</p></li>
-<li><p><code>NUGET_SIGNING_CERT_PASSWORD</code>: password for that <code>.pfx</code>.</p></li>
-<li><p>Register the certificate (<code>.cer</code>, DER) with the nuget.org account/organization. Once a
-certificate is registered, nuget.org requires submissions to be signed with one of the
-account&#39;s registered certificates.</p></li>
-<li><p>Timestamping uses <code>https://timestamp.digicert.com</code> by default. A different RFC 3161 server can
-be selected by setting <code>NUGET_SIGNING_TIMESTAMPER</code> in the workflow environment.</p></li>
-</ul></li>
-</ol>
-<p>Secrets are never written into the repository, workflow file, or artifacts. The signing script
-prints only file counts and package names; it does not echo the certificate or password.</p>
+</ul>
+<p>Secrets are never written into the repository, workflow file, or artifacts.</p>
 <blockquote>
 <p><strong>Release path:</strong> <code>ci.yml</code> runs tests, AOT, and package verification on branches/PRs; tag
-releases run through <code>.github/workflows/release.yml</code>, which adds mandatory signing, SBOM,
-provenance, and NuGet publishing. The Trusted Publishing policy must name
-<code>.github/workflows/release.yml</code>.</p>
+releases run through <code>.github/workflows/release.yml</code>, which adds SBOM, provenance, and NuGet
+publishing. The Trusted Publishing policy must name <code>.github/workflows/release.yml</code>.</p>
 </blockquote>
 <p>Permissions are granted per job as shown in the table above: only <code>release</code> has <code>contents: write</code>
 (for the GitHub release), only <code>publish-nuget</code> can exchange an OIDC token for a NuGet API key, and
@@ -206,17 +189,16 @@ action, resolve the new tag&#39;s commit SHA, review the upstream diff, and chan
 in the same pull request; never rely on a floating major tag.</p></li>
 <li><p><code>verify</code> has read-only repository access and no secrets. <code>publish-nuget</code> cannot modify the
 repository or create a release. <code>release</code> has <code>contents: write</code> only and cannot mint NuGet tokens
-or write attestations. Dry-run jobs hold no signing or NuGet secrets.</p></li>
+or write attestations. Dry-run jobs hold no NuGet secrets.</p></li>
 <li><p>Every checkout sets <code>persist-credentials: false</code>, so later steps cannot reuse the checkout token
 from git configuration.</p></li>
-<li><p>Artifacts cross jobs as workflow artifacts and are re-verified at each boundary: the unsigned
-artifact checksum before signing, the signed artifact checksums before <code>attest</code> and <code>release</code>, and
-<code>SHA256SUMS</code> plus <code>dotnet nuget verify --all</code> on every signed package immediately before NuGet
-push and immediately before GitHub release creation. The publish step and release creation run
-their verification and action in the same shell step after the last external action.</p></li>
-<li><p>The signed artifact set (<code>release-signed</code>) is the source for both provenance attestations and
-GitHub release assets; <code>release-unsigned</code> is an intermediate for the publish job and the dry-run
-artifact. Do not publish or attach <code>release-unsigned</code> manually.</p></li>
+<li><p>Artifacts cross jobs as the <code>release-packages</code> workflow artifact and are re-verified at each
+boundary: <code>SHA256SUMS</code> is checked before <code>dry-run-attest</code>, before NuGet login and again immediately
+before pushing, before <code>attest</code>, and before GitHub release creation; the publish and release steps
+also assert the 11-package and 9-symbol-package set. The verification and action run in the same
+shell step after the last external action.</p></li>
+<li><p>The single <code>release-packages</code> artifact is the source for provenance attestations, NuGet push, and
+GitHub release assets. Do not publish or attach it manually.</p></li>
 </ul>
 <h2 id="maintainer-checklist">Maintainer checklist</h2>
 <ol>
@@ -227,8 +209,7 @@ version you intend to tag. All shipping packages share it.</p></li>
 <li><p>Run the normal local checks from <code>CONTRIBUTING.md</code> (<code>dotnet format</code>, <code>scripts/test.sh</code>), then run
 the package gate <code>scripts/verify-pack.sh</code> or pack locally and run the preflight below.</p></li>
 <li><p>Pack into <code>artifacts/</code> and run the <strong>local preflight</strong> (this validates the package set, embedded
-README, tag/version match, and payloads, and writes <code>artifacts/SHA256SUMS</code> without signing or
-publishing):</p>
+README, tag/version match, and payloads, and writes <code>artifacts/SHA256SUMS</code> without publishing):</p>
 <pre data-lang="sh"><code class="language-sh"> rm -rf artifacts
  dotnet restore Respect.CommandLine.slnx
  dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
@@ -247,72 +228,49 @@ smoke (the same step CI and release dry-runs execute):</p>
 HTTP MCP, and analyzer packages (with PackageSourceMapping pinning every <code>Respect.*</code> id to the
 local feed while allowing missing SDK targeting packs from nuget.org), and runs the generated
 template and testing smoke programs with an isolated NuGet cache and CLI home.</p></li>
-<li><p>Optional locally only: test the signing script against a throwaway certificate with
-<code>NUGET_SIGNING_CERT_PATH=... NUGET_SIGNING_CERT_PASSWORD=... bash scripts/release-sign.sh --packages-dir artifacts</code>
-(never commit or upload a certificate or password; NuGet.org rejects self-signed certificates).</p></li>
 <li><p>Run a <strong>dry-run</strong> before tagging: Actions → Release → Run workflow, leave <code>mode</code> as <code>dry-run</code>,
 optionally enter the tag, and wait for the <code>verify</code> and <code>dry-run-attest</code> jobs to pass
 (format/test/pack/preflight/SBOM/upload, then checksum check/provenance/summary). Confirm the
-summary says nothing was signed, pushed, or released.</p></li>
+summary says nothing was pushed or released.</p></li>
 <li><p>Publish:</p>
 <ul>
-<li><p>Preferred: push the tag (<code>git tag v1.1.0 &amp;&amp; git push origin v1.1.0</code>). The tag must point at the
-commit whose <code>Directory.Build.props</code> version is <code>1.1.0</code>; preflight fails otherwise.</p></li>
+<li><p>Preferred: push the tag (<code>git tag -a v1.1.0 -m &quot;Respect.CommandLine 1.1.0&quot; &amp;&amp; git push origin v1.1.0</code>).
+The tag must point at the commit whose <code>Directory.Build.props</code> version is <code>1.1.0</code>; preflight
+fails otherwise.</p></li>
 <li><p>Or run Actions → Release from the <code>v1.1.0</code> tag ref with <code>mode: publish</code> (on a branch this fails
 by design).</p></li>
 </ul></li>
 <li><p>Verify the published release (see below) and, if anything is wrong, follow the rollback notes.</p></li>
 </ol>
-<h2 id="signing-and-verification-details">Signing and verification details</h2>
-<p><code>scripts/release-sign.sh</code>:</p>
-<ul>
-<li><p>accepts exactly one of <code>NUGET_SIGNING_CERT_BASE64</code> (CI secret) or <code>NUGET_SIGNING_CERT_PATH</code> (local
-file path), plus the required <code>NUGET_SIGNING_CERT_PASSWORD</code>;</p></li>
-<li><p>signs <strong>all 11 <code>.nupkg</code> files and all 9 <code>.snupkg</code> files</strong> in place, including the templates package,
-analyzer package, and the <code>respect-migrate</code> dotnet tool package;</p></li>
-<li><p>calls <code>dotnet nuget sign</code> with the options validated against the SDK help output:
-<code>--certificate-path</code>, <code>--certificate-password</code>, <code>--timestamper</code> (RFC 3161, default
-<code>https://timestamp.digicert.com</code>), <code>--hash-algorithm SHA256</code>, <code>--timestamp-hash-algorithm SHA256</code>,
-and <code>--overwrite</code>;</p></li>
-<li><p>then verifies every signed package with <code>dotnet nuget verify --all</code>.</p></li>
-</ul>
-<p>A publish run fails if signing secrets are absent or if any package fails to sign or verify. A
-dry-run skips the <code>publish-nuget</code> job entirely (the <code>verify</code> job never signs), so it needs no
-certificate secrets. On publish, after signing and refreshing <code>SHA256SUMS</code>, the workflow verifies
-<code>SHA256SUMS</code> and runs <code>dotnet nuget verify --all</code> over every signed package again inside the push
-step immediately before <code>dotnet nuget push</code>, and again inside the release step immediately before
-<code>gh release create</code>.</p>
-<p>After a publish completes, verify independently:</p>
+<h2 id="verification-after-publish">Verification after publish</h2>
+<p>Locally packed files are unsigned; pushed packages receive nuget.org&#39;s repository signature. After
+a publish completes, verify independently:</p>
 <pre data-lang="sh"><code class="language-sh">(cd artifacts &amp;&amp; sha256sum -c SHA256SUMS)
-dotnet nuget verify --all Respect.CommandLine.1.1.0.nupkg
 dotnet tool install --global Respect.CommandLine.Migration --version 1.1.0
 respect-migrate --help
 dotnet new install Respect.CommandLine.Templates::1.1.0
 dotnet add package Respect.CommandLine --version 1.1.0</code></pre>
-<p>Also check the package page on nuget.org (signed badge, README, dependencies), the symbols index
-(<code>https://symbols.nuget.org/download/symbols</code>), the GitHub release assets, and the workflow run
-artifacts.</p>
+<p>Also check the package page on nuget.org (README, dependencies, repository signature), the symbols
+index (<code>https://symbols.nuget.org/download/symbols</code>), the GitHub release assets, and the workflow
+run artifacts.</p>
 <h2 id="sbom-checksums-and-provenance">SBOM, checksums, and provenance</h2>
 <ul>
-<li><p><strong>SHA256SUMS</strong>: written by <code>scripts/release-preflight.sh</code> after signing (or on unsigned dry-run
-packages), with one line per <code>.nupkg</code> and <code>.snupkg</code> (20 files today), sorted by filename and
-relative to the package directory.</p></li>
+<li><p><strong>SHA256SUMS</strong>: written by <code>scripts/release-preflight.sh</code> over the packed <code>.nupkg</code> and <code>.snupkg</code>
+files (20 files today), sorted by filename and relative to the package directory.</p></li>
 <li><p><strong>SBOM</strong>: <code>anchore/sbom-action@v0</code> (pinned by commit SHA) scans the <code>artifacts</code> directory and
-writes SPDX JSON to <code>artifacts/sbom.spdx.json</code>. On publish, the SBOM is regenerated after signing
-so it describes the signed package set; it is uploaded as a workflow artifact and attached to the
-GitHub release.</p></li>
+writes SPDX JSON to <code>artifacts/sbom.spdx.json</code>. It is uploaded as part of the <code>release-packages</code>
+workflow artifact and attached to the GitHub release.</p></li>
 <li><p><strong>Build provenance</strong>: <code>actions/attest-build-provenance@v2</code> attests the digests of every <code>.nupkg</code>,
 <code>.snupkg</code>, <code>SHA256SUMS</code>, and <code>sbom.spdx.json</code> using GitHub OIDC. Verify a downloaded asset with:</p>
 <pre data-lang="sh"><code class="language-sh">gh attestation verify Respect.CommandLine.1.1.0.nupkg --repo Hoxiee/Respect.CommandLine</code></pre>
 <p>Provenance attests the exact artifact bytes; if someone re-uploads a different file under the
 same name, verification fails. Reproduce a build from the attested tag/commit with the pinned
 <code>global.json</code> SDK.</p></li>
-<li><p><strong>Workflow artifacts</strong>: <code>actions/upload-artifact@v4</code> stores <code>release-unsigned</code> (always; the
-dry-run result and the intermediate passed to <code>publish-nuget</code>) and <code>release-signed</code> (publish only;
-the signed packages, symbol packages, refreshed checksums, and SBOM used for provenance, NuGet
-push, and the GitHub release). Both retain packages for 30 days. The GitHub release itself
-contains the signed packages, symbol packages, <code>SHA256SUMS</code>, and <code>sbom.spdx.json</code> as release
-assets.</p></li>
+<li><p><strong>Workflow artifacts</strong>: <code>actions/upload-artifact@v4</code> stores <code>release-packages</code> (the 11 packages,
+9 symbol packages, <code>SHA256SUMS</code>, and <code>sbom.spdx.json</code>; retained for 30 days). The same artifact is
+the input for dry-run attestation, NuGet publishing, post-publish attestation, and GitHub release
+creation. The GitHub release itself contains the packages, symbol packages, <code>SHA256SUMS</code>, and
+<code>sbom.spdx.json</code> as release assets.</p></li>
 </ul>
 <h2 id="rollback-and-immutability">Rollback and immutability</h2>
 <ul>
@@ -325,14 +283,13 @@ anything; a published tag identifies the source and provenance of immutable pack
 protected tags/releases so tags cannot be rewritten.</p></li>
 <li><p><strong>Re-running a failed publish</strong> is only for finishing a partially completed push before a GitHub
 release exists. <code>dotnet nuget push --skip-duplicate</code> skips packages already on nuget.org and
-pushes the rest; signing is repeated locally on freshly packed artifacts. Because packages are
-immutable, an already-published version cannot be repaired by a re-run. If the GitHub release
-already exists the workflow refuses to overwrite its assets.</p></li>
-<li><p><strong>No re-signing after publish.</strong> The <code>SHA256SUMS</code> and provenance attestations cover the exact
-signed files uploaded to NuGet and attached to the release. If you believe a published package
-was tampered with, unpublish/deprecate the version, publish a replacement with a new version,
-and report it according to <code>SECURITY.md</code>.</p></li>
-<li><p><strong>Failed dry-run or pre-signing failure</strong> has no side effects on NuGet or GitHub releases; fix the
+pushes the rest. Because packages are immutable, an already-published version cannot be repaired
+by a re-run. If the GitHub release already exists the workflow refuses to overwrite its assets.</p></li>
+<li><p><strong>No re-upload after publish.</strong> The <code>SHA256SUMS</code> and provenance attestations cover the exact files
+uploaded to NuGet and attached to the release. If you believe a published package was tampered
+with, deprecate/unlist the version, publish a replacement with a new version, and report it
+according to <code>SECURITY.md</code>.</p></li>
+<li><p><strong>Failed dry-run or pre-publish failure</strong> has no side effects on NuGet or GitHub releases; fix the
 problem and run again. A dry-run does create non-release workflow artifacts and provenance
 attestations for its own artifact digests, which are safe to ignore after the run.</p></li>
 </ul>

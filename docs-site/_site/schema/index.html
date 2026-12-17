@@ -114,7 +114,9 @@ commands without loading this assembly.</p>
 option/argument metadata (<code>secret</code>, <code>effects</code>) use the same camel-cased shape and schema
 definitions; <code>outputSchema</code> is JSON text for the command&#39;s structured <code>data</code> payload, not the
 output envelope;</p></li>
-<li><p>a descriptor received over IPC, or one a host wants to post back, uses the same shape.</p></li>
+<li><p>a descriptor received over IPC, or one a host wants to post back, uses the same shape;</p></li>
+<li><p>a <code>CommandCatalogSnapshot</code> stores its <code>commands</code> array and its <code>application.parser.globalOptions</code>
+using this same schema, beside its own snapshot format/model version and host metadata.</p></li>
 </ul>
 <p>Any draft-2020-12 validator can load the file; no Respect package is involved. For example:</p>
 <pre data-lang="sh"><code class="language-sh">acme build --help --json | jq &#39;.data.command&#39; &gt; command.json

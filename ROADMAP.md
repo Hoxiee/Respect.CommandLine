@@ -41,7 +41,7 @@ limits are in [README.md](README.md).
   performance work, and docs site. The repository version and shipped public API baselines are
   updated for `1.1.0`, the changelog is finalized, and release checks verify format, tests,
   packages, SBOM, provenance attestations, and clean-cache package installs. The latest published
-  stable version on NuGet remains `1.0.0` until `1.1.0` is published.
+  stable version on NuGet is `1.1.0`.
 - **GitHub Pages docs deployment.** `scripts/build-docs-site.mjs` builds the Markdown guides into a
   static site, `.github/workflows/docs.yml` builds and deploys it on pushes to `master`, and the
   repository's GitHub Pages source is set to GitHub Actions at

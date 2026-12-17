@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run verifies, packs, checksums, SBOMs and attests without signing or publishing; publish signs, pushes to NuGet and creates the GitHub release (dispatch from a v* tag ref).'
+        description: 'dry-run verifies, packs, checksums, SBOMs and attests without publishing; publish pushes to NuGet and creates the GitHub release (dispatch from a v* tag ref).'
         type: choice
         options:
           - dry-run
@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Verification and packing run with read-only repository access and no signing/NuGet secrets.
+  # Verification and packing run with read-only repository access and no NuGet secrets.
   verify:
     name: Verify and pack
     runs-on: ubuntu-latest
@@ -144,8 +144,7 @@ jobs:
         run: bash scripts/smoke-install.sh --packages-dir artifacts
 
       # Validates tag/version, the 11 packages + 9 symbol packages, root README in every package,
-      # package payloads, and writes SHA256SUMS over the packed files. Signing happens later, in the
-      # publish-only job, which re-validates and refreshes the checksums.
+      # package payloads, and writes SHA256SUMS over the packed files.
       - name: Preflight packages and write checksums
         shell: bash
         env:
@@ -168,10 +167,10 @@ jobs:
           test -s sbom.spdx.json
           mv sbom.spdx.json artifacts/sbom.spdx.json
 
-      - name: Upload unsigned release artifacts
+      - name: Upload release artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-unsigned
+          name: release-packages
           path: |
             artifacts/*.nupkg
             artifacts/*.snupkg
@@ -180,8 +179,8 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  # Dry-run provenance is generated in its own job with no repository write token, no signing
-  # secrets, and no NuGet secrets.
+  # Dry-run provenance is generated in its own job with no repository write token and no NuGet
+  # secrets.
   dry-run-attest:
     name: Dry-run provenance and summary
     needs: verify
@@ -192,10 +191,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download unsigned release artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-unsigned
+          name: release-packages
           path: artifacts
 
       - name: Verify checksums
@@ -220,13 +219,14 @@ jobs:
         run: |
           set -euo pipefail
           echo "release: dry-run complete for $RELEASE_TAG."
-          echo "release: no packages were signed, nothing was pushed to NuGet, and no GitHub release was created."
-          echo "release: workflow artifact release-unsigned contains the 11 packages, 9 symbol packages, SHA256SUMS, and SBOM; provenance attestations were created."
+          echo "release: nothing was pushed to NuGet and no GitHub release was created."
+          echo "release: workflow artifact release-packages contains the 11 packages, 9 symbol packages, SHA256SUMS, and SBOM; provenance attestations were created."
 
-  # Publishing holds the signing certificate and NuGet Trusted Publishing secrets. It has read-only
-  # repository access: it cannot create or modify a GitHub release.
+  # Publishing holds the NuGet Trusted Publishing secret and read-only repository access: it cannot
+  # create or modify a GitHub release. Packages are pushed as built; nuget.org applies its
+  # repository signature on push.
   publish-nuget:
-    name: Sign and publish to NuGet
+    name: Publish to NuGet
     needs: verify
     if: needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-latest
@@ -243,62 +243,21 @@ jobs:
         with:
           global-json-file: global.json
 
-      - name: Download unsigned release artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-unsigned
+          name: release-packages
           path: artifacts
 
-      - name: Verify downloaded unsigned artifacts
+      - name: Verify downloaded artifacts
         shell: bash
         run: |
           set -euo pipefail
           (cd artifacts && sha256sum -c SHA256SUMS)
-
-      # Tag releases must be signed. The signing step fails if either secret is missing; this job
-      # is skipped entirely for dry-runs, which need no certificate or NuGet secrets.
-      - name: Sign packages and symbols
-        shell: bash
-        env:
-          NUGET_SIGNING_CERT_BASE64: ${{ secrets.NUGET_SIGNING_CERT_BASE64 }}
-          NUGET_SIGNING_CERT_PASSWORD: ${{ secrets.NUGET_SIGNING_CERT_PASSWORD }}
-        run: bash scripts/release-sign.sh --packages-dir artifacts
-
-      # Re-validates tag/version, package set and payloads after signing and rewrites SHA256SUMS so
-      # the checksums cover the signed bytes.
-      - name: Preflight signed packages and refresh checksums
-        shell: bash
-        env:
-          RELEASE_TAG: ${{ needs.verify.outputs.tag }}
-        run: bash scripts/release-preflight.sh --packages-dir artifacts --tag "$RELEASE_TAG"
-
-      - name: Generate SBOM for signed artifacts
-        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
-        with:
-          path: artifacts
-          format: spdx-json
-          output-file: sbom.spdx.json
-          upload-artifact: false
-          upload-release-assets: false
-
-      - name: Replace SBOM with signed-artifact SBOM
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s sbom.spdx.json
-          mv sbom.spdx.json artifacts/sbom.spdx.json
-
-      - name: Upload signed release artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: release-signed
-          path: |
-            artifacts/*.nupkg
-            artifacts/*.snupkg
-            artifacts/SHA256SUMS
-            artifacts/sbom.spdx.json
-          if-no-files-found: error
-          retention-days: 30
+          mapfile -t packages < <(find artifacts -maxdepth 1 -type f -name '*.nupkg' | sort)
+          mapfile -t symbols < <(find artifacts -maxdepth 1 -type f -name '*.snupkg' | sort)
+          ((${#packages[@]} == 11)) || { echo "release: expected 11 packages, found ${#packages[@]}." >&2; exit 1; }
+          ((${#symbols[@]} == 9)) || { echo "release: expected 9 symbol packages, found ${#symbols[@]}." >&2; exit 1; }
 
       # NuGet Trusted Publishing: the nuget.org policy must name this repository and workflow file
       # (.github/workflows/release.yml); NUGET_USER is the NuGet profile name, not an API key.
@@ -308,24 +267,20 @@ jobs:
         with:
           user: ${{ secrets.NUGET_USER }}
 
-      - name: Verify signed packages and publish to NuGet
+      - name: Verify checksums and publish to NuGet
         shell: bash
         env:
           NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
         run: |
           set -euo pipefail
 
-          # Re-verify hashes and signatures inside the publish step, immediately before pushing.
+          # Re-verify hashes inside the publish step, immediately before pushing.
           (cd artifacts && sha256sum -c SHA256SUMS)
           mapfile -t packages < <(find artifacts -maxdepth 1 -type f -name '*.nupkg' | sort)
           mapfile -t symbols < <(find artifacts -maxdepth 1 -type f -name '*.snupkg' | sort)
           ((${#packages[@]} == 11)) || { echo "release: expected 11 packages to publish, found ${#packages[@]}." >&2; exit 1; }
           ((${#symbols[@]} == 9)) || { echo "release: expected 9 symbol packages to publish, found ${#symbols[@]}." >&2; exit 1; }
           [[ -n "$NUGET_API_KEY" ]] || { echo "release: NuGet login did not produce an API key." >&2; exit 1; }
-
-          for package in "${packages[@]}" "${symbols[@]}"; do
-            dotnet nuget verify --all --verbosity minimal "$package"
-          done
 
           # Push primary packages first (libraries, templates, analyzer, dotnet tool), then symbols.
           for package in "${packages[@]}" "${symbols[@]}"; do
@@ -337,9 +292,9 @@ jobs:
           done
 
   # Provenance attestation is separate from both publishing and release creation: it can write
-  # attestations but holds no signing/NuGet secrets and no contents: write permission.
+  # attestations but holds no NuGet secrets and no contents: write permission.
   attest:
-    name: Attest signed artifacts
+    name: Attest release artifacts
     needs: publish-nuget
     if: needs.publish-nuget.result == 'success'
     runs-on: ubuntu-latest
@@ -348,13 +303,13 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - name: Download signed release artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-signed
+          name: release-packages
           path: artifacts
 
-      - name: Verify signed-artifact checksums before attestation
+      - name: Verify checksums before attestation
         shell: bash
         run: |
           set -euo pipefail
@@ -370,7 +325,7 @@ jobs:
             artifacts/sbom.spdx.json
 
   # The release job needs only contents: write to create the GitHub release. It re-verifies the
-  # signed packages immediately before creating the release.
+  # checksums and package counts immediately before creating the release.
   release:
     name: Create GitHub release
     needs: [verify, publish-nuget, attest]
@@ -379,22 +334,13 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          fetch-depth: 1
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
-        with:
-          global-json-file: global.json
-
-      - name: Download signed release artifacts
+      - name: Download release artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: release-signed
+          name: release-packages
           path: artifacts
 
-      - name: Verify signed packages and create GitHub release
+      - name: Verify artifacts and create GitHub release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -402,15 +348,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Re-verify SHA256SUMS and signatures immediately before creating the GitHub release.
+          # Re-verify SHA256SUMS and package counts immediately before creating the GitHub release.
           (cd artifacts && sha256sum -c SHA256SUMS)
           mapfile -t nupkgs < <(find artifacts -maxdepth 1 -type f -name '*.nupkg' | sort)
           mapfile -t snupkgs < <(find artifacts -maxdepth 1 -type f -name '*.snupkg' | sort)
           ((${#nupkgs[@]} == 11)) || { echo "release: expected 11 packages for the release, found ${#nupkgs[@]}." >&2; exit 1; }
           ((${#snupkgs[@]} == 9)) || { echo "release: expected 9 symbol packages for the release, found ${#snupkgs[@]}." >&2; exit 1; }
-          for package in "${nupkgs[@]}" "${snupkgs[@]}"; do
-            dotnet nuget verify --all --verbosity minimal "$package"
-          done
 
           shopt -s nullglob
           assets=(artifacts/*.nupkg artifacts/*.snupkg artifacts/SHA256SUMS artifacts/sbom.spdx.json)

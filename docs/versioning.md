@@ -1,7 +1,6 @@
 # Versioning
 
-This tree prepares release `1.1.0`; `1.0.0` remains the latest published release until the signed
-release workflow runs. All packages are released together under the same version and
+The current release is `1.1.0`. All packages are released together under the same version and
 follow semantic versioning: compatible additions raise the minor version, compatible fixes raise
 the patch version, and breaking changes require a new major version. Previously released overloads
 are kept, not removed, so a compiled host keeps loading when the packages are updated.

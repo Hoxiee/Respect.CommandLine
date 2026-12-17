@@ -97,6 +97,7 @@
 <li><a class="toc-depth-2" href="#usage-on-error">Usage on error</a></li>
 <li><a class="toc-depth-2" href="#standard-options">Standard options</a></li>
 <li><a class="toc-depth-2" href="#json-help">JSON help</a></li>
+<li><a class="toc-depth-2" href="#help-from-a-catalog-snapshot">Help from a catalog snapshot</a></li>
 </ul>
 </div>
   </aside>
@@ -299,6 +300,29 @@ the canonical model serialization rules; the output envelope itself always conta
 keys.</p>
 <p>Use JSON help when another process, a GUI, or a completion tool needs to inspect the available
 commands. Match on stable IDs and diagnostic codes, not human-facing prose.</p>
+<h2 id="help-from-a-catalog-snapshot">Help from a catalog snapshot</h2>
+<p>A host that has serialized a <code>CommandCatalogSnapshot</code> can render the same root or command help
+without constructing an application. <code>CreateHelpRequest</code> resolves the command path (aliases and
+<code>--help</code> tokens included) and returns the request a live application would build; render it with
+the existing help model and renderers:</p>
+<pre data-lang="csharp"><code class="language-csharp">var snapshot = CommandCatalogSnapshot.Deserialize(File.ReadAllText(&quot;catalog.json&quot;));
+
+// Root help: empty path or --help.
+var rootRequest = snapshot.CreateHelpRequest();
+var rootText = TextHelpRenderer.Render(HelpModel.For(rootRequest));
+
+// Command help: path tokens after the program name.
+var commandRequest = snapshot.CreateHelpRequest([&quot;build&quot;]);
+var commandText = TextHelpRenderer.Render(HelpModel.For(commandRequest));
+var commandJson = JsonHelpRenderer.Render(commandRequest, indented: true);</code></pre>
+<p>The snapshot carries the application name, summary, description, root command identifier, and the
+effective parser options, so invocation paths, global options, recursive options, <code>includeHidden</code>,
+group/order sorting, aliases, hidden entries, deprecation text, and output schema metadata match the
+live catalog. Text layout, colour, and section hiding remain host choices passed through
+<code>TextHelpOptions</code> or <code>HelpOptions.Resolve</code>; the snapshot does not own a theme or renderer.</p>
+<p>Use <code>CommandCatalogSnapshot.TryDeserialize</code> when the snapshot comes from untrusted or user-editable
+storage: a malformed or unsupported snapshot reports <code>RCL2009</code>, and an invalid descriptor tree
+reports the ordinary <code>RCL2xxx</code> diagnostics.</p>
     </article>
     <nav class="page-nav" aria-label="Page navigation">
 <a class="page-nav-link page-nav-prev" href="diagnostics.html"><span class="page-nav-label">Previous</span><span class="page-nav-title">Diagnostics</span></a>

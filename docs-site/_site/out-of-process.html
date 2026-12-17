@@ -189,10 +189,16 @@ within 1 MiB becomes a handler failure instead of corrupting the stream. The hos
 to the same <code>ConsoleOutput</code> it uses in process, so <code>--json</code> keeps prose on standard error and puts
 data in the envelope, and diagnostics keep their normal rendering and envelope positions. A worker
 whose output stream fails exits with code <code>1</code>.</p></li>
-<li><p><strong>Structured results and diagnostics return unchanged.</strong> A worker result frame carries the
-exit code, diagnostics (including <code>remedy</code> and <code>nextCommand</code>), <code>data</code>, and <code>nextCommands</code>; the
-host applies <code>data</code>/<code>nextCommands</code> and renders diagnostics through its own output boundary, so
-registered secrets are redacted there even when a worker reported them raw.</p></li>
+<li><p><strong>Structured results and diagnostics return unchanged, within the frame depth bound.</strong> A worker
+result frame carries the exit code, diagnostics (including <code>remedy</code>, <code>nextCommand</code>, and
+<code>details</code>), <code>data</code>, and <code>nextCommands</code>; the host applies <code>data</code>/<code>nextCommands</code> and renders
+diagnostics through its own output boundary, so registered secrets are redacted there even when
+a worker reported them raw. A process frame is bounded at 128 levels of JSON nesting, including
+the message, diagnostics array, diagnostic object, and any <code>details</code> value. Diagnostic details
+nested deeply enough to exceed that bound fail the frame explicitly: the worker reports an
+error frame and the host surfaces <code>RCL3006</code>, rather than truncating or silently corrupting the
+evidence. Deeper details remain available in-process (envelopes, redaction, equality, and
+hashing).</p></li>
 <li><p><strong>Exit codes and diagnostics return unchanged.</strong> A handler that throws becomes <code>RCL3002</code>, a
 handler that reports failure keeps its exit code, and cancellation becomes exit <code>130</code> with
 <code>RCL3003</code>. The worker catches handler exceptions; a worker that crashes or violates the protocol

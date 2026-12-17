@@ -96,6 +96,8 @@
 <li><a class="toc-depth-2" href="#options-environment-and-validation">Options, environment, and validation</a></li>
 <li><a class="toc-depth-2" href="#typed-commands-and-output-schemas">Typed commands and output schemas</a></li>
 <li><a class="toc-depth-2" href="#json-output-and-captured-execution">JSON output and captured execution</a></li>
+<li><a class="toc-depth-2" href="#structured-invocation-for-hosts">Structured invocation for hosts</a></li>
+<li><a class="toc-depth-2" href="#offline-help-and-completion-from-a-catalog-snapshot">Offline help and completion from a catalog snapshot</a></li>
 <li><a class="toc-depth-2" href="#shell-completion">Shell completion</a></li>
 <li><a class="toc-depth-2" href="#mcp-server-client-config-and-security">MCP server, client config, and security</a></li>
 <li><a class="toc-depth-2" href="#testing-host">Testing host</a></li>
@@ -453,6 +455,17 @@ when <code>--json</code> is active. A failure still produces a valid envelope wi
         }));
     }
 }</code></pre>
+<p>A diagnostic can carry machine-readable evidence for hosts and scripts in <code>Details</code>, any
+<code>JsonElement</code> value (usually an object); the framework carries it into JSON envelopes and the
+process transport, and text rendering ignores it. The element is cloned when assigned, so it stays
+valid after the source <code>JsonDocument</code> is disposed:</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Text.Json;
+
+using var document = JsonDocument.Parse(&quot;&quot;&quot;{&quot;path&quot;:&quot;src/App.sln&quot;}&quot;&quot;&quot;);
+var diagnostic = Diagnostic.Error(&quot;ACME0001&quot;, &quot;Build a project, not a solution.&quot;) with
+{
+    Details = document.RootElement,
+};</code></pre>
 <p>For an embedded host, library, or test that needs the outcome without configuring writers, use
 the captured <code>ExecuteAsync</code> pair on <code>StaticCommandLineApplication</code> / <code>CommandLineApplication</code>.
 Arguments are literal tokens: no response-file expansion and no shell splitting.</p>
@@ -482,6 +495,113 @@ var json = result.Envelope.ToJsonString(indented: true);</code></pre>
 <p>Inside a handler, report optional progress with <code>context.Progress?.Report(done, total, message)</code>.
 Ordinary CLI runs leave <code>Progress</code> null; MCP turns updates into <code>notifications/progress</code> when a
 <code>tools/call</code> request carries a <code>progressToken</code>.</p>
+<h2 id="structured-invocation-for-hosts">Structured invocation for hosts</h2>
+<p>A GUI shell, daemon, MCP server, or other embedded host can accept JSON structured input without
+synthesizing argv. Property names are the declared option and argument names without dashes; a
+command with <code>AllowUnmatchedTokens()</code> also accepts a <code>passthrough</code> array when that name is not
+already declared. Input may be a <code>JsonElement</code>, <code>JsonObject</code>, or
+<code>IReadOnlyDictionary&lt;string, JsonNode?&gt;</code>.</p>
+<pre data-lang="csharp"><code class="language-csharp">using System.Text.Json;
+using Respect.CommandLine;
+
+using var document = JsonDocument.Parse(
+    &quot;&quot;&quot;{&quot;configuration&quot;:&quot;release&quot;,&quot;jobs&quot;:8,&quot;dry-run&quot;:false,&quot;project&quot;:&quot;src/App.csproj&quot;}&quot;&quot;&quot;);
+
+var bound = StructuredInvocation.Bind(build, document.RootElement);
+if (bound.HasErrors)
+{
+    foreach (var diagnostic in bound.Diagnostics)
+    {
+        Console.Error.WriteLine($&quot;{diagnostic.Code}: {diagnostic.Message}&quot;);
+    }
+
+    return ExitCodes.UsageError;
+}
+
+var configuration = bound.Values.GetValue&lt;string&gt;(&quot;configuration&quot;);
+var jobs = bound.Values.GetValue&lt;int&gt;(&quot;jobs&quot;);
+var dryRun = bound.Values.HasFlag(&quot;dry-run&quot;);</code></pre>
+<p>Conversion uses the same parser and binder as argv, so flags, negatable flags, repeatable
+options, enums expressed as <code>AllowedValues</code>, positional arguments, defaults, conflicts,
+dependencies, and passthrough produce the same bound values and stable <code>RCL</code> diagnostics as an
+equivalent command line. A non-repeatable option with an optional value (<code>Arity.ZeroOrOne</code>) takes
+its attached value as a scalar or one-element array, and an empty array for the bare option
+(<code>[]</code> maps to <code>--pager</code>); JSON <code>null</code> is not accepted. An argument may share a name with an
+injected, global, or inherited option: the argument owns the property, matching argv&#39;s separate
+option and operand namespaces and the MCP projection. A descriptor that declares an option and an
+argument with the same name on the command itself reports <code>RCL2001</code> instead of silently dropping
+one of them. Duplicate property names in a raw <code>JsonElement</code> object follow argv repetition rules:
+repeatable options accumulate their values, a non-repeatable option last-wins or reports
+<code>RCL1011</code> under <code>StrictRepeats</code>, and duplicate unknown names produce one diagnostic.</p>
+<p>A <code>CommandCatalog</code> snapshot can be used instead of a single descriptor to resolve inherited
+recursive options and the command path:</p>
+<pre data-lang="csharp"><code class="language-csharp">var bound = StructuredInvocation.Bind(
+    application.Catalog,
+    new CommandId(&quot;acme.build&quot;),
+    new JsonObject { [&quot;jobs&quot;] = 8, [&quot;project&quot;] = &quot;src/App.csproj&quot; });</code></pre>
+<p>To run a command through the normal pipeline and receive the same <code>OutputEnvelope</code> as <code>--json</code>,
+call the structured <code>ExecuteAsync</code> overload with the command identifier and structured arguments:</p>
+<pre data-lang="csharp"><code class="language-csharp">using var document = JsonDocument.Parse(&quot;&quot;&quot;{&quot;jobs&quot;:8,&quot;project&quot;:&quot;src/App.csproj&quot;}&quot;&quot;&quot;);
+var result = await application.ExecuteAsync(
+    new CommandId(&quot;acme.build&quot;),
+    document.RootElement,
+    cancellationToken: cancellationToken).ConfigureAwait(false);
+
+var envelopeJson = result.Envelope.ToJsonString(indented: true);</code></pre>
+<p>Structured execution reports shape errors and unknown command identifiers as a <code>UsageError</code>
+envelope with the same fixed keys as any other failed run. Cancellation before or during catalog
+retrieval returns the cancelled result (<code>exitCode</code> 130, <code>status</code> <code>Cancelled</code>, <code>RCL3003</code>, with
+registered host secrets redacted), and an early failure whose secret values cannot all be
+registered fails closed with <code>RCL1019</code> without emitting input-derived diagnostics.</p>
+<h2 id="offline-help-and-completion-from-a-catalog-snapshot">Offline help and completion from a catalog snapshot</h2>
+<p>A passive host, GUI shell, or second process can render help and completion from a serialized
+<code>CommandCatalogSnapshot</code> without constructing or running an application. Capture a live application
+or create a snapshot from descriptors, write it, and load it wherever needed:</p>
+<pre data-lang="csharp"><code class="language-csharp">using Respect.CommandLine;
+
+// Capture from a built application, or from descriptors with no application:
+var snapshot = CommandCatalogSnapshot.Capture(application);
+// var snapshot = CommandCatalogSnapshot.Create(
+//     new ApplicationOptions { Name = &quot;acme&quot;, Summary = &quot;Acme developer tools.&quot; },
+//     [buildDescriptor]);
+var json = snapshot.Serialize(indented: true);
+File.WriteAllText(&quot;catalog.json&quot;, json);
+
+if (!CommandCatalogSnapshot.TryDeserialize(
+        File.ReadAllText(&quot;catalog.json&quot;), out var loaded, out var diagnostics))
+{
+    foreach (var diagnostic in diagnostics)
+    {
+        Console.Error.WriteLine($&quot;{diagnostic.Code}: {diagnostic.Message}&quot;);
+    }
+
+    return ExitCodes.ConfigurationError;
+}
+
+// Help: empty/omitted path is root help; pass argv tokens for a command path.
+var request = loaded.CreateHelpRequest([&quot;build&quot;]);
+Console.WriteLine(TextHelpRenderer.Render(HelpModel.For(request)));
+var machineHelp = JsonHelpRenderer.Render(loaded.CreateHelpRequest([&quot;build&quot;]), indented: true);
+
+// Completion: use the snapshot&#39;s catalog and effective parser.
+// The completion calls require the Respect.CommandLine.Completion package.
+var completion = CompletionEngine.Complete(
+    CompletionRequest.ForLine(loaded.Catalog, &quot;acme build --&quot;)
+        with { Parser = loaded.Parser });
+
+// Structured invocation binds against the snapshot with its captured parser and global options.
+var bound = StructuredInvocation.Bind(
+    loaded,
+    new CommandId(&quot;acme.build&quot;),
+    new JsonObject { [&quot;jobs&quot;] = 8, [&quot;project&quot;] = &quot;src/App.csproj&quot; });</code></pre>
+<p>The snapshot&#39;s <code>commands</code> are the canonical <code>CommandModelJson</code> descriptor shape, including group,
+order, output schema, metadata, aliases, hidden and deprecated declarations; host metadata and
+snapshot format/model versions sit beside them. Descriptors, handlers, and providers are not
+executed by loading; provider-backed completion still returns <code>PendingProvider</code> for the host to
+resolve with <code>CompletionService</code>. The snapshot does not define product scope, generation, trust, or
+freshness rules — a host that caches it owns those checks. See
+<a href="architecture.html">architecture.md</a>, <a href="help-output.html">help-output.md</a>, and
+<a href="completion.html">completion.md</a>.</p>
 <h2 id="shell-completion">Shell completion</h2>
 <p>Reference <code>Respect.CommandLine.Completion</code> and call <code>AddCompletion()</code>. The static builder accepts
 providers before <code>Build()</code>; a dynamic application calls <code>application.AddCompletion(providers)</code> after

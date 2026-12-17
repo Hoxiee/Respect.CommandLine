@@ -73,10 +73,10 @@ dotnet publish samples/Sample.Aot -c Release
 
 `scripts/verify-pack.sh` packs into a temporary directory and fails if a package is missing, lacks
 its README, or depends on a project that was not packed. Tag releases run through
-`.github/workflows/release.yml`: tests, format, package verification, mandatory NuGet signing,
-preflight, SBOM, provenance attestations, NuGet Trusted Publishing, and the GitHub release. See
-[docs/releasing.md](docs/releasing.md) for the required secrets/policies and maintainer checklist;
-`ci.yml` handles branch/PR verification only.
+`.github/workflows/release.yml`: tests, format, package verification, preflight, SBOM, provenance
+attestations, NuGet Trusted Publishing (OIDC), and the GitHub release. See
+[docs/releasing.md](docs/releasing.md) for the required Trusted Publishing policy and maintainer
+checklist; `ci.yml` handles branch/PR verification only.
 
 ## Reporting a bug
 

@@ -3,7 +3,7 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
-## Unreleased
+## 1.1.0 - 2026-12-17
 
 ### Added
 
@@ -42,11 +42,6 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   invalid snapshots as `RCL2009`, and support passive help (`CreateHelpRequest`), completion, and
   structured invocation without loading handlers. See `docs/architecture.md` and
   `docs/cookbook.md`.
-
-## 1.1.0 - 2026-12-16
-
-### Added
-
 - **Streamable HTTP MCP transport (`Respect.CommandLine.Mcp.AspNetCore`).** An optional ASP.NET
   Core minimal-API package that serves the same MCP catalog, resources, security policy,
   confirmation, audit, progress, and schemas over Streamable HTTP (`POST`/`GET`/`DELETE`):
@@ -71,10 +66,10 @@ the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
   projection, in-process `tools/list`/`tools/call` streams, and cold process startup with and
   without MCP; results and reproduction commands are in `docs/benchmarks.md`.
 - **Release and supply-chain automation.** `.github/workflows/release.yml` runs tests, format,
-  package verification, mandatory NuGet signing (`scripts/release-sign.sh`), tag/version and
-  payload preflight (`scripts/release-preflight.sh`), SBOM generation, build provenance
-  attestations, NuGet Trusted Publishing, and GitHub release upload. `ci.yml` is branch/PR
-  verification only, so tags have one release path. See `docs/releasing.md`.
+  package verification, tag/version and payload preflight (`scripts/release-preflight.sh`), SBOM
+  generation, build provenance attestations, NuGet Trusted Publishing (OIDC), and GitHub release
+  upload. `ci.yml` is branch/PR verification only, so tags have one release path. See
+  `docs/releasing.md`.
 - **Documentation site and cookbook.** A dependency-free static site generator
   (`scripts/build-docs-site.mjs`) renders the Markdown guides into `docs-site/_site`, and
   `docs/cookbook.md` plus `samples/Sample.Cookbook` provide compiled, runnable recipes across

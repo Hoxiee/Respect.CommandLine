@@ -159,6 +159,13 @@ data cannot be serialized, the engine emits one fallback envelope with <code>dat
 }</code></pre>
 <p>Diagnostic <code>code</code> values are stable; messages are for people and may change. Optional diagnostic
 fields are omitted when they do not apply. See <a href="diagnostics.html">Diagnostics</a>.</p>
+<p>A diagnostic may carry an optional <code>details</code> JSON value with machine-readable evidence supplied
+by the emitter (usually an object, but any JSON value is valid). It is cloned when assigned and
+written after redaction when present, omitted when absent; text rendering ignores it, so consumers
+that need the evidence read it from the envelope. Deeply nested details are redacted, compared, and
+written iteratively without a model depth cap, preserving duplicate object keys and raw number
+tokens; the out-of-process protocol&#39;s 128-level frame bound applies when carrying details across a
+worker boundary.</p>
 <h2 id="write-structured-data">Write structured data</h2>
 <p>Handlers use <code>IOutput</code>, never <code>Console</code>:</p>
 <pre data-lang="csharp"><code class="language-csharp">context.Output.WriteLine(&quot;Building with 8 jobs.&quot;); // prose; stderr under --json
@@ -173,10 +180,11 @@ tool&#39;s <code>outputSchema</code>: <code>data</code> stays open, while an <co
 applies the payload schema to success envelopes so error results may carry <code>null</code> or partial
 diagnostic data. It documents the contract for consumers without changing the envelope shape.</p>
 <p>Diagnostics may carry <code>remedy</code> and <code>nextCommand</code>, rendered as extra lines in text mode and carried
-in the envelope&#39;s <code>diagnostics</code> array. Secret values declared with <code>Secret()</code> or registered on
-<code>context.Redaction</code> are replaced with <code>[REDACTED]</code> (or another marker when that literal itself is a
-secret) in prose, diagnostics, <code>data</code>, <code>nextCommands</code>, and process output; worker input values stay
-raw so the handler can do its work.</p>
+in the envelope&#39;s <code>diagnostics</code> array, plus optional <code>details</code>, which only appears in JSON.
+Secret values declared with <code>Secret()</code> or registered on <code>context.Redaction</code> are replaced with
+<code>[REDACTED]</code> (or another marker when that literal itself is a secret) in prose, diagnostics
+(including string keys and values inside <code>details</code>), <code>data</code>, <code>nextCommands</code>, and process output;
+worker input values stay raw so the handler can do its work.</p>
 <p>The engine does not automatically copy parsed arguments into <code>data</code>; a command&#39;s payload is its
 own contract. When useful, <code>context.DescribeValues()</code> returns every bound value together with its
 source (<code>CommandLine</code>, environment, configuration, or default), with secret values redacted:</p>

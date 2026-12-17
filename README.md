@@ -367,11 +367,11 @@ The guides are also published as a static site at <https://hoxiee.github.io/Resp
 | [JSON Schema](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/schema/README.md) | Draft 2020-12 schema for command descriptors read or declared outside .NET. |
 | [Versioning](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/versioning.md) | Compatibility guarantees for APIs, plugins, JSON, and diagnostics. |
 | [Benchmarks](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/benchmarks.md) | Methodology, full tables, caveats, and reproduction commands. |
-| [Releasing](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/releasing.md) | Signed package workflow, SBOM/provenance, maintainer checklist, and rollback notes. |
+| [Releasing](https://github.com/Hoxiee/Respect.CommandLine/blob/master/docs/releasing.md) | Trusted Publishing workflow, SBOM/provenance, maintainer checklist, and rollback notes. |
 
 ## Project status
 
-The latest published stable release on NuGet is `1.0.0`. See
+The latest published stable release on NuGet is `1.1.0`. See
 [CHANGELOG.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md) for release
 notes and [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) for
 current work and planned directions. The engine is covered by unit, conformance, completion,

@@ -225,7 +225,7 @@ jobs:
 
       # The release pack, checked for missing packages, the README, and the dependency graph before
       # the artifacts are produced. It packs into its own temporary directory and publishes nothing.
-      # Publishing and signing live in release.yml so tags have one release path.
+      # Publishing lives in release.yml so tags have one release path.
       - name: Verify packages
         run: bash scripts/verify-pack.sh -p:ContinuousIntegrationBuild=true
 

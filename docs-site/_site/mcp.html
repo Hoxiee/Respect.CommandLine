@@ -259,7 +259,8 @@ default; when the command descriptor declares <code>OutputSchema</code> — set 
 <code>[Command(OutputType = typeof(T))]</code> on a typed command — a conditional schema applies the payload
 schema to <code>data</code> only when <code>status</code> is <code>Success</code>. Failure results (<code>isError: true</code>) may carry
 <code>null</code> or partial diagnostic <code>data</code> without failing output validation. The generic envelope schema
-is also exposed as the <code>respect://schema/output</code> resource. Read
+is also exposed as the <code>respect://schema/output</code> resource. The diagnostic schema includes the
+optional <code>details</code> field for host-defined machine-readable evidence. Read
 <a href="json-output.html">Machine-readable output</a> for the envelope keys, and use
 <code>context.Output.AddData</code> / <code>CommandResult.Data</code> in handlers exactly as for <code>--json</code>.</p>
 <h3 id="progress-notifications">Progress notifications</h3>

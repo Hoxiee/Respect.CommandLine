@@ -793,3 +793,6 @@ Respect.CommandLine.IProgressReporter
 Respect.CommandLine.IProgressReporter.Report(double progress, double? total = null, string? message = null) -> void
 Respect.CommandLine.CommandContext.Progress.get -> Respect.CommandLine.IProgressReporter?
 Respect.CommandLine.CommandContext.Progress.init -> void
+const Respect.CommandLine.DiagnosticCodes.InvalidCatalogSnapshot = "RCL2009" -> string!
+Respect.CommandLine.Diagnostic.Details.get -> System.Text.Json.JsonElement?
+Respect.CommandLine.Diagnostic.Details.init -> void
