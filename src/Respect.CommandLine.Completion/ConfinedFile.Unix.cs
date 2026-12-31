@@ -9,6 +9,8 @@ internal static partial class ConfinedFile
 {
     private const int UnixReadOnly = 0;
     private const int UnixWriteOnly = 1;
+    private const int GetFileStatusFlags = 3;
+    private const int SetFileStatusFlags = 4;
 
     private const uint UnixTempMode = 0x180; // 0600
     private const uint UnixDirectoryMode = 0x1ED; // 0755
@@ -73,6 +75,15 @@ internal static partial class ConfinedFile
                 }
 
                 if ((mode & FileTypeMask) != RegularFileType || size < 0 || size > maxBytes)
+                {
+                    return null;
+                }
+
+                // Open non-blocking so a FIFO cannot stall completion. Once this exact descriptor
+                // is known to be a regular file, restore positional reads: .NET 11 treats
+                // O_NONBLOCK as a sequential stream, losing the seek past the snapshot header.
+                int flags = Fcntl(fd, GetFileStatusFlags, 0);
+                if (flags < 0 || !TrySetFileStatusFlags(fd, flags & ~UnixNonBlocking))
                 {
                     return null;
                 }
@@ -363,6 +374,14 @@ internal static partial class ConfinedFile
         return true;
     }
 
+    private static bool TrySetFileStatusFlags(int fd, int flags)
+    {
+        // Darwin arm64 passes variadic arguments on the stack, after the eight argument registers.
+        return OperatingSystem.IsMacOS() && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            ? FcntlDarwinArm64(fd, SetFileStatusFlags, 0, 0, 0, 0, 0, 0, flags) == 0
+            : Fcntl(fd, SetFileStatusFlags, flags) == 0;
+    }
+
     private static void CloseDirectoryChain(int rootFd, int directoryFd)
     {
         if (directoryFd != rootFd)
@@ -417,6 +436,13 @@ internal static partial class ConfinedFile
         [MarshalAs(UnmanagedType.LPUTF8Str)] string pathname,
         int flags,
         uint mode);
+
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int Fcntl(int fd, int command, int flags);
+
+    [DllImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    private static extern int FcntlDarwinArm64(
+        int fd, int command, int x2, int x3, int x4, int x5, int x6, int x7, int flags);
 
     [DllImport("libc", EntryPoint = "close", SetLastError = true)]
     private static extern int Close(int fd);

@@ -49,6 +49,22 @@ public sealed class ConfinedFileTests : IDisposable
     }
 
     [Fact]
+    public void ReadAheadCanSeekBackToSnapshotBody()
+    {
+        byte[] snapshot = "header\nbody"u8.ToArray();
+        File.WriteAllBytes(Path.Combine(Root, "snapshot"), snapshot);
+        using var stream = ConfinedFile.TryOpenRead(Root, "snapshot", 1024, out _);
+        Assert.NotNull(stream);
+
+        Span<byte> buffer = stackalloc byte[snapshot.Length];
+        stream.ReadExactly(buffer);
+        stream.Position = "header\n"u8.Length;
+        Span<byte> body = buffer[..4];
+        stream.ReadExactly(body);
+        Assert.True(body.SequenceEqual("body"u8));
+    }
+
+    [Fact]
     public void WriteAtomicReplacesOrRefusesExistingEntries()
     {
         byte[] first = [1, 2];
