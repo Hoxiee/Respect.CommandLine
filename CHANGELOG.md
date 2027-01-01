@@ -3,6 +3,16 @@
 Notable changes per release. This project follows [semver](docs/versioning.md) — which here covers
 the .NET API, the plugin ABI, the `--json` envelope and the diagnostic codes.
 
+## 1.1.1 - 2027-01-01
+
+### Fixed
+
+- **Unix completion snapshots.** Confined snapshot reads still open non-blocking so a FIFO cannot
+  stall completion, then clear `O_NONBLOCK` on the validated regular-file descriptor before
+  `FileStream` takes ownership. On .NET 11 a leftover non-blocking flag made the stream sequential,
+  so a seek back into the buffered snapshot header failed and `CompletionSnapshot.TryComplete`
+  returned false for a just-written snapshot.
+
 ## 1.1.0 - 2026-12-17
 
 ### Added

@@ -29,7 +29,7 @@ files), `sbom.spdx.json`, and creates GitHub build provenance attestations for e
 
 ## Triggers, modes, and jobs
 
-- **Push of a `v*` tag** (for example `v1.1.0`) runs the full publish path: format check, tests,
+- **Push of a `v*` tag** (for example `v1.1.1`) runs the full publish path: format check, tests,
   `scripts/verify-pack.sh`, `dotnet pack`, preflight, SBOM, provenance, artifacts, NuGet push, and
   GitHub release.
 - **`workflow_dispatch`** defaults to `mode: dry-run`. Dry-run runs the same format/test/pack gates,
@@ -55,7 +55,7 @@ every action is pinned to a full-length commit SHA with a `# vX` comment. Dry-ru
 that holds NuGet secrets.
 
 For a dispatch dry-run on a branch, `tag` defaults to `v` plus the version in
-`Directory.Build.props`; you can pass an explicit tag (`v1.1.0`) and preflight will fail if it does
+`Directory.Build.props`; you can pass an explicit tag (`v1.1.1`) and preflight will fail if it does
 not match the repository and packed versions. On a tag ref, the checked-out tag is authoritative
 and a conflicting `tag` input fails.
 
@@ -115,14 +115,14 @@ The top-level workflow permission is `contents: read`.
    rm -rf artifacts
    dotnet restore Respect.CommandLine.slnx
    dotnet pack Respect.CommandLine.slnx --configuration Release -p:ContinuousIntegrationBuild=true --output artifacts
-   bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.1.0
+   bash scripts/release-preflight.sh --packages-dir artifacts --tag v1.1.1
    ```
 
-   Replace `v1.1.0` with the release tag. `--tag` may be omitted locally: it defaults to the version
+   Replace `v1.1.1` with the release tag. `--tag` may be omitted locally: it defaults to the version
    in `Directory.Build.props` (`v<VersionPrefix>[-<VersionSuffix>]`). Expected output ends with:
 
    ```text
-   preflight: tag v1.1.0 matches version 1.1.0 from Directory.Build.props.
+   preflight: tag v1.1.1 matches version 1.1.1 from Directory.Build.props.
    preflight: README.md embedded unchanged in 11 packages.
    preflight: verified 11 packages and 9 symbol packages.
    preflight: wrote .../artifacts/SHA256SUMS (20 SHA-256 entries).
@@ -145,10 +145,10 @@ The top-level workflow permission is `contents: read`.
    (format/test/pack/preflight/SBOM/upload, then checksum check/provenance/summary). Confirm the
    summary says nothing was pushed or released.
 5. Publish:
-   - Preferred: push the tag (`git tag -a v1.1.0 -m "Respect.CommandLine 1.1.0" && git push origin v1.1.0`).
-     The tag must point at the commit whose `Directory.Build.props` version is `1.1.0`; preflight
+   - Preferred: push the tag (`git tag -a v1.1.1 -m "Respect.CommandLine 1.1.1" && git push origin v1.1.1`).
+     The tag must point at the commit whose `Directory.Build.props` version is `1.1.1`; preflight
      fails otherwise.
-   - Or run Actions → Release from the `v1.1.0` tag ref with `mode: publish` (on a branch this fails
+   - Or run Actions → Release from the `v1.1.1` tag ref with `mode: publish` (on a branch this fails
      by design).
 6. Verify the published release (see below) and, if anything is wrong, follow the rollback notes.
 
@@ -159,10 +159,10 @@ a publish completes, verify independently:
 
 ```sh
 (cd artifacts && sha256sum -c SHA256SUMS)
-dotnet tool install --global Respect.CommandLine.Migration --version 1.1.0
+dotnet tool install --global Respect.CommandLine.Migration --version 1.1.1
 respect-migrate --help
-dotnet new install Respect.CommandLine.Templates::1.1.0
-dotnet add package Respect.CommandLine --version 1.1.0
+dotnet new install Respect.CommandLine.Templates::1.1.1
+dotnet add package Respect.CommandLine --version 1.1.1
 ```
 
 Also check the package page on nuget.org (README, dependencies, repository signature), the symbols
@@ -180,7 +180,7 @@ run artifacts.
   `.snupkg`, `SHA256SUMS`, and `sbom.spdx.json` using GitHub OIDC. Verify a downloaded asset with:
 
   ```sh
-  gh attestation verify Respect.CommandLine.1.1.0.nupkg --repo Hoxiee/Respect.CommandLine
+  gh attestation verify Respect.CommandLine.1.1.1.nupkg --repo Hoxiee/Respect.CommandLine
   ```
 
   Provenance attests the exact artifact bytes; if someone re-uploads a different file under the

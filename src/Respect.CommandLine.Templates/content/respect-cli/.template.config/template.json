@@ -38,7 +38,7 @@
       "type": "parameter",
       "datatype": "text",
       "description": "Version of the Respect.CommandLine packages referenced by the generated project.",
-      "defaultValue": "1.1.0",
+      "defaultValue": "1.1.1",
       "replaces": "RESPECT_PACKAGE_VERSION"
     }
   }

@@ -371,7 +371,7 @@ The guides are also published as a static site at <https://hoxiee.github.io/Resp
 
 ## Project status
 
-The latest published stable release on NuGet is `1.1.0`. See
+The latest published stable release on NuGet is `1.1.1`. See
 [CHANGELOG.md](https://github.com/Hoxiee/Respect.CommandLine/blob/master/CHANGELOG.md) for release
 notes and [Roadmap](https://github.com/Hoxiee/Respect.CommandLine/blob/master/ROADMAP.md) for
 current work and planned directions. The engine is covered by unit, conformance, completion,

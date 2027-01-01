@@ -136,12 +136,14 @@ application for help, MCP, diagnostics, and complex declarations. Benchmarks sho
 process startup at 27.6 ms and in-process invocation at 0.003 ms / 744 B; see
 <a href="benchmarks.html">Benchmarks</a>. Next candidates are generated fast help/MCP paths and
 generator diagnostics for application-level conflicts.</p></li>
+<li><p><strong>1.1.1 patch.</strong> Unix completion snapshot reads keep the FIFO-safe non-blocking open, then clear
+<code>O_NONBLOCK</code> on the validated regular-file descriptor so .NET 11 can seek back into a just-written
+snapshot. The latest published stable version on NuGet is <code>1.1.1</code>.</p></li>
 <li><p><strong>1.1.0 release line.</strong> The release changes include the HTTP MCP transport, migration tooling
 and analyzers, conformance harnesses, benchmarks, release automation, docs deployment,
 performance work, and docs site. The repository version and shipped public API baselines are
 updated for <code>1.1.0</code>, the changelog is finalized, and release checks verify format, tests,
-packages, SBOM, provenance attestations, and clean-cache package installs. The latest published
-stable version on NuGet is <code>1.1.0</code>.</p></li>
+packages, SBOM, provenance attestations, and clean-cache package installs.</p></li>
 <li><p><strong>GitHub Pages docs deployment.</strong> <code>scripts/build-docs-site.mjs</code> builds the Markdown guides into a
 static site, <code>.github/workflows/docs.yml</code> builds and deploys it on pushes to <code>master</code>, and the
 repository&#39;s GitHub Pages source is set to GitHub Actions at
@@ -151,9 +153,9 @@ repository&#39;s GitHub Pages source is set to GitHub Actions at
 </ul>
 <h2 id="next">Next</h2>
 <ul>
-<li><p><strong>Learn from real 1.1.0 adopters.</strong> Collect feedback from applications using the published
-packages, especially migration tooling, MCP integration, and Native AOT scenarios; turn
-reproducible defects and adoption blockers into fixes and docs.</p></li>
+<li><p><strong>Learn from real 1.1.x adopters.</strong> Collect feedback from applications using the published
+packages, especially migration tooling, MCP integration, Native AOT, and .NET 11 completion
+snapshots; turn reproducible defects and adoption blockers into fixes and docs.</p></li>
 <li><p><strong>Keep MCP conformance current.</strong> Run the HTTP conformance harness in CI alongside the stdio
 job, re-run both harnesses against MCP protocol revisions, and update the documented client
 matrix (Claude Desktop, Cursor, VS Code) as clients and the specification change. Automated
